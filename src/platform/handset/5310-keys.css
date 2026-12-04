@@ -1,0 +1,94 @@
+/* RM-303 front view, in the 44.7 × 103.8 coordinates of 5310-case.svg.
+   Both the firmware preview and the runtime put real buttons over this face. */
+:is([data-handset], .handset-5310:not(.is-fullscreen):not(.device-shell[data-expanded=true] *)) .phone-controls {
+  position: absolute;
+  left: calc(5.25 / 44.7 * 100%);
+  top: calc(61 / 103.8 * 100%);
+  width: calc(34.2 / 44.7 * 100%);
+  height: calc(38.05 / 103.8 * 100%);
+  transform: none;
+}
+
+:is([data-handset], .device-shell .handset-5310, .handset-5310:not(.is-fullscreen)) .phone-controls {
+  display: grid;
+  grid-template-rows: minmax(0, 14.65fr) minmax(0, 23.4fr);
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  background: transparent;
+
+  & .phone-direction-controls {
+    display: grid;
+    grid-template: repeat(2, minmax(0, 1fr)) / 10.1fr 14fr 10.1fr;
+    gap: 0;
+    height: auto;
+    background: transparent;
+  }
+  & .softkeys, & .system-keys { display: contents; }
+  & .softkeys button:first-child { grid-area: 1 / 1; }
+  & .softkeys button:last-child { grid-area: 1 / 3; }
+  & .system-keys button:first-child { grid-area: 2 / 1; }
+  & .system-keys button:last-child { grid-area: 2 / 3; }
+
+  & .dpad {
+    grid-area: 1 / 2 / 3 / 3;
+    display: grid;
+    grid-template: 25% 50% 25% / 25% 50% 25%;
+    gap: 0;
+    overflow: hidden;
+    border-radius: 27%;
+  }
+  /* The diagonals divide the corners of the rocker between adjacent directions. */
+  & .up { grid-area: 1 / 1 / 2 / 4; clip-path: polygon(0 0, 100% 0, 75% 100%, 25% 100%); }
+  & .down { grid-area: 3 / 1 / 4 / 4; clip-path: polygon(25% 0, 75% 0, 100% 100%, 0 100%); }
+  & .left { grid-area: 1 / 1 / 4 / 2; clip-path: polygon(0 0, 100% 25%, 100% 75%, 0 100%); }
+  & .right { grid-area: 1 / 3 / 4 / 4; clip-path: polygon(100% 0, 100% 100%, 0 75%, 0 25%); }
+  & .fire { grid-area: 2 / 2; }
+
+  & .keypad {
+    display: grid;
+    grid-template: repeat(4, minmax(0, 1fr)) / 10.85fr 12.5fr 10.85fr;
+    gap: 0;
+    height: auto;
+    overflow: hidden;
+    border-radius: 0 0 11% 11% / 0 0 16% 16%;
+  }
+}
+
+:is([data-handset], .device-shell .handset-5310) {
+  --key-pressed-fill: rgb(0 0 0 / 18%);
+  --key-pressed-shadow: inset 0 2px 3px rgb(0 0 0 / 42%);
+}
+.phone-controls > .keypad-light { display: none; }
+:is([data-handset], .device-shell .handset-5310) .phone-controls > .keypad-light {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: var(--keypad-light, 0);
+  pointer-events: none;
+}
+.device-shell .handset-5310 { --keypad-light: 1; }
+.device-shell .handset-5310:has([data-idle-stage]:not([data-idle-stage=awake])) { --keypad-light: 0; }
+
+/* Touch targets retain the width of the rails at the height of the switches. */
+:is([data-handset], .handset-5310:not(.is-fullscreen):not(.device-shell[data-expanded=true] *)) :is(.music-side-keys, .volume-side-keys) {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+}
+:is([data-handset], .handset-5310:not(.is-fullscreen):not(.device-shell[data-expanded=true] *)) .music-side-keys {
+  left: 0;
+  top: calc(17.48 / 103.8 * 100%);
+  width: 10%;
+  height: calc(39.42 / 103.8 * 100%);
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+}
+:is([data-handset], .handset-5310:not(.is-fullscreen):not(.device-shell[data-expanded=true] *)) .volume-side-keys {
+  right: 0;
+  top: calc(15.35 / 103.8 * 100%);
+  width: 7%;
+  height: calc(17 / 103.8 * 100%);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}

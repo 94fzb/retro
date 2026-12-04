@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Retain drawing calls and confirmed native glyphs without changing guest RGB565 memory.
-export const MRP_FONT='16px sans-serif';
+import {mrpFont} from '../handset/font.js';
 export function rgb565Rgba(pixels: Uint8Array<ArrayBuffer>){
   const rgba=new Uint8ClampedArray(pixels.length*2);
   for(let i=0,j=0;i<pixels.length;i+=2,j+=4){const c=pixels[i]|pixels[i+1]<<8,r=c>>11,g=c>>5&63,b=c&31;rgba[j]=(r<<3)|(r>>2);rgba[j+1]=(g<<2)|(g>>4);rgba[j+2]=(b<<3)|(b>>2);rgba[j+3]=255;}
@@ -53,7 +53,7 @@ export class MrpDisplayList {
     // Preserve unrelated writes and their invalidation, including identical
     // stores. Only this proven glyph is treated as a known transparent draw.
     for(let yy=0;yy<height;yy++)dirty.fill(0,(y+yy)*this.width+x,(y+yy)*this.width+x+width);
-    const record=this.prepare({kind:'text',source:'glyph',text,x,y,color:rgb565Css(color),font:MRP_FONT,ascent},x,y,width,height,before);
+    const record=this.prepare({kind:'text',source:'glyph',text,x,y,color:rgb565Css(color),font:mrpFont(),ascent},x,y,width,height,before);
     this.commit(record);
   }
   sync(){

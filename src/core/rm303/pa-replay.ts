@@ -1,3 +1,4 @@
+import type {PaRoot} from '../s40/crypto.js';
 import type {ArmExports} from './arm-exports';
 // SPDX-License-Identifier: MIT
 import { createPaCallbacks } from './pa-device.js';
@@ -35,7 +36,7 @@ export function capturePaCrypt(stack: number, translate: (value0: number) => any
 // Execute in a separate instance of the board's ARM core. Only the private
 // copies are mapped. The diagnostic reports unavailable ROM services to the
 // guest. Handset mode supplies the virtual device callbacks at the same slots.
-function* executePaCrypt(arm: WebAssembly.Module, unit: any, call: any, dram: (value0: string, value1: any, value2: number, value3: number) => void, root?: CryptoKey) {
+function* executePaCrypt(arm: WebAssembly.Module, unit: any, call: any, dram: (value0: string, value1: any, value2: number, value3: number) => void, root?: PaRoot) {
   const code = 0x10000, globals = 0x20000, params = 0x30100, request = 0x30200;
   const response = 0x30300, table = 0x31000, buffer = 0x40000, stack = 0x70000, callbacks = 0x90000;
   if (unit.code.length > globals - code || unit.initializedData.length + unit.workspaceBytes > params - globals ||
@@ -133,7 +134,7 @@ export function runPaCrypt(arm: WebAssembly.Module, unit: any, call: any, dram?:
   return executePaCrypt(arm, unit, call, dram).next().value;
 }
 
-export async function runPaCryptOnDevice(arm: WebAssembly.Module, unit: any, call: any, dram: any, root: CryptoKey) {
+export async function runPaCryptOnDevice(arm: WebAssembly.Module, unit: any, call: any, dram: any, root: PaRoot) {
   const program = executePaCrypt(arm, unit, call, dram, root);
   let step = program.next();
   while (!step.done) step = program.next(await step.value);

@@ -15,7 +15,7 @@ export class AudioEngine {
   declare disposed: boolean;
   declare report: (event: Record<string,unknown>) => void;
   declare master: GainNode;
-  declare timer: number;
+  declare timer: ReturnType<typeof setInterval>;
   declare failure: string;
 
   constructor({context=null,autoTimer=true,onState=()=>{}}: {context?:AudioContext|null;autoTimer?:boolean;onState?:(status:string)=>void}={}){

@@ -1,9 +1,11 @@
 /// <reference lib="webworker" />
+import {mrpFont} from '../handset/font.js';
+import {workerFontFaces} from '../../platform/handset/font-faces';
 import wasmUrl from './arm.wasm?url';
 import {MrpVM,MRP_VERSION} from './vm.js';
 import {browserHttp} from '../../platform/http.js';
 const worker = self as unknown as DedicatedWorkerGlobalScope;
-let vm: MrpVM,queue=Promise.resolve(),queued=0,tickQueued=false,timer: number|undefined,failed=false,last=performance.now(),clock=0;
+let vm: MrpVM,queue=Promise.resolve(),queued=0,tickQueued=false,timer: ReturnType<typeof setInterval>|undefined,failed=false,last=performance.now(),clock=0;
 let nextRequest=1,frame: {rgba:Uint8ClampedArray<ArrayBuffer>} | null=null;const pending=new Map();
 const send=(type: string,payload={})=>worker.postMessage({type,...payload});
 function fail(error: Error){if(failed)return;failed=true;clearInterval(timer);vm?.stop();frame=null;send('error',{message:error.message||String(error)});}
@@ -21,9 +23,9 @@ function store(stores: unknown){
   });
 }
 function textRaster(text: string,size: number){
-  const measure=new OffscreenCanvas(1,1).getContext('2d');if(!measure)throw new Error('无法初始化文字测量画布');measure.font=size+'px sans-serif';
+  const measure=new OffscreenCanvas(1,1).getContext('2d');if(!measure)throw new Error('无法初始化文字测量画布');measure.font=mrpFont(size);
   const width=Math.max(1,Math.min(2048,Math.ceil(measure.measureText(text).width))),height=size+6;
-  const ctx=new OffscreenCanvas(width,height).getContext('2d');if(!ctx)throw new Error('无法初始化文字画布');ctx.font=size+'px sans-serif';ctx.fillStyle='white';ctx.textBaseline='top';ctx.fillText(text,0,0);
+  const ctx=new OffscreenCanvas(width,height).getContext('2d');if(!ctx)throw new Error('无法初始化文字画布');ctx.font=mrpFont(size);ctx.fillStyle='white';ctx.textBaseline='top';ctx.fillText(text,0,0);
   return {width,height,ascent:ctx.measureText(text).actualBoundingBoxAscent,rgba:ctx.getImageData(0,0,width,height).data};
 }
 worker.onmessage=({data})=>{
@@ -41,6 +43,7 @@ worker.onmessage=({data})=>{
       let wasm;
       if(wasmUrl.startsWith('data:application/wasm;base64,'))wasm=Uint8Array.from(atob(wasmUrl.slice(wasmUrl.indexOf(',')+1)),c=>c.charCodeAt(0));
       else{const response=await fetch(wasmUrl);if(!response.ok)throw new Error('MRP ARM 内核下载失败：'+response.status);wasm=await response.arrayBuffer();}
+      await workerFontFaces(worker.fonts,data.fontFaces);
       vm=await MrpVM.create(wasm,{http:data.httpBridge?(request: any)=>browserHttp(request,data.httpBridge):undefined,frame:(payload: any)=>{frame=payload;},edit:(editor: unknown)=>send('editor',{editor}),store,text:textRaster,log:(message: string)=>send('log',{message}),audio:(audio: unknown)=>send('audio',{audio}),exited:(details: any)=>{clearInterval(timer);send('exited',details);}});
       const app=await vm.load(data.bytes,data);
       if(vm.stopped)return;

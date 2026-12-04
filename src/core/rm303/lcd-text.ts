@@ -110,3 +110,21 @@ export function createTextLayer(layer: HTMLCanvasElement) {
     },
   };
 }
+
+// The stock QVGA standby clock has two outlined dots ten rows apart.
+// Menu clocks use the small system font. Inspect the raw LCD before text smoothing.
+export function isRm303Standby(frame: Uint8ClampedArray) {
+  if (frame.length !== 240 * 320 * 4 || !hasStatusBar(frame)) return false;
+  function white(x: number, y: number) {
+    const i = (y * 240 + x) * 4;
+    return frame[i] === 255 && frame[i + 1] === 255 && frame[i + 2] === 255;
+  }
+  function clockDot(x: number, y: number) {
+    return white(x,y) && white(x-1,y+1) && white(x+1,y+1) && !white(x,y+1) &&
+      white(x-1,y+2) && white(x+1,y+2) && white(x,y+3);
+  }
+  for (let x = 170; x < 237; x++) {
+    if (clockDot(x,18) && clockDot(x,28)) return true;
+  }
+  return false;
+}

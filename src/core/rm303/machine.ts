@@ -1,3 +1,4 @@
+import type {PaRoot} from '../s40/crypto.js';
 import type {ArmExports} from './arm-exports';
 // SPDX-License-Identifier: MIT
 import { createNor } from './nor.js';
@@ -67,7 +68,7 @@ export async function createMachine(firmware: Flash, wasm: BufferSource, options
   catch (error) { storage?.close(); throw error; }
 }
 
-async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOptions, bytes: Uint8Array<ArrayBuffer>, root?: CryptoKey, storage?: FlashStore) {
+async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOptions, bytes: Uint8Array<ArrayBuffer>, root?: PaRoot, storage?: FlashStore) {
   const { loader = false, preparedSystem = false, romWindow, lcdTest, unavailableBootQuery = false, mdiPeer = false } = options;
   const entry = loader || preparedSystem ? firmware.loaderEntry : firmware.entry;
   // Optional read-only high ROM window, in CPU address order. This is

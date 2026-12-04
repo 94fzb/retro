@@ -3,7 +3,20 @@ import { NES } from 'jsnes';
 import {inspectRom,validateBattery,NES_ENGINE,NES_RATE,NES_WIDTH,NES_HEIGHT} from './rom.js';
 export {inspectRom,validateBattery} from './rom.js';
 
+// JSNES initializes these PPU registers/caches to null before the first draw.
+const nullablePpu = new Map([
+  ['state.ppu.curNt','number'], ['state.ppu.vramAddress','number'], ['state.ppu.vramTmpAddress','number'],
+  ['state.ppu.validTileData','boolean'], ['state.ppu.scanlineAlreadyRendered','boolean'],
+]);
+
 function validateShape(value: any, reference: any, path = 'state') {
+  // The 32 scanline cache slots are empty until that tile is rendered.
+  if (value === null && path.startsWith('state.ppu.scantile.') && /^state\.ppu\.scantile\.\d+$/.test(path)) return;
+  const nullableType = nullablePpu.get(path);
+  if (nullableType) {
+    if (value === null || (typeof value === nullableType && (nullableType !== 'number' || Number.isFinite(value)))) return;
+    throw new Error('即时存档字段不正确：'+path);
+  }
   if (Array.isArray(reference)) {
     if (!Array.isArray(value) || value.length !== reference.length) throw new Error('即时存档数组不完整：'+path);
     for (let i=0;i<reference.length;i++) validateShape(value[i],reference[i],path+'.'+i);

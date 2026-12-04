@@ -1,11 +1,13 @@
+import {sha256Digest} from '../sha256.js';
+import type {PaRoot} from '../s40/crypto.js';
 // SPDX-License-Identifier: MIT
-// Save completed NOR writes and the virtual handset's non-extractable key.
+// Save completed NOR writes and the virtual handset's key.
 // Each distinct factory flash image starts a separate handset.
 interface ClockState {seconds: number; wall: number; alarm?: number; calibration?: number}
-interface FlashMetadata {page: number; key: CryptoKey; version: number; rtc?: ClockState}
+interface FlashMetadata {page: number; key: PaRoot; version: number; rtc?: ClockState}
 
-export async function openFlashStore(factory: BufferSource, bytes: Uint8Array<ArrayBuffer>, proposedKey: CryptoKey, warn: (message: string) => void) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', factory));
+export async function openFlashStore(factory: BufferSource, bytes: Uint8Array<ArrayBuffer>, proposedKey: PaRoot, warn: (message: string) => void) {
+  const digest = new Uint8Array(await sha256Digest(factory));
   const id = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open('retro-rm303-' + id, 1);
@@ -27,7 +29,7 @@ export async function openFlashStore(factory: BufferSource, bytes: Uint8Array<Ar
           store.add(meta);
         }
         const pages = all.result.filter((record) => record.page !== -1);
-        if (!meta?.key || !Number.isSafeInteger(meta.version) ||
+        if (!meta?.key || (meta.key instanceof Uint8Array ? meta.key.length !== 32 : !crypto.subtle) || !Number.isSafeInteger(meta.version) ||
             pages.some(({ page, data }) => !Number.isInteger(page) || page < 0 || page >= bytes.length / pageSize ||
               !(data instanceof Uint8Array) || data.length !== pageSize)) { tx.abort(); return; }
         tx.oncomplete = () => {
@@ -39,7 +41,7 @@ export async function openFlashStore(factory: BufferSource, bytes: Uint8Array<Ar
     });
   } catch (error) { db.close(); throw error; }
   const dirty = new Set<number>();
-  let timer: number|undefined, writing = false, closed = false, failed = false;
+  let timer: ReturnType<typeof setTimeout>|undefined, writing = false, closed = false, failed = false;
   let rtc = meta.rtc, rtcDirty = false;
   function schedule() {
     if (!writing && timer === undefined) timer = setTimeout(flush, 150);

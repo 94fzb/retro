@@ -1,3 +1,4 @@
+import {documentFontFaces} from './handset/font-faces';
 import type {HttpBridgeOption} from './http-bridge';
 import type {TextInputRequest} from './ui';
 import type {RuntimeCore} from './core';
@@ -29,7 +30,9 @@ export class MrpCore implements RuntimeCore {
         this.receive(data);
       };
       worker.onerror=event=>{if(this.worker!==worker)return;const message=event.message||'MRP Worker 加载失败';finish(new Error(message));this.receive({type:'error',message});};
-      worker.postMessage({type:'load',bytes,...options});
+      void documentFontFaces().then(fontFaces=>{
+        if(this.worker===worker)worker.postMessage({type:'load',bytes,...options,fontFaces});
+      }).catch(error=>{if(this.worker===worker)finish(error);});
     });
   }
   start(){this.resume();}

@@ -1,0 +1,118 @@
+export type InitialImageMode = DisplayPreferences['imageMode'] | 'xbrz' | undefined;
+
+export interface DisplayPreferences {
+  imageMode: 'original' | 'xbr' | 'hd';
+  protectSmall: boolean;
+  sharp: boolean;
+}
+
+const displayStorageKey = 'retro-runtime:display:v1';
+
+/** Preserve enhancement for existing hosts and both saved preference formats. */
+export function normalizeImageMode(value: unknown, fallback: DisplayPreferences['imageMode'] = 'original'): DisplayPreferences['imageMode'] {
+  return value === 'hd' ? 'hd' : value === 'xbr' || value === 'xbrz' ? 'xbr' : value === 'original' ? 'original' : fallback;
+}
+
+/** Read the old Java-only key when migrating to shared runtime preferences. */
+export function loadDisplayPreferences(initialImageMode: InitialImageMode): DisplayPreferences {
+  const defaults: DisplayPreferences = { imageMode: normalizeImageMode(initialImageMode), protectSmall: true, sharp: true };
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(displayStorageKey) || 'null');
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return defaults;
+    const value = saved as Record<string, unknown>;
+    const imageMode = normalizeImageMode(value.imageMode, defaults.imageMode);
+    return {
+      imageMode,
+      protectSmall: typeof value.protectSmall === 'boolean' ? value.protectSmall : defaults.protectSmall,
+      sharp: imageMode !== 'original' || (typeof value.sharp === 'boolean' ? value.sharp : defaults.sharp),
+    };
+  } catch {
+    // Disabled storage or older/corrupted data must not prevent opening software.
+    return defaults;
+  }
+}
+
+export interface RuntimePreferences {
+  display: DisplayPreferences;
+  audio: { volume: number; muted: boolean };
+  j2me: { resolution: string; profile: 'auto' | 'generic' | 'nokia' };
+  mrp: { resolution: string };
+  nes: { player: number };
+}
+const storageKey = 'retro-runtime:preferences:v1';
+const resolutions = ['240x320', '176x208', '320x240', '360x640'];
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+function readPreferences(value: unknown, imageMode: InitialImageMode): RuntimePreferences {
+  // Keep existing Java display choices when upgrading to shared preferences.
+  const defaults: RuntimePreferences = {
+    display: loadDisplayPreferences(imageMode || 'original'), audio: { volume: 70, muted: false },
+    j2me: { resolution: '240x320', profile: 'auto' }, mrp: { resolution: '240x320' }, nes: { player: 1 },
+  };
+  try {
+    const saved = record(value);
+    const display = record(saved.display), audio = record(saved.audio);
+    const j2me = record(saved.j2me), mrp = record(saved.mrp), nes = record(saved.nes);
+    const mode = normalizeImageMode(display.imageMode, defaults.display.imageMode);
+    return {
+      display: {
+        imageMode: mode,
+        sharp: mode !== 'original' || (typeof display.sharp === 'boolean' ? display.sharp : defaults.display.sharp),
+        protectSmall: typeof display.protectSmall === 'boolean' ? display.protectSmall : defaults.display.protectSmall,
+      },
+      audio: {
+        volume: typeof audio.volume === 'number' && Number.isFinite(audio.volume) && audio.volume >= 0 && audio.volume <= 100 ? audio.volume : 70,
+        muted: typeof audio.muted === 'boolean' ? audio.muted : false,
+      },
+      j2me: {
+        resolution: typeof j2me.resolution === 'string' && resolutions.includes(j2me.resolution) ? j2me.resolution : defaults.j2me.resolution,
+        profile: j2me.profile === 'generic' || j2me.profile === 'nokia' ? j2me.profile : 'auto',
+      },
+      mrp: { resolution: typeof mrp.resolution === 'string' && [...resolutions, '320x480'].includes(mrp.resolution) ? mrp.resolution : defaults.mrp.resolution },
+      nes: { player: nes.player === 2 ? 2 : 1 },
+    };
+  } catch { return defaults; }
+}
+
+
+export type SettingsSection = 'display' | 'running' | 'saves';
+export interface RuntimeSettingsStore {
+  getSnapshot(): RuntimePreferences;
+  readonly stored: boolean;
+  update<K extends keyof RuntimePreferences>(group: K, patch: Partial<RuntimePreferences[K]>): void;
+  subscribe(notify: () => void): () => void;
+  open(section?: SettingsSection): void;
+  subscribeOpen(present: (section: SettingsSection) => void): () => void;
+}
+
+/** A host can supply its own panel and keep the same commands and browser preferences. */
+export function createRuntimeSettings(options: {
+  imageMode?: InitialImageMode;
+  onOpen?: (settings: RuntimeSettingsStore, section: SettingsSection) => void;
+} = {}): RuntimeSettingsStore {
+  let saved: unknown;
+  let stored = true;
+  try { saved = JSON.parse(localStorage.getItem(storageKey) || 'null'); }
+  catch { stored = false; }
+  let state = readPreferences(saved, options.imageMode);
+  const changes = new Set<() => void>();
+  const panels = new Set<(section: SettingsSection) => void>();
+  const store: RuntimeSettingsStore = {
+    getSnapshot: () => state,
+    get stored() { return stored; },
+    update(group, patch) {
+      state = readPreferences({...state, [group]: {...state[group], ...patch}}, options.imageMode);
+      try { localStorage.setItem(storageKey, JSON.stringify(state)); stored = true; }
+      catch { stored = false; }
+      changes.forEach(notify => notify());
+    },
+    subscribe(notify) { changes.add(notify); return () => { changes.delete(notify); }; },
+    open(section = 'display') {
+      if (options.onOpen) options.onOpen(store, section);
+      else panels.forEach(present => present(section));
+    },
+    subscribeOpen(present) { panels.add(present); return () => { panels.delete(present); }; },
+  };
+  return store;
+}

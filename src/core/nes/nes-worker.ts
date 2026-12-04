@@ -2,7 +2,7 @@
 import { NesMachine } from './machine.js';
 import { NES_ENGINE } from './rom.js';
 const worker = self as unknown as DedicatedWorkerGlobalScope;
-let machine: NesMachine, timer: number|undefined, running=false, next=0;
+let machine: NesMachine, timer: ReturnType<typeof setInterval>|undefined, running=false, next=0;
 function pause(){running=false;clearTimeout(timer);machine?.release();}
 function fail(error: any,requestId?: number){pause();worker.postMessage({type:'error',message:error.message||String(error),requestId});}
 function tick(){

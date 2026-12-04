@@ -12,9 +12,9 @@ export function parseManifest(text: string): Record<string, string> {
   }
   return props;
 }
-export async function readArchive(input: ArrayBuffer | Uint8Array) {
+export async function readArchive(input: ArrayBuffer | Uint8Array, limits = {packed:16*1024*1024, part:16*1024*1024, count:4096}) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
-  if (bytes.length > 16 * 1024 * 1024) throw new Error('JAR 超过 16 MB 上限');
+  if (bytes.length > limits.packed) throw new Error('压缩包超过 '+limits.packed/1024/1024+' MB 上限');
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), utf = new TextDecoder();
   let end = bytes.length - 22;
   for (; end >= Math.max(0, bytes.length - 65557); end--) if (dv.getUint32(end, true) === 0x06054b50 && end + 22 + dv.getUint16(end + 20, true) === bytes.length) break;
@@ -22,7 +22,7 @@ export async function readArchive(input: ArrayBuffer | Uint8Array) {
   if (dv.getUint16(end + 4, true) || dv.getUint16(end + 6, true)) throw new Error('不支持分卷 JAR');
   const count = dv.getUint16(end + 10, true);
   let pos = dv.getUint32(end + 16, true), total = 0;
-  if (count > 4096) throw new Error('JAR 文件条目过多');
+  if (count > limits.count) throw new Error('JAR 文件条目过多');
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
   for (let i = 0; i < count; i++) {
     if (dv.getUint32(pos, true) !== 0x02014b50) throw new Error('损坏的 ZIP 目录');
@@ -32,7 +32,7 @@ export async function readArchive(input: ArrayBuffer | Uint8Array) {
     const offset = dv.getUint32(pos + 42, true), name = utf.decode(bytes.subarray(pos + 46, pos + 46 + length));
     pos += 46 + length + extra + comment;
     total += size;
-    if (flags & 1 || size > 16 * 1024 * 1024 || total > LIMIT) throw new Error('JAR 加密或解压后超过限制');
+    if (flags & 1 || size > limits.part || total > LIMIT) throw new Error('JAR 加密或解压后超过限制');
     if (files.has(name)) throw new Error('JAR 包含重复条目');
     if (dv.getUint32(offset, true) !== 0x04034b50) throw new Error('损坏的 ZIP 条目');
     const start = offset + 30 + dv.getUint16(offset + 26, true) + dv.getUint16(offset + 28, true);

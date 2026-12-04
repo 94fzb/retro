@@ -1,0 +1,305 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44.7 103.8">
+<view id="keypad-view" viewBox="5.25 61 34.2 38.05" preserveAspectRatio="none"/>
+<defs>
+<!-- The graphite frame continues beneath the red side inserts. -->
+<linearGradient id="body-frame" x1="0" y1="0" x2="0" y2="1">
+  <stop stop-color="#101010"/>
+  <stop offset=".027" stop-color="#211c19"/>
+  <stop offset=".068" stop-color="#433e3b"/>
+  <stop offset=".13" stop-color="#3c3734"/>
+  <stop offset=".59" stop-color="#3e3634"/>
+  <stop offset=".78" stop-color="#312a27"/>
+  <stop offset=".92" stop-color="#25211e"/>
+  <stop offset=".965" stop-color="#070707"/>
+  <stop offset="1" stop-color="#0c0c0c"/>
+</linearGradient>
+<linearGradient id="body-glass" x2="1" y2=".04">
+  <stop stop-color="#201d1b"/>
+  <stop offset=".52" stop-color="#101010"/>
+  <stop offset="1" stop-color="#060606"/>
+</linearGradient>
+<linearGradient id="glass-seam" x1="0" x2="0" y1="13.5" y2="99.4" gradientUnits="userSpaceOnUse">
+  <stop stop-color="#090706"/><stop offset=".92" stop-color="#1d1917"/><stop offset="1" stop-color="#393633"/>
+</linearGradient>
+<filter id="frame-grain" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+  <feTurbulence type="fractalNoise" baseFrequency="4" numOctaves="2" seed="31" stitchTiles="stitch"/>
+  <feColorMatrix type="saturate" values="0"/>
+</filter>
+<pattern id="body-grain" width="6" height="6" patternUnits="userSpaceOnUse">
+  <rect width="6" height="6" filter="url(#frame-grain)"/>
+</pattern>
+<radialGradient id="earpiece-window" cx=".62" cy=".53" r=".63">
+  <stop stop-color="#403a3b"/><stop offset=".65" stop-color="#322d2e"/><stop offset="1" stop-color="#161314"/>
+</radialGradient>
+<linearGradient id="body-red" x2=".08" y2="1">
+  <stop stop-color="#eb2030"/>
+  <stop offset=".43" stop-color="#e3152a"/>
+  <stop offset="1" stop-color="#cc1222"/>
+</linearGradient>
+<!-- Top silhouette and inset follow the red 2007 Nokia-5310_A1frntRed press view. -->
+<path id="frame-outline" d="M.18 10.14C.18 4.79 2.98 1.12 8.58 .64Q22.35 -.32 36.12 .64c5.6 .48 8.4 4.15 8.4 9.5v84.16c0 5.64-2.69 8.83-7.63 9.18q-14.54.66-29.08 0c-4.94-.35-7.63-3.54-7.63-9.18Z"/>
+</defs>
+<g id="housing">
+<use href="#frame-outline" fill="url(#body-frame)" stroke="#24211f" stroke-width=".22"/>
+<use href="#frame-outline" fill="url(#body-grain)" opacity=".15"/>
+<path d="M5.01 13.5v-2.62c0-3.08 1.21-4.96 4.05-5.25q13.29-.91 26.58 0c2.84.29 4.05 2.17 4.05 5.25v2.62"
+      fill="none" stroke="#514748" stroke-width=".3"/>
+<path d="M5.06 10.95c0-3.13 1.27-4.87 4.1-5.12q13.19-.87 26.38 0c2.83.25 4.1 1.99 4.1 5.12V95.3a4.1 4.1 0 0 1-4.1 4.1H9.16a4.1 4.1 0 0 1-4.1-4.1Z"
+      fill="url(#body-glass)" stroke="url(#glass-seam)" stroke-width=".38"/>
+<path d="M5.2 60.95H39.5" stroke="#272322" stroke-width=".16">
+</path>
+<g class="handset-speaker">
+  <rect x="17.36" y="6.93" width="10.03" height="1.46" rx=".73" fill="#0c0a0b"/>
+  <path d="M18.1 7.01h4.35q.45 0 .45.45v.46q0 .38-.46.38H18.1a.65 .65 0 1 1 0-1.29Z" fill="#020202"/>
+  <path d="M23.36 7.2q.05.48-.12.86m.91-.86q.08.39-.09.83" fill="none" stroke="#191617" stroke-width=".16"/>
+  <rect x="24.87" y="7.12" width="2.3" height="1.15" rx=".58" fill="url(#earpiece-window)"/>
+</g>
+<!-- Outlines of the two faceplate prints, from the front photo at commons.wikimedia.org/wiki/File:Nokia5310.png. -->
+<g aria-label="NOKIA" transform="translate(7.02 11.94) scale(.0435 .044)" fill="#d3cdca" fill-rule="evenodd">
+  <path d="M0 32V0h14l22 24V0h9v32H31L9 8v24Z"/>
+  <path d="M51 7q0-7 8-7h28q8 0 8 7v18q0 7-8 7H59q-8 0-8-7Zm10 3v12q0 2 3 2h18q3 0 3-2V10q0-2-3-2H64q-3 0-3 2Z"/>
+  <path d="M100 0h10v14l17-14h14l-20 15 22 17h-16l-17-15v15h-10Z"/>
+  <path d="M145 0h10v32h-10Z"/>
+  <path d="M159 32l17-32h15l17 32h-12l-3-6h-20l-3 6Zm17-13h14l-7-13Z"/>
+</g>
+<g aria-label="XpressMusic" transform="translate(28.16 11.94) scale(.045 .044)" fill="#635d5b" stroke="#141112" stroke-width=".75" fill-rule="evenodd">
+  <path d="M0 0q5 0 8 4l4 7 5-11q3 0 5 3l-7 13 7 16q-5 0-8-4l-4-7-5 11-5-1 8-16Z"/>
+  <path d="M23 8q3 0 5 1 2-1 6-1 10 0 10 12 0 13-13 13h-2v8q-6-2-6-6Zm7 5v15q7 1 7-9 0-7-4-7Z"/>
+  <path d="M45 8q4 0 6 2 3-4 8-1l1 5q-8-3-8 5v14q-7-1-7-6Z"/>
+  <path d="M77 21H64q1 8 11 8l-1 4q-17 2-17-13 0-12 10-12 10 0 10 13Zm-13-4h6q0-5-3-5t-3 5Z"/>
+  <path id="xpress-s" d="M92 14q-8-5-8 0 0 2 5 5 6 4 6 8 0 6-10 6-6 0-9-4l2-2q9 4 9 0 0-2-5-6-5-3-5-7 0-7 8-7 7 0 8 5Z"/>
+  <use href="#xpress-s" x="16.6"/>
+  <path d="M111 1q5-1 8 4l8 10 5-12 4-3 4 2v31q-7 0-7-6V12l-6 11-9-11v21q-7 0-7-6Z"/>
+  <path d="M143 8q7 0 7 6v12q0 3 3 3l3-1V8q7 0 7 6v14l2 5q-5 1-8-2-4 3-7 2-7 0-7-8Z"/>
+  <use href="#xpress-s" x="89"/>
+  <path d="M185 2l3-2 4 4-3 3Zm0 6q7 0 7 6v19q-7 0-7-7Z"/>
+  <path d="M214 14q-4-2-7-1-5 1-5 8 0 8 10 8l1 4q-18 2-18-12 0-13 12-13 5 0 7 6Z"/>
+</g>
+<path d="M.18 13.75L5.1 13.83V60.95H.5Z" fill="url(#body-red)" stroke="#892131" stroke-width=".14">
+</path>
+<path d="M39.6 13.78L44.52 13.68 44.15 60.95H39.6Z" fill="url(#body-red)" stroke="#892131" stroke-width=".14">
+</path>
+<path d="M4.92 13.83v47.08m34.85-47.13v47.13" fill="none" stroke="#970e1e" stroke-width=".28" opacity=".65"/>
+<!-- Narrow gaps separate the three pieces of the XpressMusic strip. -->
+<defs>
+  <linearGradient id="music-metal" x2="1" y2="0">
+    <stop stop-color="#ac1925"/><stop offset=".19" stop-color="#ef2635"/>
+    <stop offset=".67" stop-color="#ec2532"/><stop offset=".9" stop-color="#c81c2b"/><stop offset="1" stop-color="#79121e"/>
+  </linearGradient>
+  <linearGradient id="music-shade" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="39.42">
+    <stop stop-color="#4f0308" stop-opacity="0"/><stop offset="1" stop-color="#4f0308" stop-opacity=".24"/>
+  </linearGradient>
+  <g id="music-key-caps">
+    <path d="M.23 12.03V1.73Q.23.34 1.61.34T3 1.73v10.3q0 .37-.38.37H.61q-.38 0-.38-.37Z"/>
+    <rect x=".23" y="13.67" width="2.77" height="12.06" rx=".32"/>
+    <path d="M.23 27.18q0-.37.38-.37h2.01q.38 0 .38.37v10.5q0 1.37-1.39 1.37T.23 37.68Z"/>
+  </g>
+</defs>
+<g transform="translate(.77 17.48)">
+  <path d="M.26 12.91q1.3-.18 2.72 0m-2.72 13.32q1.3-.18 2.72 0" fill="none" stroke="#ba202b" stroke-width=".56"/>
+  <use href="#music-key-caps" fill="url(#music-metal)" stroke="#75101b" stroke-width=".34"/>
+  <use href="#music-key-caps" fill="url(#music-shade)"/>
+  <g transform="translate(-.26 .12)" fill="#f7ece7">
+    <path d="M.76 3.95h1.7v.48H.76zM1.61 4.92l-.88 1.66h1.76zM1.61 6.42l-.88 1.65h1.76z"/>
+    <path d="M.72 17.81H2.5l-.89 1.75zM.76 20.1h1.71v.49H.76zM.76 21.12h1.71v.49H.76z"/>
+    <path d="M.73 31.45h1.76l-.88 1.66zM.73 32.94h1.76l-.88 1.66zM.76 35.15h1.7v.48H.76z"/>
+  </g>
+</g>
+<rect x="41.7" y="85.7" width=".65" height="1.7" rx=".3" fill="#151312" stroke="#443d38" stroke-width=".13"/>
+</g>
+<!-- Key outlines follow Nokia's 2007 Go Play press CD, Nokia-5310_A1frntRed.jpg. -->
+<defs>
+  <linearGradient id="key-cap" x2="0" y2="1">
+    <stop stop-color="#201c1a"/><stop offset=".065" stop-color="#484340"/>
+    <stop offset=".16" stop-color="#4c4744"/><stop offset=".4" stop-color="#302b28"/>
+    <stop offset=".68" stop-color="#080706"/><stop offset=".82" stop-color="#020202"/>
+    <stop offset=".92" stop-color="#080706"/><stop offset="1" stop-color="#020202"/>
+  </linearGradient>
+  <linearGradient id="rim" x2=".18" y2="1">
+    <stop stop-color="#55504e"/>
+    <stop offset=".23" stop-color="#383635"/>
+    <stop offset=".7" stop-color="#242323"/>
+    <stop offset=".92" stop-color="#121313"/>
+    <stop offset="1" stop-color="#343231"/>
+  </linearGradient>
+  <linearGradient id="ring" x2="1" y2=".15">
+    <stop stop-color="#35312e"/><stop offset=".12" stop-color="#151311"/>
+    <stop offset=".23" stop-color="#060606"/><stop offset=".76" stop-color="#070707"/>
+    <stop offset=".89" stop-color="#181513"/><stop offset="1" stop-color="#393531"/>
+  </linearGradient>
+  <radialGradient id="select-cap" cx=".48" cy=".05" r=".98">
+    <stop stop-color="#514b47"/><stop offset=".54" stop-color="#342f2c"/>
+    <stop offset=".87" stop-color="#161412"/><stop offset="1" stop-color="#080808"/>
+  </radialGradient>
+  <linearGradient id="softkey-inlay" x2="0" y2="1">
+    <stop stop-color="#b0aba6"/><stop offset=".36" stop-color="#928f8d"/><stop offset="1" stop-color="#676666"/>
+  </linearGradient>
+  <linearGradient id="call-inlay" x2="0" y2="1">
+    <stop stop-color="#173e30"/><stop offset=".47" stop-color="#12613d"/><stop offset="1" stop-color="#113c27"/>
+  </linearGradient>
+  <linearGradient id="end-inlay" x2="0" y2="1">
+    <stop stop-color="#693235"/><stop offset=".47" stop-color="#963032"/><stop offset="1" stop-color="#592325"/>
+  </linearGradient>
+  <clipPath id="deck">
+    <path d="M5.25 61h34.2v34q0 4.05-3.9 4.05H9.15q-3.9 0-3.9-4.05z"/>
+  </clipPath>
+  <!-- Physical keypad printing. Each unit is 0.04 mm. The Latin legends use closed Nimbus Sans outlines fitted to the press photo. -->
+  <g id="print-1">
+    <path fill-rule="evenodd" d="M5 18Q15 17 18 11h7v47l8 2v5H6v-5l9-2V23H5Z"/>
+    <g fill="none" stroke="currentColor" stroke-width="4.6"><circle cx="77" cy="39" r="12"/><circle cx="111" cy="39" r="12"/><path d="M77 51h34"/></g>
+  </g>
+  <g id="print-2">
+    <path fill-rule="evenodd" d="M1 29C2 15 11 10 23 10c13 0 19 8 18 18-1 9-7 16-18 23l-10 7h28v8H1v-7c5-7 11-12 20-19 8-6 12-10 12-16 0-5-3-8-10-8-6 0-11 5-12 13Z"/>
+    <!-- ABC -->
+    <path d="M91.68 46.3L94.53 55.25L98.48 55.25L88.75 25.47L84.19 25.47L74.32 55.25L78.08 55.25L81 46.3ZM90.69 43.12L81.88 43.12L86.44 29.55Z"/>
+    <path d="M103.3 55.25L115.8 55.25C118.43 55.25 120.36 54.47 121.85 52.76C123.21 51.21 123.97 49.08 123.97 46.75C123.97 43.16 122.45 40.99 118.92 39.52C121.47 38.26 122.76 36.09 122.76 33.03C122.76 30.82 122 28.94 120.55 27.55C119.07 26.12 117.21 25.47 114.55 25.47L103.3 25.47ZM106.84 38.3L106.84 28.82L113.68 28.82C115.65 28.82 116.75 29.11 117.7 29.88C118.69 30.7 119.22 31.92 119.22 33.56C119.22 35.19 118.69 36.42 117.7 37.24C116.75 38.01 115.65 38.3 113.68 38.3ZM106.84 51.9L106.84 41.65L115.46 41.65C118.58 41.65 120.44 43.57 120.44 46.79C120.44 49.98 118.58 51.9 115.46 51.9Z"/>
+    <path d="M152.09 34.7C150.99 28.17 147.49 24.98 141.41 24.98C137.69 24.98 134.69 26.25 132.64 28.7C130.13 31.64 128.76 35.89 128.76 40.71C128.76 45.61 130.17 49.82 132.75 52.72C134.92 55.09 137.65 56.19 141.26 56.19C148.02 56.19 151.82 52.27 152.66 44.38L149.01 44.38C148.71 46.43 148.33 47.82 147.76 49C146.62 51.45 144.26 52.84 141.3 52.84C135.79 52.84 132.29 48.1 132.29 40.67C132.29 33.03 135.6 28.33 140.99 28.33C143.24 28.33 145.33 29.02 146.47 30.21C147.49 31.23 148.06 32.46 148.48 34.7Z"/>
+  </g>
+  <g id="print-3">
+    <path fill-rule="evenodd" d="M2 24C4 14 12 10 22 10c12 0 19 6 19 15 0 6-4 11-10 13 8 2 12 7 12 14 0 10-9 16-21 16C10 68 2 62 1 51h9c1 6 5 10 12 10s12-4 12-10-6-10-15-10h-4v-7h5c8 0 13-3 13-9s-4-8-10-8-10 3-12 8Z"/>
+    <!-- DEF -->
+    <path d="M78.06 54.7L88.09 54.7C94.65 54.7 98.68 48.8 98.68 39.08C98.68 29.4 94.69 23.49 88.09 23.49L78.06 23.49ZM81.38 51.19L81.38 27L87.52 27C92.65 27 95.37 31.16 95.37 39.12C95.37 47.04 92.65 51.19 87.52 51.19Z"/>
+    <path d="M108.39 40.49L122.56 40.49L122.56 36.98L108.39 36.98L108.39 27L123.09 27L123.09 23.49L105.07 23.49L105.07 54.7L123.73 54.7L123.73 51.19L108.39 51.19Z"/>
+    <path d="M133.4 40.49L145.82 40.49L145.82 36.98L133.4 36.98L133.4 27L147.53 27L147.53 23.49L130.08 23.49L130.08 54.7L133.4 54.7Z"/>
+  </g>
+  <g id="print-4">
+    <path fill-rule="evenodd" d="M27 11h10v33h7v8h-7v14h-8V52H1v-9Zm2 10L10 44h19Z"/>
+    <!-- GHI -->
+    <path d="M100.14 34.47L88.63 34.47L88.63 37.82L97.03 37.82L97.03 38.63C97.03 43.94 93.4 47.78 88.36 47.78C85.56 47.78 83.03 46.68 81.4 44.76C79.58 42.64 78.48 39.08 78.48 35.41C78.48 28.09 82.34 23.27 88.17 23.27C92.38 23.27 95.41 25.6 96.16 29.44L99.76 29.44C98.77 23.4 94.53 19.92 88.21 19.92C84.84 19.92 82.12 20.86 79.96 22.78C76.74 25.64 74.96 30.26 74.96 35.61C74.96 44.76 80.15 51.13 87.61 51.13C91.35 51.13 94.31 49.62 97.03 46.4L97.9 50.36L100.14 50.36Z"/>
+    <path d="M124.9 36.63L124.9 50.2L128.42 50.2L128.42 20.41L124.9 20.41L124.9 33.28L110.7 33.28L110.7 20.41L107.18 20.41L107.18 50.2L110.7 50.2L110.7 36.63Z"/>
+    <path d="M140 20.41L136.44 20.41L136.44 50.2L140 50.2Z"/>
+  </g>
+  <g id="print-5">
+    <path fill-rule="evenodd" d="M7 12h33v8H14l-2 14c4-3 8-4 12-4 12 0 19 7 19 18 0 12-9 20-22 20C10 68 2 62 1 51h9c1 6 6 10 12 10 8 0 12-5 12-13 0-7-5-11-12-11-5 0-9 2-12 6L3 41Z"/>
+    <!-- JKL -->
+    <path d="M92.77 22.9L92.77 45.2C92.77 47.72 92.53 49.16 91.85 50.25C91.14 51.46 89.79 52.2 88.32 52.2C85.54 52.2 84 50.16 84 46.46L84 44.42L80.23 44.42L80.23 47.2C80.23 52.33 83.32 55.59 88.28 55.59C93.32 55.59 96.46 52.16 96.46 46.68L96.46 22.9Z"/>
+    <path d="M107.57 43.51L112.29 38.33L122.48 54.59L126.85 54.59L114.95 35.81L126.73 22.9L121.97 22.9L107.57 38.94L107.57 22.9L103.88 22.9L103.88 54.59L107.57 54.59Z"/>
+    <path d="M135.42 22.9L131.73 22.9L131.73 54.59L149.7 54.59L149.7 51.03L135.42 51.03Z"/>
+  </g>
+  <g id="print-6">
+    <path fill-rule="evenodd" d="M40 24h-9c-1-5-4-7-9-7-8 0-13 8-13 21 4-5 9-7 16-7 10 0 17 7 17 18S34 68 22 68C8 68 0 58 0 40c0-19 8-30 23-30 9 0 16 5 17 14ZM10 49c0 7 5 12 12 12s11-5 11-12-4-11-11-11-12 4-12 11Z"/>
+    <!-- MNO -->
+    <path d="M83.41 50.2L91.49 25.23L91.49 50.2L94.95 50.2L94.95 20.41L89.87 20.41L81.52 46.36L73.02 20.41L67.94 20.41L67.94 50.2L71.41 50.2L71.41 25.23L79.56 50.2Z"/>
+    <path d="M124.56 20.41L121.1 20.41L121.1 44.76L106.09 20.41L102.12 20.41L102.12 50.2L105.58 50.2L105.58 26.05L120.43 50.2L124.56 50.2Z"/>
+    <path d="M144.21 19.92C135.98 19.92 130.39 26.21 130.39 35.53C130.39 44.88 135.94 51.13 144.25 51.13C147.75 51.13 150.82 50.03 153.15 47.99C156.26 45.25 158.11 40.64 158.11 35.77C158.11 26.17 152.64 19.92 144.21 19.92ZM144.21 23.27C150.43 23.27 154.45 28.13 154.45 35.69C154.45 42.88 150.31 47.78 144.25 47.78C138.11 47.78 134.05 42.88 134.05 35.53C134.05 28.18 138.11 23.27 144.21 23.27Z"/>
+  </g>
+  <g id="print-7">
+    <path fill-rule="evenodd" d="M1 12h42v7C31 32 20 49 18 66H8c3-17 12-32 25-46H9v6H1Z"/>
+    <!-- PQRS -->
+    <path d="M58.08 36.98L66.78 36.98C68.95 36.98 70.66 36.29 72.14 34.86C73.82 33.22 74.54 31.3 74.54 28.56C74.54 22.96 71.46 19.82 65.98 19.82L54.54 19.82L54.54 49.61L58.08 49.61ZM58.08 33.63L58.08 23.17L65.45 23.17C68.84 23.17 70.85 25.13 70.85 28.4C70.85 31.67 68.84 33.63 65.45 33.63Z"/>
+    <path d="M105.61 49.65L102.03 46.51C104.66 43.4 105.95 39.6 105.95 34.86C105.95 25.58 100.55 19.33 92.56 19.33C84.54 19.33 79.18 25.58 79.18 34.94C79.18 44.26 84.54 50.55 92.56 50.55C95.34 50.55 97.58 49.9 99.83 48.47L103.82 52.02ZM96.02 41.23L94.27 43.52L97.09 46.06C95.45 46.92 94.2 47.2 92.53 47.2C86.63 47.2 82.72 42.3 82.72 34.94C82.72 27.58 86.63 22.68 92.56 22.68C98.46 22.68 102.41 27.58 102.41 34.9C102.41 38.78 101.46 41.72 99.41 44.22Z"/>
+    <path d="M115.68 36.78L124.81 36.78C127.96 36.78 129.37 38.41 129.37 42.09L129.33 44.75C129.33 46.59 129.64 48.39 130.13 49.61L134.43 49.61L134.43 48.67C133.1 47.69 132.83 46.63 132.75 42.66C132.72 37.76 131.99 36.29 128.99 34.9C132.11 33.22 133.36 31.22 133.36 27.79C133.36 22.64 130.4 19.82 124.92 19.82L112.15 19.82L112.15 49.61L115.68 49.61ZM115.68 33.43L115.68 23.17L124.24 23.17C126.21 23.17 127.36 23.5 128.23 24.31C129.18 25.17 129.67 26.52 129.67 28.28C129.67 31.83 128 33.43 124.24 33.43Z"/>
+    <path d="M160.02 28.56C160.02 26.52 159.9 25.95 159.3 24.56C157.77 21.12 154.54 19.33 149.87 19.33C143.78 19.33 140.02 22.68 140.02 28.07C140.02 31.71 141.8 34 145.45 35.02L152.34 36.98C155.87 37.96 157.43 39.48 157.43 41.81C157.43 43.4 156.63 45.03 155.45 45.93C154.35 46.79 152.6 47.2 150.36 47.2C147.32 47.2 145.3 46.42 143.97 44.71C142.94 43.4 142.49 41.97 142.53 40.13L139.18 40.13C139.22 42.87 139.71 44.67 140.82 46.3C142.72 49.12 145.91 50.55 150.13 50.55C153.44 50.55 156.14 49.74 157.93 48.26C159.79 46.67 160.97 44.01 160.97 41.44C160.97 37.76 158.84 35.06 155.07 33.96L148.12 31.96C144.77 30.97 143.55 29.83 143.55 27.54C143.55 24.52 146.02 22.51 149.75 22.51C154.16 22.51 156.63 24.64 156.67 28.56Z"/>
+  </g>
+  <g id="print-8">
+    <path fill-rule="evenodd" d="M23 10c12 0 19 6 19 15 0 6-3 10-9 13 7 3 11 7 11 14 0 10-9 16-21 16S2 62 2 52c0-6 4-12 11-14-6-3-9-7-9-13 0-9 7-15 19-15Zm0 7c-7 0-11 3-11 9 0 5 4 9 11 9s11-4 11-9c0-6-4-9-11-9Zm0 25c-8 0-13 3-13 10s5 10 13 10 12-4 12-10-5-10-12-10Z"/>
+    <!-- TUV -->
+    <path d="M91.15 25.7L100.04 25.7L100.04 22.3L78.75 22.3L78.75 25.7L87.68 25.7L87.68 52.56L91.15 52.56Z"/>
+    <path d="M122.53 22.3L122.53 43.55C122.53 47.62 119.89 50.11 115.53 50.11C113.52 50.11 111.88 49.57 110.58 48.53C109.24 47.37 108.61 45.83 108.61 43.55L108.61 22.3L105.14 22.3L105.14 43.55C105.14 49.69 109.09 53.51 115.53 53.51C121.9 53.51 125.99 49.61 125.99 43.55L125.99 22.3Z"/>
+    <path d="M144.72 52.56L154.14 22.3L150.45 22.3L142.93 47.91L134.96 22.3L131.24 22.3L141 52.56Z"/>
+  </g>
+  <g id="print-9">
+    <path fill-rule="evenodd" d="M1 53h9c1 6 5 8 10 8 9 0 13-8 14-20-4 5-9 7-16 7C7 48 0 41 0 30c0-12 8-20 21-20 14 0 22 11 22 28 0 20-8 30-23 30C10 68 3 62 1 53Zm8-24c0 8 4 12 11 12 8 0 13-4 13-11 0-8-5-13-12-13S9 22 9 29Z"/>
+    <!-- WXYZ -->
+    <path d="M85.2 50.54L92.08 19.33L88.21 19.33L83.23 44.67L77.05 19.33L73.33 19.33L67.31 44.67L62.21 19.33L58.34 19.33L65.3 50.54L69.09 50.54L75.15 24.89L81.4 50.54Z"/>
+    <path d="M108.44 34.53L117.59 19.33L113.46 19.33L106.47 31.57L99.52 19.33L95.31 19.33L104.31 34.53L94.72 50.54L98.92 50.54L106.36 37.52L113.76 50.54L118.04 50.54Z"/>
+    <path d="M134.37 38.29L144.56 19.33L140.43 19.33L132.69 34.53L124.73 19.33L120.46 19.33L130.91 38.29L130.91 50.54L134.37 50.54Z"/>
+    <path d="M167.65 19.33L148.13 19.33L148.13 22.84L163.38 22.84L147.09 47.03L147.09 50.54L167.73 50.54L167.73 47.03L151.44 47.03L167.65 22.92Z"/>
+  </g>
+  <g id="print-star" fill="none" stroke="currentColor">
+    <path d="M24 8v55M0 22l48 28M0 50l48-28" stroke-width="7"/>
+    <path d="M87 37h36m-18-18v36" stroke-width="4.7"/>
+  </g>
+  <g id="print-zero">
+    <path fill-rule="evenodd" d="M18 12C31 12 37 22 37 40S31 67 18 67 0 56 0 40 5 12 18 12Z
+      M18 20C11 20 9 27 9 40s2 19 9 19 10-6 10-19-3-20-10-20Z"/>
+    <g fill="var(--zero-emblem, #81d3ed)">
+      <path d="M97 2C84 9 77 18 77 28c0 13 13 20 31 20 22 0 37-10 37-24 0-9-6-17-14-23
+        5 8 6 17 2 24-3 6-8 10-14 11-7 1-10-3-7-8 2-4 6-7 7-10-8 0-16 3-20 8-4 4-5 9-3 12-7-1-11-6-11-12 0-9 5-18 12-24Z"/>
+      <path d="M105 4c4-3 12-3 16 0 3 2 2 6-1 8-5 3-12 2-16-1-2-2-2-5 1-7Z"/>
+    </g>
+    <path d="M85 58h7v8h38v-8h7v15H85Z"/>
+  </g>
+  <g id="print-hash">
+    <path fill="none" stroke="currentColor" stroke-width="8" d="M20 6v57m18-57v57M1 25h56M1 44h56"/>
+    <path fill-rule="evenodd" d="M68 33l22-19 22 19h-7v22H75V33Z M82 32v16h16V32l-8-7Z"/>
+    <path d="M150 11l15 8-5 6-8-4v26c0 8-7 16-15 18-7 2-12-1-12-6 0-7 8-14 16-15l4-1V11Z"/>
+    <path fill="none" stroke="currentColor" stroke-width="4.8" d="M126 15l42 39"/>
+  </g>
+  <g id="number-row">
+    <rect y=".15" width="10.65" height="5.51" fill="url(#key-cap)"/>
+    <rect x="11.08" y=".15" width="12.02" height="5.51" fill="url(#key-cap)"/>
+    <rect x="23.56" y=".15" width="10.64" height="5.51" fill="url(#key-cap)"/>
+  </g>
+  <g id="dial-legends" fill="currentColor">
+    <use href="#print-1" transform="translate(2.74 1.29) scale(.04)"/>
+    <use href="#print-2" transform="translate(13.95 1.29) scale(.04)"/>
+    <use href="#print-3" transform="translate(25.33 1.29) scale(.04)"/>
+    <use href="#print-4" transform="translate(2.69 7.14) scale(.04)"/>
+    <use href="#print-5" transform="translate(13.95 7.14) scale(.04)"/>
+    <use href="#print-6" transform="translate(25.38 7.14) scale(.04)"/>
+    <use href="#print-7" transform="translate(2.62 12.99) scale(.04)"/>
+    <use href="#print-8" transform="translate(13.95 12.99) scale(.04)"/>
+    <use href="#print-9" transform="translate(25.35 12.99) scale(.04)"/>
+    <use href="#print-star" transform="translate(2.55 18.72) scale(.04)"/>
+    <use href="#print-zero" transform="translate(14.17 18.67) scale(.04)"/>
+    <use href="#print-hash" transform="translate(25.21 18.67) scale(.04)"/>
+  </g>
+  <g id="softkey-marks">
+    <rect x="7.05" y="64.03" width="5.05" height="1" rx=".43"/>
+    <rect x="32.17" y="63.88" width="5.05" height="1" rx=".43"/>
+  </g>
+  <rect id="call-mark" x="7.6" y="71.45" width="4.9" height=".95" rx=".41"/>
+  <rect id="end-mark" x="32.75" y="71.45" width="4.9" height=".95" rx=".41"/>
+  <rect id="end-notch" x="35.83" y="71.67" width="1.49" height=".49" rx=".22"/>
+  <g id="keypad-light">
+    <use href="#dial-legends" x="5.25" y="75.81" color="#f0eee6"/>
+    <use href="#softkey-marks" fill="#e6e5de"/>
+    <use href="#call-mark" fill="#52c489"/>
+    <use href="#end-mark" fill="#e96867"/>
+    <use href="#end-notch" fill="#6c2c2e"/>
+  </g>
+</defs>
+<g clip-path="url(#deck)">
+  <rect x="5.25" y="61" width="34.2" height="38.05" fill="#080808"/>
+  <rect x="5.25" y="61.15" width="34.2" height="7.15" fill="url(#key-cap)"/>
+  <rect x="5.25" y="68.55" width="34.2" height="6.86" fill="url(#key-cap)"/>
+  <g stroke-width=".14">
+    <g fill="#161313" stroke="#26211e">
+      <rect x="6.8" y="63.75" width="5.65" height="1.62" rx=".72"/>
+      <rect x="31.90" y="63.60" width="5.65" height="1.62" rx=".72"/>
+      <rect x="7.28" y="71.19" width="5.48" height="1.52" rx=".65"/>
+      <rect x="32.41" y="71.19" width="5.48" height="1.52" rx=".65"/>
+    </g>
+    <use href="#softkey-marks" fill="url(#softkey-inlay)" stroke="#77726f"/>
+    <use href="#call-mark" fill="url(#call-inlay)" stroke="#183f2c"/>
+    <use href="#end-mark" fill="url(#end-inlay)" stroke="#652529"/>
+    <use href="#end-notch" fill="#4c2020"/>
+  </g>
+  <!-- The outer lip bows at the top and bottom. Its bevel folds around the separate centre cap. -->
+  <path d="M15.45 66.76q0-4.35 2.97-4.87 3.9-.77 7.86 0 2.97.52 2.97 4.87v3.12q0 3.87-2.47 4.53-4.33 1.12-8.86 0-2.47-.66-2.47-4.53Z"
+        fill="url(#rim)" stroke="#090808" stroke-width=".48"/>
+  <path d="M16.42 66.66q0-3.2 2.25-3.72 3.65-.68 7.36 0 2.25.52 2.25 3.72v3.3q0 2.94-1.97 3.49-3.9.92-7.92 0-1.97-.55-1.97-3.49Z"
+        fill="url(#ring)" stroke="#080707" stroke-width=".34"/>
+  <path id="nav-left-bevel" d="M17.77 64.24c-.18 1.04-.29 2.93-.25 4.34l.22 2.85q.05.61-.24.82-.42.18-.56-.43c-.27-2.49-.26-5.72.12-7.1q.23-.79.71-1.05Z"
+        fill="url(#rim)" stroke="#100e0d" stroke-width=".16"/>
+  <use href="#nav-left-bevel" transform="translate(44.7 0) scale(-1 1)"/>
+  <rect x="18.82" y="64.84" width="7.06" height="7.03" rx="1.69" fill="#11100f" stroke="#050505" stroke-width=".32"/>
+  <rect x="19.30" y="65.33" width="6.10" height="5.96" rx="1.30" fill="url(#select-cap)" stroke="#282420" stroke-width=".19"/>
+  <path d="M19.56 68.73v-1.91q0-.78.62-1.05m4.97 2.68v-1.68q0-.76-.48-.98" fill="none" stroke="#57514c" stroke-opacity=".58" stroke-width=".16"/>
+  <path d="M19.03 70.44q.13 1.14 1.3 1.14h4.05q.99 0 1.28-.96"
+        fill="none" stroke="#34312e" stroke-width=".16"/>
+  <g transform="translate(5.25 75.65)">
+    <use href="#number-row"/>
+    <use href="#number-row" y="5.85"/>
+    <use href="#number-row" y="11.7"/>
+    <use href="#number-row" y="17.55"/>
+    <g fill="#1a1918" stroke="#55504a" stroke-width=".14">
+      <rect x="11.31" y="6.77" width=".7" height="2.78" rx=".31"/>
+      <rect x="22.18" y="6.77" width=".7" height="2.78" rx=".31"/>
+    </g>
+    <use href="#dial-legends" y=".16" color="#a8a8a3" style="--zero-emblem:#729ba6"/>
+
+  </g>
+</g>
+</svg>

@@ -35,3 +35,15 @@ test('battery survives a fresh machine and JSON snapshots restore deterministic 
   const broken=structuredClone(state);broken.state.cpu.mem=[];assert.throws(()=>machine.restore(broken),/数组/);
   assert.throws(()=>machine.restore({...state,engine:'old'}),/版本/);machine.step();
 });
+
+test('an early PPU snapshot restores after the first tile has been rendered',()=>{
+  const machine=new NesMachine(makeNesFixture());
+  machine.step();
+  const early=machine.snapshot();
+  for(let i=0;i<10;i++)machine.step();
+  assert.equal(early.state.ppu.curNt,null);
+  assert.equal(typeof machine.snapshot().state.ppu.curNt,'number');
+  machine.restore(early);
+  assert.equal(machine.snapshot().state.ppu.curNt,null);
+  machine.step();
+});

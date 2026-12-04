@@ -1,3 +1,5 @@
+import {midpFont as fontSpec} from '../handset/font.js';
+export {fontSpec};
 import type {NativeMethod} from './vm.js';
 import type {VM} from './vm.js';
 import { Unsupported } from './vm.js';
@@ -12,10 +14,6 @@ import { installFileSystem } from './filesystem.js';
 export { validateStores } from './rms.js';
 
 export const gameAction = (key: any) => (({'-1':1,'-2':6,'-3':2,'-4':5,'-5':8,50:1,56:6,52:2,54:5,53:8,49:9,51:10,55:11,57:12} as Record<number,number>)[key] || 0);
-export function fontSpec(font: any) {
-  const size=font?.size===8?12:font?.size===16?20:16;
-  return {size,height:size+3,baseline:size,css:`${font?.style&2?'italic ':''}${font?.style&1?'bold ':''}${size}px "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", monospace`};
-}
 export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},profile='auto',ringtones=[] as import("./nokia-folders.js").Ringtone[]}={}) {
   const C=(n: string, p?: string | null, i?: string[])=>vm.nativeClass(n,p,i), N=(c: string, n: string, d: string, f: NativeMethod, s=false)=>vm.native(c,n,d,f,s), O=(c: string)=>vm.object(c);
   const U='javax/microedition/lcdui/', M='javax/microedition/midlet/MIDlet', R='javax/microedition/rms/';

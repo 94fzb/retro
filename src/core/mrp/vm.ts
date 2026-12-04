@@ -1,3 +1,4 @@
+import {mrpFont} from '../handset/font.js';
 // SPDX-License-Identifier: MIT
 // Independent Mythroad host implementation. Table offsets describe the guest ABI,
 // not an imported Mythroad runtime. No external cfunction.ext is installed.
@@ -10,7 +11,7 @@ import {MrpNetwork} from './network.js';
 import {md5Init,md5Append,md5Finish} from './md5.js';
 import {readMrScript} from './script.js';
 import {createMrScript} from './script-host.js';
-import {MrpDisplayList,MRP_FONT,rgb565Css,rgb565Rgba,writeRgb565} from './text-display.js';
+import {MrpDisplayList,rgb565Css,rgb565Rgba,writeRgb565} from './text-display.js';
 import {MrpFiles,mrpPath,encodeMrpFilename} from './files.js';
 export const MRP_VERSION='0.1.11';
 export const EXT_BASE=RAM_BASE+0x10000;
@@ -269,7 +270,7 @@ export class MrpVM {
   }
   drawText(text: string,x: number,y: number,color: number){
     if(!this.host.text)throw new Error('MRP 中文/文字绘制服务不可用');
-    const glyph=this.host.text(text,16),record=this.displayList.prepare({kind:'text',text,x,y,color:rgb565Css(color),font:MRP_FONT},x,y,glyph.width,glyph.height);
+    const glyph=this.host.text(text,16),record=this.displayList.prepare({kind:'text',text,x,y,color:rgb565Css(color),font:mrpFont()},x,y,glyph.width,glyph.height);
     for(let yy=0;yy<glyph.height;yy++)for(let xx=0;xx<glyph.width;xx++)if(glyph.rgba[(yy*glyph.width+xx)*4+3]>=128)this.point(x+xx,y+yy,color);
     this.displayList.commit(record);
   }

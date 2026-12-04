@@ -1,3 +1,4 @@
+import {workerFontFaces} from '../../platform/handset/font-faces';
 import { parseManifest, readJar } from './jar.js';
 import { VM } from './vm.js';
 import { installLibrary } from './library.js';
@@ -27,6 +28,7 @@ self.onmessage=async({data})=>{
   try{
     if(data.type==='load'){
       clearInterval(timer);
+      await workerFontFaces((self as unknown as DedicatedWorkerGlobalScope).fonts,data.fontFaces);
       const jar=await readJar(data.bytes), measure=new OffscreenCanvas(1,1).getContext('2d')!;
       if(data.jad)Object.assign(jar.properties,parseManifest(data.jad));
       persistence=createSaveBridge((payload: any)=>send('store',payload));
