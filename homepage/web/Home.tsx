@@ -1,5 +1,5 @@
 import {Button, Card} from 'antd';
-import {ArrowRightOutlined, PlayCircleOutlined, ToolOutlined} from '@ant-design/icons';
+import {ArrowRightOutlined, ToolOutlined} from '@ant-design/icons';
 import {environments} from './catalog';
 import bouncePreview from './assets/bounce-tales.png';
 
@@ -7,9 +7,9 @@ export function Home(){
   return <>
     <section className="hero">
       <div className="hero-copy"><h1>Retro Software<br/><em>Runtime</em></h1>
-        <p>在浏览器里运行经典手机软件与游戏。</p>
-        <div className="hero-detail">在游玩场里重玩《蹦球传说》，打开自己的游戏文件，或启动 Nokia 5310 体验原厂 S40。</div>
-        <div className="hero-actions"><Button type="primary" size="large" href="#platforms" icon={<PlayCircleOutlined/>}>进入游玩场</Button></div>
+        <p>在浏览器里运行经典手机软件与游戏的开源运行库。</p>
+        <div className="hero-detail">从 Java ME 和冒泡 MRP，到 NES 卡带和 Nokia S40 原厂固件，Web 应用可以通过 Runtime 接收按键、绘制画面、播放声音和读写存储卡。</div>
+        <div className="hero-actions"><Button type="primary" size="large" href="#platforms" icon={<ArrowRightOutlined/>}>了解支持的平台</Button></div>
       </div>
       <figure className="device-poster"><div className="poster-ring" aria-hidden="true"/><div className="poster-ring inner" aria-hidden="true"/>
         <span className="poster-model">NOKIA <b>5310</b></span>
@@ -19,7 +19,7 @@ export function Home(){
         <figcaption><span><b>蹦球传说</b><br/>Java ME · AI 重绘试玩画面</span><a href="#java" aria-label="试玩《蹦球传说》"><ArrowRightOutlined/></a></figcaption>
       </figure>
     </section>
-    <section id="platforms" className="platform-section"><div className="section-heading"><h2>选择运行环境</h2><a href="#devices"><ToolOutlined/> 硬件验证 <ArrowRightOutlined/></a></div>
+    <section id="platforms" className="platform-section"><div className="section-heading"><h2>支持的平台</h2><a href="#devices"><ToolOutlined/> 硬件验证 <ArrowRightOutlined/></a></div>
       <div className="platform-grid">{Object.entries(environments).map(([id,env])=>
         <a key={id} className={'platform-link color-'+id} href={'#'+id}>
           <Card className="platform-card"><div className="card-top"><span className="format-icon"><env.icon/></span><span className="file-format">{env.format}</span></div>

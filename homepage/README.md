@@ -1,10 +1,10 @@
 # Retro Software 主页
 
-这里是 Retro Software 的项目主页与在线游玩场（Playground）。可以在线运行 Java ME、MRP、NES、Nokia RM-303，或上传本地软件与固件。进入「硬件验证」可查看共享 microSD、模拟 SIM、电量和声音输出。页面使用 React、TypeScript、Ant Design 和 Vite。
+项目主页介绍 Retro Software Runtime 支持的平台与设备接口，并通过《蹦球传说》等演示展示运行效果。页面使用 React、TypeScript、Ant Design 和 Vite。
 
-## 自行部署游玩场
+## 自行部署 Playground（游玩场）
 
-`retro-software-runtime` 为宿主应用提供模拟器内核和设备接口，由宿主决定如何呈现画面与操作界面。要部署带试玩页面的游玩场，请运行可执行的 `retro-software-homepage` JAR。
+`retro-software-runtime` 为宿主应用提供模拟器内核和设备接口，由宿主决定如何呈现画面与操作界面。如需在自己的电脑或服务器上运行 Playground，请启动可执行的 `retro-software-homepage` JAR。它提供试玩界面、本地文件入口、共享存储卡管理和硬件验证。
 
 从源码构建需要 JDK 17+、Node.js 22.12+ 和 npm。在仓库根目录执行以下命令。
 
