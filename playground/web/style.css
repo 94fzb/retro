@@ -35,7 +35,7 @@ summary{cursor:pointer}.events{font: .85rem/1.5 monospace;overflow-wrap:anywhere
 
 .instrument header{align-items:center}
 .instrument header span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.instrument header button{border-color:#57746a;background:#264239;color:#e9f1ea;white-space:nowrap}
+.instrument header :is(button,select){border-color:#57746a;background:#264239;color:#e9f1ea;white-space:nowrap}
 .keyboard-hint{font-size:.78rem;color:#afc6bc;margin-top:.5rem}
 .player-keys{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:.6rem;width:min(100%,26rem);margin:.5rem auto}
 .navigation-keys,.number-keys,.nes-actions,.side-keys{display:grid;gap:.25rem;grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -78,6 +78,46 @@ html:has(.instrument[data-mode=page]){overflow:hidden}
   .instrument:not([data-mode=off]){grid-template-columns:minmax(0,1fr) clamp(17rem,47vw,25rem)}
   .instrument:not([data-mode=off]) .player-keys{grid-template-columns:1fr 1fr;max-width:none}
   .instrument:not([data-mode=off]) .nes-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+.instrument[data-layout=touch]{
+  grid-template:"header" auto "stage" minmax(0,1fr) / minmax(0,1fr)
+}
+.instrument[data-layout=game] .game-controls{
+  --pad-size:clamp(7.5rem,34vw,9rem);
+  width:min(100%,36rem);grid-template-columns:auto auto;justify-content:space-between
+}
+.game-dpad{
+  width:var(--pad-size);aspect-ratio:1;display:grid;position:relative;isolation:isolate;
+  grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
+  grid-template-areas:". up ." "left . right" ". down .";
+  touch-action:none;user-select:none;background:#10241f;border-radius:50%
+}
+.game-dpad::before{
+  content:"";position:absolute;inset:0;z-index:-1;border-radius:14%;background:#3a594d;
+  clip-path:polygon(33% 0,67% 0,67% 33%,100% 33%,100% 67%,67% 67%,67% 100%,33% 100%,33% 67%,0 67%,0 33%,33% 33%)
+}
+.instrument[data-layout=game] .game-dpad button{
+  min-height:0;padding:0;border:0;background:transparent;color:#edf6ee;font-size:1rem
+}
+.game-actions{
+  display:grid;align-items:center;justify-items:stretch;gap:.4rem;
+  grid-template-areas:"center center" "soft-left soft-right";grid-template-columns:repeat(2,minmax(0,1fr))
+}
+.game-actions [data-contact=Enter]{
+  justify-self:center;width:3.6rem;height:3.6rem;border-radius:50%;
+  background:#934345;border-color:#ce8381;color:white;font-weight:700
+}
+.game-actions button:not([data-contact=Enter]){padding-inline:.5rem}
+.instrument[data-layout=game] .game-controls button[data-held]{background:#668778;color:white}
+@media(orientation:landscape) and (min-width:520px){
+  .instrument[data-layout=game]{
+    --wing:clamp(7.5rem,17vw,9rem);
+    grid-template:"header header header" auto "directions stage actions" minmax(0,1fr) / var(--wing) minmax(0,1fr) var(--wing)
+  }
+  .instrument[data-layout=game] .game-controls{display:contents;--pad-size:var(--wing)}
+  .game-dpad{grid-area:directions;align-self:end}
+  .game-actions{grid-area:actions;align-self:end}
 }
 
 .tools-card{margin-top:1rem}

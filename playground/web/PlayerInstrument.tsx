@@ -15,7 +15,10 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
   const [mode,setMode]=useState<FullscreenMode>('off');
   const expanded=mode!=='off';
   const shell=profile==='java'||profile==='firmware';
-  const {bind,releaseAll}=useKeyContacts(root,profile,send,enabled);
+  const [javaLayout,setJavaLayout]=useState<'touch'|'game'|'keypad'>(()=>
+    window.matchMedia('(pointer: coarse)').matches?'touch':'keypad');
+  const layout=expanded&&profile==='java'?javaLayout:'keypad';
+  const {bind,pad,releaseAll}=useKeyContacts(root,profile,send,enabled);
   useLayoutEffect(()=>{
     fullscreen.current=createFullscreenController(root.current!,next=>{
       releaseAll();
@@ -27,9 +30,18 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
   useEffect(()=>{if(!active)void fullscreen.current?.exit();},[active]);
 
   const lcd=<div className="device">{children}</div>;
-  return <div className="instrument" ref={root} tabIndex={-1} data-mode={mode} data-profile={profile}
+  return <div className="instrument" ref={root} tabIndex={-1} data-mode={mode} data-profile={profile} data-layout={layout}
     style={{'--lcd-ratio':width/height} as CSSProperties}>
     <header><strong>{name}</strong><span>{title}</span>
+      {expanded&&profile==='java'&&<select aria-label="全屏操作布局" value={javaLayout} onChange={event=>{
+        releaseAll();
+        setJavaLayout(event.target.value as typeof javaLayout);
+        root.current?.focus({preventScroll:true});
+      }}>
+        <option value="touch">触屏模式</option>
+        <option value="game">游戏模式</option>
+        <option value="keypad">完整键盘</option>
+      </select>}
       <button type="button" disabled={!active&&!expanded} aria-pressed={expanded}
         onClick={()=>{const control=fullscreen.current;if(control)void (expanded?control.exit():control.enter());}}>
         {expanded?'退出全屏':'全屏'}
@@ -37,7 +49,7 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
     </header>
     <div className="stage">{shell?<Nokia5310 lit={lit} button={k=><button type="button" data-key={k.id}
       className={k.className} aria-label={k.label} title={k.label} {...bind(k.id)}/>}>{lcd}</Nokia5310>:lcd}</div>
-    {active&&(!shell||expanded)&&<PlayerKeys profile={profile} bind={bind}/>}
+    {active&&layout!=='touch'&&(!shell||expanded)&&<PlayerKeys profile={profile} bind={bind} pad={pad} gameLayout={layout==='game'}/>}
     <div className="player-status">{status}</div>
     <p className="keyboard-hint">{profile==='nes'?'方向键移动 · Z / X 对应 A / B · Enter 开始 · Shift 选择':
       '方向键移动 · Enter 中键 · Q / F1 左软键 · E / F2 / Backspace 右软键'}</p>

@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useRef,type ButtonHTMLAttributes,type PointerEvent,type RefObject} from 'react';
+import {useCallback,useEffect,useRef,type ButtonHTMLAttributes,type HTMLAttributes,type PointerEvent,type RefObject} from 'react';
 import {createPhoneKeyMap} from 'retro-software-runtime';
 import type {Platform} from './software';
 
@@ -12,18 +12,28 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
   const handler=useRef(send);
   handler.current=send;
   const contacts=useRef(new Map<string,string>());
+  const padPointers=useRef(new Set<number>());
+  function emit(key:string,down:boolean) {
+    if(root.current?.dataset.layout==='game'){
+      root.current.querySelector(`.player-keys [data-contact="${key}"]`)?.toggleAttribute('data-held',down);
+    }
+    handler.current(key,down);
+  }
   function press(source:string,key:string) {
     if (contacts.current.has(source)) return;
     const held=[...contacts.current.values()].includes(key);
     contacts.current.set(source,key);
-    if (!held) handler.current(key,true);
+    if (!held) emit(key,true);
   }
   function release(source:string) {
     const key=contacts.current.get(source);
     contacts.current.delete(source);
-    if (key && ![...contacts.current.values()].includes(key)) handler.current(key,false);
+    if (key && ![...contacts.current.values()].includes(key)) emit(key,false);
   }
-  const releaseAll=useCallback(()=>{for(const source of contacts.current.keys()) release(source);},[]);
+  const releaseAll=useCallback(()=>{
+    padPointers.current.clear();
+    for(const source of contacts.current.keys()) release(source);
+  },[]);
   useEffect(()=>{
     const node=root.current!;
     if (!enabled) return;
@@ -65,17 +75,65 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
     onLostPointerCapture:e=>release(String(e.pointerId)),
     onClick:e=>{if(e.detail===0){press('activation',key);release('activation');}},
   });
-  return {bind,releaseAll};
+  function updateAxis(source:string,key?:string) {
+    if(contacts.current.get(source)===key)return;
+    release(source);
+    if(key)press(source,key);
+  }
+  function movePad(event:PointerEvent<HTMLDivElement>) {
+    if(!padPointers.current.has(event.pointerId))return;
+    const rect=event.currentTarget.getBoundingClientRect();
+    const x=(event.clientX-rect.left)/rect.width*2-1;
+    const y=(event.clientY-rect.top)/rect.height*2-1;
+    const ax=Math.abs(x), ay=Math.abs(y);
+    const distance=Math.max(ax,ay);
+    // A neutral centre, then one or two digital directions as the thumb rolls across the pad.
+    const engaged=distance>0.32&&distance<=1;
+    const source='pad:'+event.pointerId;
+    updateAxis(source+':x',engaged&&ax>=ay*0.5?(x<0?'ArrowLeft':'ArrowRight'):undefined);
+    updateAxis(source+':y',engaged&&ay>=ax*0.5?(y<0?'ArrowUp':'ArrowDown'):undefined);
+  }
+  function releasePad(event:PointerEvent<HTMLDivElement>) {
+    padPointers.current.delete(event.pointerId);
+    release('pad:'+event.pointerId+':x');
+    release('pad:'+event.pointerId+':y');
+  }
+  const pad:HTMLAttributes<HTMLDivElement>={
+    onPointerDown:event=>{
+      if(!enabled||event.button!==0)return;
+      event.preventDefault();
+      root.current?.focus({preventScroll:true});
+      event.currentTarget.setPointerCapture(event.pointerId);
+      padPointers.current.add(event.pointerId);
+      movePad(event);
+    },
+    onPointerMove:movePad,onPointerUp:releasePad,onPointerCancel:releasePad,onLostPointerCapture:releasePad,
+  };
+  return {bind,pad,releaseAll};
 }
 
-export function PlayerKeys({profile,bind}:{profile:KeyProfile;bind:Bind}) {
+export function PlayerKeys({profile,bind,gameLayout,pad}:{profile:KeyProfile;bind:Bind;gameLayout:boolean;pad:HTMLAttributes<HTMLDivElement>}) {
   const nes=profile==='nes';
   const button=(key:string,label=key,caption=label)=><button type="button" key={key} data-contact={key} aria-label={label} {...bind(key)}>{caption}</button>;
+  if(gameLayout){
+    const arrow=(key:string,label:string,icon:string)=>{
+      const {disabled,onClick}=bind(key);
+      return <button type="button" data-contact={key} aria-label={label} disabled={disabled} onClick={onClick}>{icon}</button>;
+    };
+    return <div className="player-keys game-controls" role="group" aria-label="游戏手柄">
+      <div className="game-dpad" role="group" aria-label="十字方向键" {...pad}>
+        {arrow('ArrowUp','上','▲')}{arrow('ArrowLeft','左','◀')}{arrow('ArrowRight','右','▶')}{arrow('ArrowDown','下','▼')}
+      </div>
+      <div className="game-actions">
+        {button('Enter','中键','OK')}{button('SoftLeft','左软键')}{button('SoftRight','右软键')}
+      </div>
+    </div>;
+  }
   return <div className="player-keys" aria-label={nes?'NES 手柄':'手机键盘'}>
     <div className="navigation-keys">
       {!nes&&button('SoftLeft','左软键')}{button('ArrowUp','上','▲')}{!nes&&button('SoftRight','右软键')}
       {button('ArrowLeft','左','◀')}{!nes&&button('Enter','中键','OK')}{button('ArrowRight','右','▶')}
-      {profile!=='nes'&&button('Call','接听')}{button('ArrowDown','下','▼')}{profile==='firmware'&&button('EndCall','挂断')}
+      {!nes&&button('Call','接听')}{button('ArrowDown','下','▼')}{profile==='firmware'&&button('EndCall','挂断')}
     </div>
     {nes?<div className="nes-actions">{['B','A','Select','Start'].map(key=>button(key))}</div>:
       <div className="number-keys">{Array.from('123456789*0#',key=>button(key))}</div>}
