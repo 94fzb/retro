@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import {sha256Digest} from '../sha256';
 // The Alcatel service package concatenates the payloads, not their NOR addresses.
 const signature = 'POL_ALC_O708_PACKFLS';
 const fieldMask = [0x34, 0x95, 0xad, 0xc4, 0x56, 0x89, 0xfd, 0x3a];
@@ -19,7 +20,7 @@ function readLanguageRecords(bytes: Uint8Array<ArrayBuffer>) {
 }
 
 export async function verifyOt708System(main: BufferSource) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', main));
+  const digest = new Uint8Array(await sha256Digest(main));
   if (Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') !==
       'd363aa8cf76c00dac6bcc2e249bccf42115c12e1c5cea84ceda9fce92140a25a') {
     throw new Error('此系统诊断适用于 KN16Z030，固件代码版本不匹配');

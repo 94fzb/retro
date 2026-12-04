@@ -6,7 +6,7 @@
 
 需要 JDK 17 或更新版本、Node.js 22.12 或更新版本及 npm。在仓库根目录运行 `./mvnw -pl runtime install`（Windows 使用 `mvnw.cmd -pl runtime install`）。Maven 编译浏览器模块、生成 TypeScript 类型声明并运行内核测试，再将开发 JAR 安装到本机 Maven 仓库。内部坐标为 `com.hibegin:retro-software-runtime:0.0.1-SNAPSHOT`。
 
-浏览器模块位于 JAR 中的 `META-INF/retro-runtime/browser/`。将该目录完整挂载到同源静态路径，保留 Worker、Wasm 和模块的相对位置。宿主从 `runtime.js` 导入 J2ME、MRP、NES 和设备接口，从 `firmware.js` 导入机型接口。JAR 包含这些接口的 TypeScript 源码、ARM 适配源码和第三方许可，以供集成开发使用。
+浏览器模块位于 JAR 中的 `META-INF/retro-runtime/browser/`。将该目录完整挂载到同源静态路径，保留 Worker、Wasm 和模块的相对位置。宿主从 `runtime.js` 导入 J2ME、MRP、NES 和设备接口，从 `firmware.js` 导入机型接口，并从同一 JAR 的 `types/` 读取 TypeScript 类型声明。JAR 也包含运行库源码、ARM 适配源码和第三方许可。
 
 ## Nokia 5310 外壳与 LCDUI
 

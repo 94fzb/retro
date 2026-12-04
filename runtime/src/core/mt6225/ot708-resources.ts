@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import {sha256Digest} from '../sha256';
 // The KN16Z030 resource initializer contains a second, linked copy of the
 // language and customization region addresses. It also references their
 // second-level tables immediately after the 0x34-byte MAUI preambles.
@@ -42,7 +43,7 @@ function readOt708Themes(view: DataView, base: number) {
 
 async function sectionMatches(section: any, name: string, expectedHash: string) {
   if (section?.name !== name) return false;
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', section.bytes));
+  const digest = new Uint8Array(await sha256Digest(section.bytes));
   return Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') === expectedHash;
 }
 

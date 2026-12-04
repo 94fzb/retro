@@ -1,3 +1,4 @@
+import {sha256Digest} from '../sha256';
 import type {ArmExports} from '../rm303/arm-exports';
 // SPDX-License-Identifier: MIT
 import { createMt6225Keypad } from './keypad.js';
@@ -6,7 +7,7 @@ import { createUart } from './uart.js';
 // Run the V005 loader's C entry after its scatter-load stage. Reset vectors
 // and the first KiB of both B and K are still in PACKFLS storage format.
 export async function traceOt708Loader({boot, main}: {boot: any; main: any}, wasm: BufferSource, keypad = createMt6225Keypad()) {
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', boot));
+  const hash = new Uint8Array(await sha256Digest(boot));
   if (Array.from(hash, b => b.toString(16).padStart(2, '0')).join('') !==
       'db363e80e62189aa2904839c2b2d77f3326c0c660180d06bc1a97a5801d347f8') {
     throw new Error('此引导程序诊断适用于 BN16Z030');

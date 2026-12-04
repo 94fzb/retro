@@ -15,7 +15,7 @@ const padDirections = [
   [undefined, 'ArrowUp'], ['ArrowRight', 'ArrowUp'],
 ] as const;
 
-export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyProfile,send:Send,enabled:boolean,vibrateOnTouch:boolean) {
+export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyProfile,send:Send,enabled:boolean,vibrateOnTouch:boolean,keyboard=true) {
   const handler=useRef(send);
   handler.current=send;
   const contacts=useRef(new Map<string,string>());
@@ -60,9 +60,11 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
     }
     const keyUp=(event:KeyboardEvent)=>release(event.code||event.key);
     const focusOut=(event:FocusEvent)=>{if(!node.contains(event.relatedTarget as Node|null))releaseAll();};
-    node.addEventListener('keydown',keyDown);
+    if (keyboard) {
+      node.addEventListener('keydown',keyDown);
+      window.addEventListener('keyup',keyUp);
+    }
     node.addEventListener('focusout',focusOut);
-    window.addEventListener('keyup',keyUp);
     window.addEventListener('blur',releaseAll);
     window.addEventListener('resize',releaseAll);
     return ()=>{
@@ -73,7 +75,7 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
       window.removeEventListener('blur',releaseAll);
       window.removeEventListener('resize',releaseAll);
     };
-  },[root,profile,enabled,releaseAll]);
+  },[root,profile,enabled,releaseAll,keyboard]);
   const bind:Bind=key=>({
     disabled:!enabled,
     onPointerDown:e=>{

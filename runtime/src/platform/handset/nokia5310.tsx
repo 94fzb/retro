@@ -3,7 +3,7 @@ import {frontKeypad,musicKeys,volumeKeys,switches} from '../../core/handset/noki
 import handsetFace from './5310-case.svg?url&no-inline';
 import './5310-keys.css';
 import './nokia5310.css';
-export {handsetFace,switches};
+export {handsetFace,switches,musicKeys,volumeKeys};
 
 // Nokia's 2007 data sheet: 103.8 × 44.7 × 9.9 mm, 2.0-inch QVGA LCD.
 // https://www.manualslib.com/manual/409519/Nokia-5310-White.html

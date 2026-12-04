@@ -1,3 +1,4 @@
+import {sha256Digest} from '../sha256';
 import type {ArmExports} from '../rm303/arm-exports';
 // SPDX-License-Identifier: MIT
 import { verifyOt708System } from './ot708.js';
@@ -17,7 +18,7 @@ import { createMt6225Peripherals } from './peripherals.js';
 // KN16Z030 after NOR remapping. Its first 1 KiB is still in package form.
 // This diagnostic supplies its own stack and
 // calls the linked initializers; it does not enter through the reset vector.
-export async function traceOt708System({main, sections}: {main: any; sections: any}, wasm: BufferSource, panel = createMt6225Panel(0x9325), keypad = createMt6225Keypad(), onRefresh: (panel: any) => void, onEvents: (events: string[]) => void, {factoryImage = false, hiddenRomBytes, onTouchReady, devices, storage = {}, flashModel = 'TY00680002ADGB', calibration = false}: {factoryImage?: boolean; hiddenRomBytes?: Uint8Array; onTouchReady?: (device: ReturnType<typeof createOt708Touch>) => void;
+export async function traceOt708System({main, sections}: {main: any; sections: any}, wasm: BufferSource, panel = createMt6225Panel(0x9325), keypad = createMt6225Keypad(), onRefresh: (panel: any) => void, onEvents: (events: string[]) => void, {signal, factoryImage = false, hiddenRomBytes, onTouchReady, devices, storage = {}, flashModel = 'TY00680002ADGB', calibration = false}: {signal?: AbortSignal; factoryImage?: boolean; hiddenRomBytes?: Uint8Array; onTouchReady?: (device: ReturnType<typeof createOt708Touch>) => void;
     devices?: Parameters<typeof createMt6225Peripherals>[6]; storage?: {records?: ReturnType<typeof import('./virtual-records').createVirtualRecords>; flashModel?: string; norBytes?: Uint8Array};
     flashModel?: string; calibration?: boolean} = {}) {
   await verifyOt708System(main);
@@ -94,7 +95,7 @@ export async function traceOt708System({main, sections}: {main: any; sections: a
   const standaloneView = new DataView(standalone.bytes.buffer, standalone.bytes.byteOffset, standalone.length);
   regions.push([standaloneBase, standaloneView, false]);
   if (factoryImage) {
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', standalone.bytes));
+    const digest = new Uint8Array(await sha256Digest(standalone.bytes));
     if (Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') !==
         'd2ffb96b2ae26832461d1607ac1f9b8e16f96db520c753ac2ce0145abbfa9e2c') {
       throw new Error('出厂记录适配需要 KN16Z030 配套的 XN16AS37 分段');
@@ -323,6 +324,7 @@ export async function traceOt708System({main, sections}: {main: any; sections: a
     reason = '达到诊断指令限额';
     // Formatting a new Spansion NOR and mounting microSD takes over 128M fetches.
     for (let slice = 0; slice < 544; slice++) {
+      if (signal?.aborted) { reason = '已停止'; break; }
       if (!cpu.run(250_000)) { reason = '遇到未实现的指令'; break; }
       keypad.poll();
       if (panel.written !== displayed) {

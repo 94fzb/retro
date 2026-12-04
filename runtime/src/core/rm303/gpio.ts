@@ -3,7 +3,13 @@
 // has output, direction and control latches with separate set/clear aliases.
 import { createKeypad } from './keypad.js';
 
-export function createGpio(port2Inputs: ReturnType<typeof import('./cbus').createCbus>['port2Inputs'], interrupts: ReturnType<typeof import('./interrupts').createInterrupts>, sdInserted = false) {
+export type KeypadRead =
+  | {type: 'contacts'; column: number; rows: number; sidePins: number}
+  | {type: 'interrupt'; pin: number};
+
+export function createGpio(port2Inputs: ReturnType<typeof import('./cbus').createCbus>['port2Inputs'],
+  interrupts: ReturnType<typeof import('./interrupts').createInterrupts>, sdInserted = false,
+  onKeypadRead?: (read: KeypadRead) => void) {
   const mux = new Uint32Array(11);
   const banks = Array.from({ length: 4 }, () => ({
     output: 0, direction: 0, control: 0, enabled: 0, events: 0, eventMask: 0, triggerA: 0, triggerB: 0,
@@ -71,6 +77,7 @@ export function createGpio(port2Inputs: ReturnType<typeof import('./cbus').creat
               const column = (~(bank.direction | bank.output) >>> 7) & 15;
               if (column !== lastColumn && column && !(column & (column - 1))) scans[31 - Math.clz32(column)]++;
               lastColumn = column;
+              onKeypadRead?.({type: 'contacts', column, rows: ~contacts & 63, sidePins: contacts & sideMask});
             }
             const input = bank === retuBank ? port2Inputs(mux[10], bank.output) | (retuHigh ? retuPin : 0) : 0;
             const pins = ((bank.output & bank.direction) | (input & ~bank.direction)) >>> 0;
@@ -85,7 +92,9 @@ export function createGpio(port2Inputs: ReturnType<typeof import('./cbus').creat
         case 0x3c:
           if (operation === 'read') {
             const pending = bank.events & bank.eventMask;
-            return pending ? 31 - Math.clz32(pending & -pending) : 0xffffffff;
+            const pin = pending ? 31 - Math.clz32(pending & -pending) : 0xffffffff;
+            if (bank === keyBank && pending) onKeypadRead?.({type: 'interrupt', pin});
+            return pin;
           }
           return;
         case 0x20:

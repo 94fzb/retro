@@ -7,7 +7,7 @@ import { createClocks } from './clock.js';
 import { createCbus } from './cbus.js';
 import { createMmu, MmuFault } from './mmu.js';
 import { createInterrupts } from './interrupts.js';
-import { createGpio } from './gpio.js';
+import { createGpio, type KeypadRead } from './gpio.js';
 import { createLcd } from './lcd.js';
 import { createTimers } from './timers.js';
 import { createI2c } from './i2c.js';
@@ -32,6 +32,7 @@ interface MachineOptions {
   unavailableBootQuery?: boolean;
   mdiPeer?: boolean;
   storageWarning?: (message: string) => void;
+  onKeypadRead?: (read: KeypadRead) => void;
   devices?: import('../handset/devices').HandsetDevices;
   romWindow?: Uint8Array<ArrayBuffer>;
   lcdTest?: {init: number; test: number};
@@ -178,7 +179,7 @@ async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOpti
   const watchdogReset = new Error('RAP watchdog expired');
   const softwareReset = new Error('RAP software reset');
   const sleeping = new Error('CPU waiting for external interrupt');
-  const gpio = createGpio(cbus.port2Inputs, interrupts, !!options.devices?.sd);
+  const gpio = createGpio(cbus.port2Inputs, interrupts, !!options.devices?.sd, options.onKeypadRead);
   const lcd = createLcd();
   const i2c = createI2c(interrupts, () => now());
   const mmc = createMmc(interrupts, options.devices?.sd);

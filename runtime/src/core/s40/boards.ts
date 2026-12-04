@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Product-independent BB5 decoding precedes board selection. The RM-303
 // hardware profile is shared by software releases and regional variants.
+export const handsetArmUrl = new URL('../rm303/arm.wasm?no-inline', import.meta.url);
+
 const boards = new Map([
   ['RM-303', {
     name: 'Nokia 5310 XpressMusic',
@@ -15,7 +17,7 @@ const boards = new Map([
       n: 'xPagnfhPO-xJJg90gOYwIDvcfShYm9Xja0GNofX9aQw3zAhb3MVayOHYp2uvf9QZ3BXhiJ3xgPP2yh7982Dmle5S-RqHpqX43AcTaS7UU-HL9wzYVNr2ZqpRvClsKSQg6Hs57gd23aa36N37Iu3bUAegBmDVySs8oiUo8zkd6Fc' },
     machine: () => import('../rm303/machine.js'),
     lcdDiagnostic: () => import('../rm303/lcd-test.js'),
-    wasm: new URL('../rm303/arm.wasm?no-inline', import.meta.url),
+    wasm: handsetArmUrl,
   }],
 ]);
 

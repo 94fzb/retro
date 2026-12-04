@@ -4,7 +4,19 @@ import {HD_MAX_FILE_BYTES, hdPackFile, readHdContainer} from './hd-pack-format.j
 
 export const HD_GAME_CACHE = 'retro-hd-games-v1';
 export const HD_CACHE_TTL = 60 * 60 * 1000;
-async function readBytes(response: Response, signal: AbortSignal) {
+const ignoreProgress = () => {};
+
+export interface RemoteHdPackOptions {
+  fetchImpl?: typeof fetch;
+  cacheStorage?: CacheStorage | null;
+  now?: () => number;
+  downloadTimeout?: number;
+  onProgress?: (loaded: number, total: number) => void;
+  onError?: (reason: string) => void;
+  decodeImage?: ConstructorParameters<typeof HdImagePack>[1]['decodeImage'];
+}
+
+async function readBytes(response: Response, signal: AbortSignal, onProgress: NonNullable<RemoteHdPackOptions['onProgress']> = ignoreProgress) {
   if (!response.ok || !response.body) throw new Error('高清素材下载失败（' + response.status + '）');
   const total = Number(response.headers.get('content-length')) || HD_MAX_FILE_BYTES;
   if (total > HD_MAX_FILE_BYTES) { await response.body.cancel();throw new Error('高清素材超过 ' + HD_MAX_FILE_BYTES / 1024 / 1024 + ' MiB'); }
@@ -18,6 +30,7 @@ async function readBytes(response: Response, signal: AbortSignal) {
       size += value.length;
       if (size > HD_MAX_FILE_BYTES) throw new Error('高清素材超过 ' + HD_MAX_FILE_BYTES / 1024 / 1024 + ' MiB');
       chunks.push(value);
+      onProgress(size, Math.max(size, total));
     }
   } finally { signal.removeEventListener('abort', abort);await reader.cancel().catch(() => {}); }
   const bytes = new Uint8Array(size);let offset = 0;
@@ -27,9 +40,9 @@ async function readBytes(response: Response, signal: AbortSignal) {
 
 /** Hosts select the same-origin library or relay. Each game is matched by its exact JAR hash. */
 export class RemoteHdImagePack {
-  private readonly gameSha256: string;
-  private readonly fileUrl: URL;
-  private readonly notify: (message: string) => void;
+  private readonly resolveUrl: (epoch: number) => string;
+  private readonly now: () => number;
+  private currentUrl: string;
   private pack: HdImagePack | null = null;
   private pending: Promise<boolean> | null = null;
   private controller?: AbortController;
@@ -37,11 +50,19 @@ export class RemoteHdImagePack {
   private unavailable = false;
   private disposed = false;
 
-  constructor(gameSha256: string, library: URL, notify: (message: string) => void = () => {}) {
-    this.gameSha256 = gameSha256;
-    this.fileUrl = new URL(hdPackFile(gameSha256), library);
-    this.notify = notify;
+  constructor(private readonly gameSha256: string, library: URL | ((epoch: number) => string),
+    private readonly notify: (message: string) => void = () => {},
+    private readonly options: RemoteHdPackOptions = {}) {
+    const file = hdPackFile(gameSha256);
+    this.resolveUrl = typeof library === 'function' ? library : epoch => {
+      const url = new URL(file, library);
+      url.searchParams.set('epoch', String(epoch));
+      return url.href;
+    };
+    this.now = options.now ?? Date.now;
+    this.currentUrl = this.resolveUrl(Math.floor(this.now() / HD_CACHE_TTL));
   }
+  get url() { return this.currentUrl; }
   async identify(bytes: Uint8Array<ArrayBuffer>, width: number, height: number, encoding = 'png') {
     // Identify without fetching HD; switching modes can reuse native images.
     const hash = imageSourceKey(await imageDigest(bytes), encoding);
@@ -50,8 +71,8 @@ export class RemoteHdImagePack {
   }
   async validate(bytes: Uint8Array<ArrayBuffer>, signal: AbortSignal) {
     const {manifest, payload} = readHdContainer(bytes);
-    const pack = new HdImagePack(manifest, {gameSha256: this.gameSha256, baseUrl: this.fileUrl.href,
-      decodeImage: png => createImageBitmap(new Blob([png])),
+    const pack = new HdImagePack(manifest, {gameSha256: this.gameSha256, baseUrl: this.url,
+      decodeImage: this.options.decodeImage ?? (png => createImageBitmap(new Blob([png]))),
       onError: reason => this.notify('重绘包不可用，已使用 xBR · ' + reason),
       cacheStorage: null, readBytes: async () => payload});
     if (!await pack.preload()) { pack.dispose();throw new Error('高清素材包校验失败'); }
@@ -63,32 +84,36 @@ export class RemoteHdImagePack {
     if (this.pack) return Promise.resolve(true);
     if (this.pending) return this.pending;
     const controller = this.controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 120000);
+    const timer = setTimeout(() => controller.abort(), this.options.downloadTimeout ?? 120000);
     this.pending = this.prepare(controller.signal).catch(error => {
       this.unavailable = true;
-      if (!this.disposed) this.notify('重绘包不可用，已使用 xBR · ' + (error.message || String(error)));
+      const reason = error instanceof Error ? error.message : String(error);
+      if (!this.disposed) {
+        this.options.onError?.(reason);
+        this.notify('重绘包不可用，已使用 xBR · ' + reason);
+      }
       return false;
     }).finally(() => { clearTimeout(timer);this.pending = null; });
     return this.pending;
   }
   async prepare(signal: AbortSignal) {
     // HD can be enabled hours after a game was opened in original mode.
-    const url = new URL(this.fileUrl);
-    url.searchParams.set('epoch', String(Math.floor(Date.now() / HD_CACHE_TTL)));
+    const url = this.currentUrl = this.resolveUrl(Math.floor(this.now() / HD_CACHE_TTL));
+    const storage = this.options.cacheStorage === undefined ? globalThis.caches : this.options.cacheStorage;
     let cache;
-    try { cache = await globalThis.caches?.open(HD_GAME_CACHE); } catch { /* Optional browser storage. */ }
+    try { cache = await storage?.open(HD_GAME_CACHE); } catch { /* Optional browser storage. */ }
     signal.throwIfAborted();
     if (cache) {
       let candidate;
       try {
-        const response = await cache.match(url.href);
+        const response = await cache.match(url);
         const saved = Number(response?.headers.get('x-retro-saved-at'));
-        if (response && saved > 0 && Date.now() >= saved && Date.now() - saved < HD_CACHE_TTL)
+        if (response && saved > 0 && this.now() >= saved && this.now() - saved < HD_CACHE_TTL)
           candidate = await this.validate(await readBytes(response, signal), signal);
-        else if (response) await cache.delete(url.href);
+        else if (response) await cache.delete(url);
       } catch {
         signal.throwIfAborted();
-        try { await cache.delete(url.href); } catch { /* Ignore unavailable storage. */ }
+        try { await cache.delete(url); } catch { /* Ignore unavailable storage. */ }
       }
       if (candidate) {
         if (signal.aborted) { candidate.dispose();signal.throwIfAborted(); }
@@ -96,25 +121,28 @@ export class RemoteHdImagePack {
       }
     }
     signal.throwIfAborted();this.notify('正在读取 AI 重绘包…');
+    const onProgress = this.options.onProgress ?? ignoreProgress;
+    onProgress(0, 1);
     // A game URL can be replaced, so expired browser copies must revalidate.
-    const response = await fetch(url.href, {signal, credentials: 'omit', cache: 'no-cache'});
+    const fetchImpl = this.options.fetchImpl ?? fetch;
+    const response = await fetchImpl(url, {signal, credentials: 'omit', cache: 'no-cache'});
     if (response.status === 404 || response.status === 410) {
       await response.body?.cancel();this.unavailable = true;
       if (!this.disposed) this.notify('此版本没有重绘包，已使用 xBR');
       return false;
     }
-    const bytes = await readBytes(response, signal);
+    const bytes = await readBytes(response, signal, onProgress);
     const pack = await this.validate(bytes, signal);
     try {
       if (cache) {
-        await cache.put(url.href, new Response(bytes, {headers: {'Content-Type': 'application/octet-stream',
-          'Content-Length': String(bytes.length), 'x-retro-saved-at': String(Date.now())}}));
-        const keys = await cache.keys(), older = keys.filter((key) => key.url !== url.href);
+        await cache.put(url, new Response(bytes, {headers: {'Content-Type': 'application/octet-stream',
+          'Content-Length': String(bytes.length), 'x-retro-saved-at': String(this.now())}}));
+        const keys = await cache.keys(), older = keys.filter((key) => key.url !== url);
         for (const key of older.slice(0, Math.max(0, keys.length - 3))) await cache.delete(key);
       }
     } catch { /* Quota/private mode: keep the validated bytes for this session. */ }
     if (signal.aborted) { pack.dispose();signal.throwIfAborted(); }
-    this.pack = pack;this.notify('AI 重绘包已就绪');return true;
+    this.pack = pack;onProgress(bytes.length, bytes.length);this.notify('AI 重绘包已就绪');return true;
   }
   async load(hashes: Set<string>) {
     if (hashes && !hashes.size) return true;

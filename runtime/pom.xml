@@ -15,6 +15,7 @@
       <resource><directory>target/types</directory><targetPath>META-INF/retro-runtime/types</targetPath></resource>
       <resource><directory>src</directory><excludes><exclude>main/**</exclude></excludes><targetPath>META-INF/retro-runtime/src</targetPath></resource>
       <resource><directory>native</directory><targetPath>META-INF/retro-runtime/native</targetPath><excludes><exclude>**/target/**</exclude></excludes></resource>
+      <resource><directory>tools</directory><targetPath>META-INF/retro-runtime/tools</targetPath><includes><include>build-mrp-core.ts</include></includes></resource>
       <resource><directory>licenses</directory><targetPath>META-INF/retro-runtime/licenses</targetPath></resource>
       <resource><directory>..</directory><targetPath>META-INF/retro-runtime</targetPath><includes><include>LICENSE</include><include>NOTICE</include></includes></resource>
       <resource><directory>.</directory><targetPath>META-INF/retro-runtime</targetPath><includes><include>THIRD_PARTY.md</include></includes></resource>

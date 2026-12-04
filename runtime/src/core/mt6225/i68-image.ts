@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import {sha256Digest} from '../sha256';
 // TOP25 ROMINFO v04 splits the 32 MiB NOR into program and writable storage.
 const programLength = 0x1c00000;
 const diskLength = 0x400000;
@@ -14,7 +15,7 @@ export async function verifyI68Program(bytes: Uint8Array<ArrayBuffer>) {
       view.getUint32(0x3f4, true) !== programLength || view.getUint32(0x3f8, true) !== diskLength) {
     throw new Error('镜像与 SciPhone i68 TOP25 MP V8 不符');
   }
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', program));
+  const digest = new Uint8Array(await sha256Digest(program));
   if (Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') !==
       'bf8fc5b164746e1d6b4632984c6165bc91769beff43842d6801bbcf842de8ffc') {
     throw new Error('SciPhone i68 程序区校验失败');
