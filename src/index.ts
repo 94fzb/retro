@@ -18,3 +18,5 @@ export {sha256Digest} from './core/sha256';
 
 export {createRuntimeSettings, type RuntimeSettingsStore, type RuntimePreferences, type SettingsSection} from './platform/handset/settings';
 export {manageCard,exportCardFile} from './platform/handset/card-files';
+export {createFullscreenController, type FullscreenMode} from './platform/fullscreen';
+export {createPhoneKeyMap} from './platform/handset/keyboard';
