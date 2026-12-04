@@ -1,7 +1,8 @@
 import {useRef,useState,useEffect} from 'react';
 import {openHandsetDevices,createCanvasLcd,createToneOutput} from 'retro-software-runtime';
 import {parseFirmwareManifest,readFirmwarePackage,type FirmwareManifest} from 'retro-software-runtime/firmware';
-import {PhoneDisplay,canvasTouch} from './Controls';
+import {canvasTouch} from './Controls';
+import {PlayerInstrument} from './PlayerInstrument';
 import type {FirmwareControls,FirmwareNetwork} from './handsets';
 
 const model = 'rm303';
@@ -101,12 +102,12 @@ export function FirmwarePlayer(){
     </details>
     {!!log.length&&<details><summary>查看启动日志</summary><ul className="events">{log.map((entry,i)=><li key={i}>{entry}</li>)}</ul></details>}
     {warning&&<p role="alert">{warning}</p>}
-  </div><div className="instrument"><header><strong>{info.family}</strong><span>LCD</span></header>
-    <div className="stage"><PhoneDisplay nokia lit={running&&painted} enabled={running} send={(k,d)=>inputs.current.key?.(k,d)}>
+  </div><PlayerInstrument profile="firmware" name={info.family} title="LCD" active={running} enabled={running}
+    lit={running&&painted} send={(k,d)=>inputs.current.key?.(k,d)} width={240} height={320}
+    status={<><p className="status" role="status">{status}</p>
+    {running&&radio&&<p className="firmware-radio">{'SIM · '+radio.operator}{radio.registration!==undefined && ' · 固件报告'+(names[radio.registration]??'未知注册状态')}{radio.strength!==undefined && ' · 固件信号 '+radio.strength+'%'}</p>}</>}>
       <canvas hidden={!painted} ref={canvas} width={240} height={320} tabIndex={0} aria-label="固件 LCD"
         onPointerDown={e=>canvasTouch(e,'pointerPressed',inputs.current.touch)} onPointerMove={e=>canvasTouch(e,'pointerDragged',inputs.current.touch)}
         onPointerUp={e=>canvasTouch(e,'pointerReleased',inputs.current.touch)} onPointerCancel={e=>canvasTouch(e,'pointerReleased',inputs.current.touch)}/>
-    </PhoneDisplay></div><p className="status" role="status">{status}</p>
-    {running&&radio&&<p className="firmware-radio">{'SIM · '+radio.operator}{radio.registration!==undefined && ' · 固件报告'+(names[radio.registration]??'未知注册状态')}{radio.strength!==undefined && ' · 固件信号 '+radio.strength+'%'}</p>}
-  </div></div>;
+  </PlayerInstrument></div>;
 }

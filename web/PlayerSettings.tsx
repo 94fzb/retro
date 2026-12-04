@@ -10,10 +10,7 @@ export function PlayerSettings({settings,platform}:{settings:RuntimeSettingsStor
   useLayoutEffect(()=>settings.subscribeOpen(()=>ref.current?.showModal()),[settings]);
   return <>
     <button type="button" onClick={()=>settings.open()}>设置</button>
-    <dialog ref={ref} className="player-settings" aria-label="运行设置" onKeyDown={e=>{
-      e.stopPropagation();
-      if(e.key==='F2'){e.preventDefault();ref.current?.close();}
-    }}>
+    <dialog ref={ref} className="player-settings" aria-label="运行设置">
       <h2>运行设置</h2>
       {platform!=='nes'&&<fieldset><legend>显示</legend>
         <label><input type="checkbox" checked={display.sharp} onChange={e=>settings.update('display',e.target.checked?{sharp:true}:{sharp:false,imageMode:'original'})}/> 清晰绘制</label>

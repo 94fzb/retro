@@ -3,15 +3,15 @@ import {type RuntimeSettingsStore,type LcdUiCanvas,type LcdCommand,type UIScreen
 import {LcdDisplay} from 'retro-software-runtime/lcdui';
 import {PlayerSettings} from './PlayerSettings';
 import {openSoftware, programs, type Player, type Platform} from './software';
-import {PhoneDisplay,Keypad,canvasTouch,phoneKeys,nesKeys} from './Controls';
+import {canvasTouch} from './Controls';
+import {PlayerInstrument} from './PlayerInstrument';
 import type {TextInputRequest} from 'retro-software-runtime';
 
 const codes: Record<Platform,Record<string,number>> = {
-  java:{ArrowUp:-1,ArrowDown:-2,ArrowLeft:-3,ArrowRight:-4,Enter:-5,F1:-6,F2:-7,F3:-10,'*':42,'#':35},
-  mrp:{ArrowUp:12,ArrowDown:13,ArrowLeft:14,ArrowRight:15,Enter:20,F1:17,F2:18,F3:19,'*':10,'#':11},
-  nes:{ArrowUp:4,ArrowDown:5,ArrowLeft:6,ArrowRight:7,z:0,x:1,Enter:3,Shift:2},
+  java:{ArrowUp:-1,ArrowDown:-2,ArrowLeft:-3,ArrowRight:-4,Enter:-5,SoftLeft:-6,SoftRight:-7,Call:-10,'*':42,'#':35},
+  mrp:{ArrowUp:12,ArrowDown:13,ArrowLeft:14,ArrowRight:15,Enter:20,SoftLeft:17,SoftRight:18,Call:19,'*':10,'#':11},
+  nes:{ArrowUp:4,ArrowDown:5,ArrowLeft:6,ArrowRight:7,A:0,B:1,Start:3,Select:2},
 };
-const softwareKeys=phoneKeys.filter(([key])=>key!=='F3'&&key!=='F4');
 export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:RuntimeSettingsStore}) {
   const info=programs[platform];
   const preferences=useSyncExternalStore(settings.subscribe,settings.getSnapshot);
@@ -78,8 +78,10 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
         {platform==='nes'&&<><button disabled={busy} onClick={()=>void snapshot(true)}>保存即时存档</button><button disabled={busy} onClick={()=>void snapshot(false)}>读取即时存档</button></>}
       </div>}
     </div>
-    <div className="instrument"><header><strong>{info.name}</strong><span>{active ? title : info.format}</span></header>
-      <div className="stage"><PhoneDisplay nokia={platform==='java'} lit={active} enabled={active&&!paused} send={input}>
+    <PlayerInstrument profile={platform} name={info.name} title={active?title:info.format} active={active}
+      lit={active} enabled={active&&!paused&&!editor} send={input} width={size[0]} height={size[1]}
+      status={<><p className="status" role="status">{status}</p>
+        {platform==='java'&&preferences.display.imageMode==='hd'&&artStatus&&<p role="status">{artStatus}</p>}</>}>
         {!active&&platform!=='java'&&<div className="idle">等待软件画面</div>}
         <canvas hidden={!active||!!screen} ref={canvas} style={{width:platform==='java'?'100%':size[0],maxWidth:'100%',imageRendering:platform==='nes'||!preferences.display.sharp?'pixelated':'auto'}} tabIndex={0} aria-label="软件屏幕"
           onPointerDown={e=>canvasTouch(e,'pointerPressed',touch)} onPointerMove={e=>canvasTouch(e,'pointerDragged',touch)}
@@ -90,10 +92,6 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
           <label>{editor.title}<input name="text" maxLength={editor.maxLength} defaultValue={editor.text} type={editor.password?'password':'text'}/></label>
           <button>确定</button><button type="button" onClick={()=>player.current?.edit?.(false,'',editor.id)}>取消</button></form>}
 
-      </PhoneDisplay></div>
-      <p className="status" role="status">{status}</p>
-      {platform==='java'&&preferences.display.imageMode==='hd'&&artStatus&&<p role="status">{artStatus}</p>}
-      {active&&platform!=='java'&&<Keypad keys={platform==='nes'?nesKeys:softwareKeys} send={input} disabled={paused||!!editor}/>}
-    </div>
+    </PlayerInstrument>
   </div>;
 }

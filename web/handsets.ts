@@ -17,7 +17,6 @@ interface FirmwareHost {
   events(messages:string[]):void;
 }
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
-const softKeys:Record<string,string>={F1:'SoftLeft',F2:'SoftRight',F3:'Call',F4:'EndCall',MediaTrackPrevious:'Previous',MediaPlayPause:'PlayPause',MediaTrackNext:'Next',AudioVolumeUp:'VolumeUp',AudioVolumeDown:'VolumeDown'};
 
 export async function runFirmware(files:File[],host:FirmwareHost) {
   const response=await fetch(boardFor('RM-303').wasm,{signal:host.signal});
@@ -49,7 +48,7 @@ export async function runFirmware(files:File[],host:FirmwareHost) {
     }
   }
   try {
-    host.controls({key:(key,down)=>edges.push({key:softKeys[key]??key,down})});
+    host.controls({key:(key,down)=>edges.push({key,down})});
     window.addEventListener('pagehide',flush);
     let nextYield=0,lastPaint=0,lastSync=0,civilDay:number|undefined;
     let nextNetworkQuery=5000, lastNetwork:FirmwareNetwork|undefined;
