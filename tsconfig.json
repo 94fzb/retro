@@ -17,10 +17,10 @@
     ],
     "types": [
       "vite/client"
-    ]
+    ],
+    "rootDir": "src"
   },
   "include": [
-    "src",
-    "examples/web/*.tsx"
+    "src"
   ]
 }

@@ -4,7 +4,7 @@
 
 ## 本地 Maven 开发
 
-需要 JDK 17 或更新版本、Node.js 22.12 或更新版本及 npm。在此目录运行 `./mvnw install`（Windows 使用 `mvnw.cmd install`）。Maven 安装前端依赖、编译 TypeScript / Vite、运行内核测试，并将开发 JAR 安装到本机 Maven 仓库。内部坐标为 `com.hibegin:retro-software-runtime:0.0.1-SNAPSHOT`。
+需要 JDK 17 或更新版本、Node.js 22.12 或更新版本及 npm。在此目录运行 `./mvnw install`（Windows 使用 `mvnw.cmd install`）。Maven 编译浏览器模块、生成 TypeScript 类型声明并运行内核测试，再将开发 JAR 安装到本机 Maven 仓库。内部坐标为 `com.hibegin:retro-software-runtime:0.0.1-SNAPSHOT`。
 
 浏览器模块位于 JAR 中的 `META-INF/retro-runtime/browser/`。将该目录完整挂载到同源静态路径，保留 Worker、Wasm 和模块的相对位置。宿主从 `runtime.js` 导入 J2ME、MRP、NES 和设备接口，从 `firmware.js` 导入机型接口。JAR 包含这些接口的 TypeScript 源码、ARM 适配源码和第三方许可，以供集成开发使用。
 
@@ -14,26 +14,9 @@
 
 `retro-software-runtime/lcdui` 提供 `LcdDisplay` 与 `LcdUiCanvas`。JAR 所见的 Form、List、TextBox、Alert 状态以及命令回调由 VM 管理。LCDUI 在逻辑像素坐标绘制内容、整行焦点、标题和软键，触摸命中使用相同坐标。Java ME 与 MRP 使用浏览器本机字体执行 Canvas 测量和绘制，Java 等宽字请求使用 monospace。屏幕按实际显示密度重绘，宿主可用 `renderScale` 传入清晰绘制倍率。进入文本编辑时借用浏览器输入法。MIDlet 自绘 Canvas 的像素缓冲在切换表单后可以继续使用。
 
-## 网页示例
+## 宿主应用
 
-Maven 构建完成后运行 `java -jar target/retro-software-runtime-0.0.1-SNAPSHOT.jar`，服务监听 `0.0.0.0:6068`。本机可打开 `http://127.0.0.1:6068/`，同一局域网的设备可用服务器的局域网 IP 访问。如端口已占用，可在命令末尾指定其他端口。开发网页时也可以运行 `npm run dev`。
-
-| 环境 | 随包可玩的示例 | 可以验证的能力 |
-| --- | --- | --- |
-| Java ME | Pocket Counter | 点「+1」，重开后从 RMS 读回计数 |
-| MRP | 方块采集 | 用方向键或触屏移动，按确定加分、存档并播放 WAV |
-| NES | 棋盘测试卡 | 手柄 A 变色、PCM 声音、保存和读取即时存档 |
-| 手机固件 | Nokia 5310 XpressMusic 网络镜像 | 体验 S40 待机屏、数字键盘、开机声音和存储卡 |
-
-在 Java ME 页点击「试玩《蹦球传说》AI 重绘版」即可体验重绘，也可以在「设置 → 图片效果」切换原始像素、xBR 和 AI 重绘。打开本地 JAR 时按同一规则匹配游戏版本。宿主向 `Renderer` 传入 `new RemoteHdImagePack(jarSha256, libraryURL)`，其中 `libraryURL` 是以斜杠结尾的素材目录 URL。选择 AI 重绘后按 JAR 的 SHA-256 下载对应的 `.bin`，校验并按需解码游戏使用的图片。缺包时使用 xBR。
-
-开发 JAR 和 Vite 将 `hd-library/<sha256>.bin` 转发到 `https://soft.pxmux.com/attached/retro-hd/v1/`，并通过 `demos/bounce-tales.jar` 转发试玩用的游戏。静态托管试玩页时需配置这两个同源路径。
-
-手机固件页还支持按机型导入文件。Nokia S40 支持 RM-303 的 MCU、PPM 和 IMAGE 三件套，可在局域网 HTTP、localhost 和 HTTPS 下启动。固件签名校验与虚拟芯片优先使用 Web Crypto，普通 HTTP 下按需加载软件实现。待机屏显示固件输出的原始 LCD。屏幕外的诊断信息列出虚拟 SIM 名称和固件报告的注册状态、信号强度。浏览器硬件区可单独读取模拟 SIM、检查电量来源、试听提示音。
-
-需要在开发电脑上一键启动已有原厂包时，可以在端口后传入一个 UTF-8 properties 文件。以 `rm303.1`、`rm303.2`、`rm303.3` 指向 MCU、PPM、IMAGE 的绝对路径。使用本机回环地址打开页面即可选择这些预设。本机预设和手动导入均可与网络镜像一起使用。
-
-三个软件示例的源码分别在 `samples/counter/`、`samples/mrp/` 和 `test/nes-fixture.ts`。
+独立的 `retro-software-quickstart` 提供项目首页、在线试玩、硬件验证和同源资源转发。`retro-software-plugin` 提供 ZrLog 集成。两者通过 Maven 引用本项目。开发类型声明位于 JAR 的 `META-INF/retro-runtime/types/`。
 
 ## 共享 microSD
 
@@ -45,22 +28,6 @@ Maven 构建完成后运行 `java -jar target/retro-software-runtime-0.0.1-SNAPS
 
 - **RM-303 基带网络注册与信号强度模拟（暂缓）**。09.42 固件已能从虚拟 SIM 读取运营商名称「Retro 网络」，网络服务仍报告「正在搜网」，信号强度为 0%。
 - S40 原厂浏览器访问互联网暂缓实现。
-
-试玩资源使用 `soft.pxmux.com` 的公开资源库，通过开发服务同源转发。Pages 部署待后续确定转发服务后处理。
-
-## 网络固件包
-
-试玩页默认选择 Nokia 5310 XpressMusic（RM-303 09.42）。点击「启动网络镜像」即可加载原厂固件。
-
-浏览器先读取同源 `firmware-library/<model>.json`，点击启动后下载 `firmware-library/<sha256>.zip`。开发 JAR 和 Vite 服务将这两种请求转发至 `https://soft.pxmux.com/attached/retro-firmware/v1/`。静态托管 `site/` 时由宿主提供这个同源路径。纯静态页面也可手动导入固件文件。
-
-同一机型共用一个可更新的清单，列出版本、ZIP 长度、SHA-256 和文件名。宿主下载，runtime 接收字节并校验解包，再将文件交给对应机型。示例维护工具先上传按内容哈希命名的 ZIP，回读确认后发布机型清单。以本机已登录的 `zrlogctl` 发布 5310 的命令如下。
-
-```sh
-python3 tools/firmware-package.py rm303 09.42 /path/to/rm303__09.42.mcusw /path/to/rm303__09.42.ppm_r /path/to/rm303__09.42.image_r_red --out /tmp/retro-firmware-library --publish
-```
-
-新版本复用相同的机型标识。省略 `--publish` 可只在指定目录生成 ZIP 和清单。
 
 ## 许可
 

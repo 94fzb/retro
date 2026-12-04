@@ -6,7 +6,7 @@ export {AudioEngine} from './platform/audio';
 export {Renderer} from './platform/renderer';
 export {RemoteHdImagePack} from './platform/remote-hd-image-pack';
 export {LcdUiCanvas, type LcdCommand} from './platform/lcdui-canvas';
-export type {UIItem, UIScreen} from './platform/ui';
+export type {UIItem, UIScreen, UIInput, TextInputRequest} from './platform/ui';
 export {loadSave, saveData, loadPhoneFiles, savePhoneFiles} from './platform/storage';
 export {openHandsetDevices} from './platform/handset/browser-devices';
 export {createCanvasLcd} from './platform/handset/lcd';

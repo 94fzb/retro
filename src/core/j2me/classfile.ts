@@ -1,3 +1,14 @@
+interface Member {
+  flags: number; name: string; desc: string; args: string[]; result: string;
+  owner: {name: string} | null;
+  constant?: unknown;
+  maxStack?: number;
+  maxLocals?: number;
+  code?: Uint8Array;
+  view?: DataView;
+  handlers?: {start: number; end: number; pc: number; type: string | null}[];
+}
+
 export const D = (value: any) => ({ double: value });
 export const number = (v: any) => v && typeof v === 'object' && 'double' in v ? v.double : Number(v);
 export const wide = (v: any) => typeof v === 'bigint' || !!(v && typeof v === 'object' && 'double' in v);
@@ -52,16 +63,6 @@ export function parseClass(bytes: Uint8Array<ArrayBuffer>) {
       result.set(key, bytes.slice(p, p + size)); p += size;
     }
     return result;
-  }
-  interface Member {
-    flags: number; name: string; desc: string; args: string[]; result: string;
-    owner: {name: string} | null;
-    constant?: unknown;
-    maxStack?: number;
-    maxLocals?: number;
-    code?: Uint8Array;
-    view?: DataView;
-    handlers?: {start: number; end: number; pc: number; type: string | null}[];
   }
   function members() {
     return Array.from({ length: u2() }, () => {
