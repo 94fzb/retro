@@ -25,6 +25,10 @@ export function PlayerSettings({settings,platform}:{settings:RuntimeSettingsStor
         <Switch id="protect-small" checked={display.protectSmall} disabled={display.imageMode==='original'} onChange={protectSmall=>settings.update('display',{protectSmall})}/></Flex>
       <Divider/>
     </>}
+    {platform==='java'&&typeof navigator.vibrate==='function'&&
+      <Flex className="switch-row" justify="space-between"><label htmlFor="game-key-vibration">全屏游戏按键振动</label>
+        <Switch id="game-key-vibration" checked={j2me.gameKeyVibration!==false}
+          onChange={gameKeyVibration=>settings.update('j2me',{gameKeyVibration})}/></Flex>}
     <Flex className="switch-row" justify="space-between"><label htmlFor="muted">静音</label>
       <Switch id="muted" checked={audio.muted} onChange={muted=>settings.update('audio',{muted})}/></Flex>
     <Form.Item label="音量" htmlFor="volume"><Flex align="center" gap="middle">

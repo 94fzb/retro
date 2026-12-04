@@ -35,7 +35,7 @@ export function loadDisplayPreferences(initialImageMode: InitialImageMode): Disp
 export interface RuntimePreferences {
   display: DisplayPreferences;
   audio: { volume: number; muted: boolean };
-  j2me: { resolution: string; profile: 'auto' | 'generic' | 'nokia' };
+  j2me: { resolution: string; profile: 'auto' | 'generic' | 'nokia'; gameKeyVibration?: boolean };
   mrp: { resolution: string };
   nes: { player: number };
 }
@@ -48,7 +48,7 @@ function readPreferences(value: unknown, imageMode: InitialImageMode): RuntimePr
   // Keep existing Java display choices when upgrading to shared preferences.
   const defaults: RuntimePreferences = {
     display: loadDisplayPreferences(imageMode || 'original'), audio: { volume: 70, muted: false },
-    j2me: { resolution: '240x320', profile: 'auto' }, mrp: { resolution: '240x320' }, nes: { player: 1 },
+    j2me: { resolution: '240x320', profile: 'auto', gameKeyVibration: true }, mrp: { resolution: '240x320' }, nes: { player: 1 },
   };
   try {
     const saved = record(value);
@@ -68,6 +68,7 @@ function readPreferences(value: unknown, imageMode: InitialImageMode): RuntimePr
       j2me: {
         resolution: typeof j2me.resolution === 'string' && resolutions.includes(j2me.resolution) ? j2me.resolution : defaults.j2me.resolution,
         profile: j2me.profile === 'generic' || j2me.profile === 'nokia' ? j2me.profile : 'auto',
+        gameKeyVibration: j2me.gameKeyVibration !== false,
       },
       mrp: { resolution: typeof mrp.resolution === 'string' && [...resolutions, '320x480'].includes(mrp.resolution) ? mrp.resolution : defaults.mrp.resolution },
       nes: { player: nes.player === 2 ? 2 : 1 },

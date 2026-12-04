@@ -15,7 +15,7 @@ const padDirections = [
   [undefined, 'ArrowUp'], ['ArrowRight', 'ArrowUp'],
 ] as const;
 
-export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyProfile,send:Send,enabled:boolean) {
+export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyProfile,send:Send,enabled:boolean,vibrateOnTouch:boolean) {
   const handler=useRef(send);
   handler.current=send;
   const contacts=useRef(new Map<string,string>());
@@ -27,10 +27,14 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
     handler.current(key,down);
   }
   function press(source:string,key:string) {
-    if (contacts.current.has(source)) return;
+    if (contacts.current.has(source)) return false;
     const held=[...contacts.current.values()].includes(key);
     contacts.current.set(source,key);
     if (!held) emit(key,true);
+    return !held;
+  }
+  function pulse(pointerType:string) {
+    if (vibrateOnTouch && pointerType==='touch') navigator.vibrate?.(10);
   }
   function release(source:string) {
     const key=contacts.current.get(source);
@@ -75,7 +79,7 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
       e.preventDefault();
       if(!root.current?.contains(document.activeElement))root.current?.focus({preventScroll:true});
       e.currentTarget.setPointerCapture(e.pointerId);
-      press(String(e.pointerId),key);
+      if (press(String(e.pointerId),key)) pulse(e.pointerType);
     },
     onPointerUp:e=>release(String(e.pointerId)),
     onPointerCancel:e=>release(String(e.pointerId)),
@@ -83,9 +87,9 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
     onClick:e=>{if(e.detail===0){press('activation',key);release('activation');}},
   });
   function updateAxis(source:string,key?:string) {
-    if(contacts.current.get(source)===key)return;
+    if(contacts.current.get(source)===key)return false;
     release(source);
-    if(key)press(source,key);
+    return key!==undefined && press(source,key);
   }
   function movePad(event:PointerEvent<HTMLDivElement>) {
     if(event.pointerId!==padPointer.current)return;
@@ -99,8 +103,9 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
     const sector=Math.round(Math.atan2(y,x)*sectors/(2*Math.PI));
     const octant=(sector*(8/sectors)+8)%8;
     const [horizontal,vertical]=padDirections[octant];
-    updateAxis('pad:x',horizontal);
-    updateAxis('pad:y',vertical);
+    const pressedX=updateAxis('pad:x',horizontal);
+    const pressedY=updateAxis('pad:y',vertical);
+    if(pressedX||pressedY)pulse(event.pointerType);
   }
   function releasePad(event:PointerEvent<HTMLDivElement>) {
     if(event.pointerId!==padPointer.current)return;
@@ -124,11 +129,13 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
 
 export function PlayerKeys({profile,bind,gameLayout,pad}:{profile:KeyProfile;bind:Bind;gameLayout:boolean;pad:HTMLAttributes<HTMLDivElement>}) {
   const nes=profile==='nes';
-  const button=(key:string,label=key,caption=label)=><button type="button" key={key} data-contact={key} aria-label={label} {...bind(key)}>{caption}</button>;
+  const button=(key:string,label=key,caption=label)=><button type="button" key={key} data-contact={key} aria-label={label} {...bind(key)}>
+    {gameLayout?<span className="game-key-face">{caption}</span>:caption}
+  </button>;
   if(gameLayout){
     const arrow=(key:string,label:string,icon:string)=>{
       const {disabled,onClick}=bind(key);
-      return <button type="button" data-contact={key} aria-label={label} disabled={disabled} onClick={onClick}>{icon}</button>;
+      return <button type="button" data-contact={key} aria-label={label} disabled={disabled} onClick={onClick}><span className="game-key-face">{icon}</span></button>;
     };
     return <div className="player-keys game-controls" role="group" aria-label="游戏手柄">
       <div className="game-dpad" role="group" aria-label="十字方向键" {...pad}>

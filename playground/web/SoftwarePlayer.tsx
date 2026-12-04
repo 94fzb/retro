@@ -83,6 +83,7 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
       </div>}
     </div>
     <PlayerInstrument profile={platform} name={info.name} title={active?title:info.format} active={active}
+      gameKeyVibration={preferences.j2me.gameKeyVibration!==false}
       lit={active} enabled={active&&!paused&&!editor} send={input} width={size[0]} height={size[1]}
       status={<><p className="status" role="status">{status}</p>
         {platform==='java'&&preferences.display.imageMode==='hd'&&artStatus&&<p role="status">{artStatus}</p>}</>}>

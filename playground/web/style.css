@@ -110,19 +110,31 @@ html:has(.instrument[data-mode=page]){overflow:hidden}
 .instrument[data-layout=game] .game-controls{display:contents}
 .instrument[data-layout=game] .game-actions button:not([data-contact=Enter]){min-height:2.5rem}
 .game-dpad{
+  --pitch:0deg;--roll:0deg;
   grid-area:directions;place-self:center;
   width:var(--pad-size);aspect-ratio:1;display:grid;position:relative;isolation:isolate;
   grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
   grid-template-areas:". up ." "left . right" ". down .";
-  touch-action:none;user-select:none;background:#10241f;border-radius:50%
+  touch-action:none;user-select:none;border-radius:50%;
+  background:radial-gradient(circle,#223a32 48%,#12251f 70%);
+  box-shadow:inset 0 2px 5px #091b15,0 1px 0 #577163
 }
+.game-dpad:has([data-contact=ArrowUp][data-held]){--pitch:7deg}
+.game-dpad:has([data-contact=ArrowDown][data-held]){--pitch:-7deg}
+.game-dpad:has([data-contact=ArrowLeft][data-held]){--roll:-7deg}
+.game-dpad:has([data-contact=ArrowRight][data-held]){--roll:7deg}
 .game-dpad::before{
-  content:"";position:absolute;inset:0;z-index:-1;border-radius:14%;background:#3a594d;
-  clip-path:polygon(33% 0,67% 0,67% 33%,100% 33%,100% 67%,67% 67%,67% 100%,33% 100%,33% 67%,0 67%,0 33%,33% 33%)
+  content:"";position:absolute;inset:4%;z-index:-1;pointer-events:none;border-radius:12%;
+  background:radial-gradient(circle at center,#263c34 0%,#456054 10%,transparent 12%),linear-gradient(150deg,#658174,#425f52 55%,#304b3f);
+  clip-path:polygon(33% 0,67% 0,67% 33%,100% 33%,100% 67%,67% 67%,67% 100%,33% 100%,33% 67%,0 67%,0 33%,33% 33%);
+  transform:perspective(16rem) rotateX(var(--pitch)) rotateY(var(--roll));
+  transition:transform 65ms ease-out
 }
 .instrument[data-layout=game] .game-dpad button{
-  min-height:0;padding:0;border:0;background:transparent;color:#edf6ee;font-size:1rem
+  min-height:0;padding:0;border:0;background:transparent;color:#d7e4da;font-size:1rem
 }
+.game-dpad .game-key-face{display:inline-block;text-shadow:0 1px 2px #13271d;transition:transform 65ms ease-out}
+.game-dpad [data-held] .game-key-face{transform:translateY(2px) scale(.94);color:white;text-shadow:0 0 6px #d8ffdf}
 .game-actions{
   grid-area:actions;place-self:center;width:min(13rem,calc(100% - .75rem));
   display:grid;align-items:center;justify-items:stretch;gap:.4rem;
@@ -130,10 +142,25 @@ html:has(.instrument[data-mode=page]){overflow:hidden}
 }
 .game-actions [data-contact=Enter]{
   justify-self:center;width:var(--confirm-size);height:var(--confirm-size);border-radius:50%;
-  background:#934345;border-color:#ce8381;color:white;font-weight:700
+  --cap-top:#b45653;--cap-bottom:#813b3b;font-weight:700
 }
-.game-actions button:not([data-contact=Enter]){padding-inline:.5rem}
-.instrument[data-layout=game] .game-controls button[data-held]{background:#668778;color:white}
+.instrument[data-layout=game] .game-actions button{
+  display:grid;padding:0;border:0;background:#0e211a;color:#f4f8f5
+}
+.game-actions .game-key-face{
+  display:grid;place-items:center;padding:0 .5rem;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(var(--cap-top,#526e60),var(--cap-bottom,#344e41));
+  box-shadow:inset 0 1px 1px #ffffff59,0 3px 0 #0d2119,0 4px 4px #0d21198c;
+  transform:translateY(-2px);transition:transform 80ms ease-out,box-shadow 80ms ease-out
+}
+.game-actions [data-held] .game-key-face{
+  transform:translateY(1px);box-shadow:inset 0 2px 3px #0006,0 1px 0 #0d2119;
+  filter:brightness(1.12);transition-duration:0s
+}
+@media(prefers-reduced-motion:reduce){
+  .game-dpad::before,.game-controls .game-key-face{transition:none;transform:none}
+  .game-controls [data-held] .game-key-face{transform:none}
+}
 @media(orientation:landscape){
   .instrument[data-layout=game]{
     --min-wing:min(7.5rem,24dvw);

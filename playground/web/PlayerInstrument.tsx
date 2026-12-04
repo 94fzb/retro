@@ -5,9 +5,9 @@ import {PlayerKeys,useKeyContacts,type KeyProfile} from './Controls';
 
 interface Props {
   profile:KeyProfile; name:string; title:string; active:boolean; enabled:boolean; lit:boolean;
-  width:number; height:number; status:ReactNode; children:ReactNode;
+  width:number; height:number; status:ReactNode; children:ReactNode; gameKeyVibration?:boolean;
 }
-export function PlayerInstrument({profile,name,title,active,enabled,lit,width,height,status,children,send}:Props & {
+export function PlayerInstrument({profile,name,title,active,enabled,lit,width,height,status,children,send,gameKeyVibration}:Props & {
   send:(key:string,down:boolean)=>void;
 }) {
   const root=useRef<HTMLDivElement>(null);
@@ -18,7 +18,7 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
   const [javaLayout,setJavaLayout]=useState<'touch'|'game'|'keypad'>(()=>
     window.matchMedia('(pointer: coarse)').matches?'touch':'keypad');
   const layout=expanded&&profile==='java'?javaLayout:'keypad';
-  const {bind,pad,releaseAll}=useKeyContacts(root,profile,send,enabled);
+  const {bind,pad,releaseAll}=useKeyContacts(root,profile,send,enabled,layout==='game'&&!!gameKeyVibration);
   useLayoutEffect(()=>{
     fullscreen.current=createFullscreenController(root.current!,next=>{
       releaseAll();
