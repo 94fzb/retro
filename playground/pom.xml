@@ -30,7 +30,25 @@
   <profiles>
     <profile>
       <id>lambda</id>
-      <build><plugins><plugin>
+      <build><plugins>
+      <plugin>
+        <groupId>org.graalvm.buildtools</groupId><artifactId>native-maven-plugin</artifactId><version>0.11.2</version>
+        <executions><execution>
+          <id>native-playground</id><phase>package</phase><goals><goal>compile-no-fork</goal></goals>
+        </execution></executions>
+        <configuration>
+          <imageName>playground</imageName><mainClass>com.hibegin.retro.PlaygroundServer</mainClass>
+          <buildArgs>
+            <buildArg>--no-fallback</buildArg><buildArg>--static-nolibc</buildArg>
+            <buildArg>-march=compatibility</buildArg><buildArg>-Os</buildArg>
+            <buildArg>--enable-url-protocols=http,https</buildArg>
+            <buildArg>-H:+UnlockExperimentalVMOptions</buildArg>
+            <buildArg>-H:IncludeResources=META-INF/retro-playground/.*</buildArg>
+            <buildArg>-H:-UnlockExperimentalVMOptions</buildArg>
+          </buildArgs>
+        </configuration>
+      </plugin>
+      <plugin>
         <artifactId>maven-assembly-plugin</artifactId><version>3.7.1</version>
         <executions><execution>
           <id>package-function</id><phase>package</phase><goals><goal>single</goal></goals>
