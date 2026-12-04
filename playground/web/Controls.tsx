@@ -86,9 +86,8 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
     const x=(event.clientX-rect.left)/rect.width*2-1;
     const y=(event.clientY-rect.top)/rect.height*2-1;
     const ax=Math.abs(x), ay=Math.abs(y);
-    const distance=Math.max(ax,ay);
-    // A neutral centre, then one or two digital directions as the thumb rolls across the pad.
-    const engaged=distance>0.32&&distance<=1;
+    // A captured thumb keeps steering beyond the pad edge until it lifts or returns to centre.
+    const engaged=Math.max(ax,ay)>0.32;
     const source='pad:'+event.pointerId;
     updateAxis(source+':x',engaged&&ax>=ay*0.5?(x<0?'ArrowLeft':'ArrowRight'):undefined);
     updateAxis(source+':y',engaged&&ay>=ax*0.5?(y<0?'ArrowUp':'ArrowDown'):undefined);
