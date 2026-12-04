@@ -12,7 +12,7 @@ java -jar retro-software-playground-0.0.1-SNAPSHOT.jar
 
 ## AWS Lambda Function URL
 
-GitHub Actions 手动运行 `Build Playground Lambda ZIP`。它在 Amazon Linux 2023 x86_64 上用 GraalVM 25 Native Image 编译 Playground，将试玩资源嵌入原生程序，并从部署 ZIP 启动 SWS Lambda 入口，在模拟 Runtime API 上逐个比对静态文件及其内容类型。下载并解开 GitHub 的 `playground-lambda` 构建产物，上传里面的 `*-lambda.zip`，该 ZIP 根目录是可执行文件 `bootstrap`。
+GitHub Actions 手动运行 `Build Playground Lambda ZIP`。它在 Amazon Linux 2023 x86_64 上用 GraalVM 25 Native Image 编译 Playground，将试玩资源嵌入原生程序，并从部署 ZIP 启动 SWS Lambda 入口，在模拟 Runtime API 上逐个比对静态文件及其内容类型。从该次运行的 Artifacts 下载 `retro-software-playground-0.0.1-SNAPSHOT-lambda.zip`，直接将下载的文件上传到 Lambda。ZIP 根目录是可执行文件 `bootstrap`。
 
 在 Lambda 控制台创建函数，选择以下配置。公开试玩站的 Function URL 鉴权选 `NONE`。后续版本更新同一个函数的代码包。
 
