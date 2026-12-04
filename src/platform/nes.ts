@@ -1,0 +1,52 @@
+import type { RuntimeCore } from './core';
+import { NesAudio } from './nes-audio';
+export type NesSnapshot = { engine:string; state:unknown };
+export type NesMessage = {type:string;message?:string;engine?:string;rgba?:Uint8ClampedArray;samples?:Float32Array;battery?:number[];info?:{mapper:number;battery:boolean};requestId?:number;snapshot?:NesSnapshot};
+export class NesCore implements RuntimeCore {
+  readonly id='nes';
+  readonly capabilities={persistentData:true,snapshots:true,pointer:false};
+  private worker?:Worker;
+  private ready?:{resolve:()=>void;reject:(error:Error)=>void};
+  private requests=new Map<number,{resolve:(value:NesSnapshot|undefined)=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
+  private serial=0;
+  private timer?:ReturnType<typeof setTimeout>;
+  private paused=false;
+  constructor(private receive:(message:NesMessage)=>void,private audio:NesAudio){}
+  async load(bytes:Uint8Array,options:{width:number;height:number;battery?:number[]}) {
+    this.dispose();this.paused=false;
+    this.worker=new Worker(new URL('../core/nes/nes-worker.ts',import.meta.url),{type:'module'});
+    this.worker.onmessage=({data}:MessageEvent<NesMessage>)=>{
+      if(data.type==='error'){this.fail(new Error(data.message||'NES 内核运行失败'));return;}
+      if(data.type==='ready'){clearTimeout(this.timer);this.ready?.resolve();this.ready=undefined;}
+      if(data.type==='result'&&data.requestId){const request=this.requests.get(data.requestId);if(request){clearTimeout(request.timer);request.resolve(data.snapshot);this.requests.delete(data.requestId);}return;}
+      if(data.type==='frame'){if(this.paused)return;if(data.samples)this.audio.push(data.samples);}
+      this.receive(data);
+    };
+    this.worker.onerror=event=>this.fail(new Error(event.message||'NES 内核加载失败'));
+    const ready=new Promise<void>((resolve,reject)=>{this.ready={resolve,reject};this.timer=setTimeout(()=>this.fail(new Error('NES 内核启动超时')),15000);});
+    this.worker.postMessage({type:'load',bytes,battery:options.battery});
+    return ready;
+  }
+  private fail(error:Error){this.dispose(error);this.receive({type:'error',message:error.message});}
+  private request(type:string,snapshot?:NesSnapshot){
+    if(!this.worker)return Promise.reject(new Error('游戏尚未运行'));
+    const requestId=++this.serial;
+    const result=new Promise<NesSnapshot|undefined>((resolve,reject)=>{
+      const timer=setTimeout(()=>{this.requests.delete(requestId);reject(new Error('NES 存档操作超时'));},5000);
+      this.requests.set(requestId,{resolve,reject,timer});
+    });
+    this.worker.postMessage({type,requestId,snapshot});return result;
+  }
+  snapshot(){return this.request('snapshot') as Promise<NesSnapshot>;}
+  async restore(snapshot:NesSnapshot){await this.request('restore',snapshot);this.audio.clear();}
+  input(key:number,pressed:boolean){this.worker?.postMessage({type:'input',key,pressed});}
+  start(){this.resume();}
+  pause(){this.paused=true;this.audio.clear();this.worker?.postMessage({type:'pause'});}
+  resume(){this.paused=false;this.worker?.postMessage({type:'resume'});}
+  stop(){this.dispose();}
+  dispose(error=new Error('NES 运行已结束')){
+    clearTimeout(this.timer);this.ready?.reject(error);this.ready=undefined;
+    this.worker?.terminate();this.worker=undefined;this.audio.clear();
+    for(const request of this.requests.values()){clearTimeout(request.timer);request.reject(error);}this.requests.clear();
+  }
+}

@@ -1,0 +1,30 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.hibegin</groupId>
+  <artifactId>retro-software-runtime</artifactId>
+  <version>0.0.1-SNAPSHOT</version>
+  <name>Retro Software Runtime</name>
+  <description>Browser engines and handset devices for retro software.</description>
+  <url>https://github.com/94fzb/retro-software-runtime</url>
+  <licenses><license><name>Apache License, Version 2.0</name><url>https://www.apache.org/licenses/LICENSE-2.0</url></license></licenses>
+  <scm><connection>scm:git:https://github.com/94fzb/retro-software-runtime.git</connection><url>https://github.com/94fzb/retro-software-runtime</url></scm>
+  <properties><maven.compiler.release>17</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
+  <build>
+    <resources>
+      <resource><directory>dist</directory><targetPath>META-INF/retro-runtime/browser</targetPath></resource>
+      <resource><directory>site</directory><targetPath>META-INF/retro-example</targetPath><excludes><exclude>engine/**</exclude></excludes></resource>
+      <resource><directory>src</directory><excludes><exclude>main/**</exclude></excludes><targetPath>META-INF/retro-runtime/src</targetPath></resource>
+      <resource><directory>native</directory><targetPath>META-INF/retro-runtime/native</targetPath><excludes><exclude>**/target/**</exclude></excludes></resource>
+      <resource><directory>licenses</directory><targetPath>META-INF/retro-runtime/licenses</targetPath></resource>
+      <resource><directory>.</directory><targetPath>META-INF/retro-runtime</targetPath><includes><include>LICENSE</include><include>NOTICE</include><include>THIRD_PARTY.md</include></includes></resource>
+    </resources>
+    <plugins>
+      <plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.6.3</version><executions>
+        <execution><id>install-browser-dependencies</id><phase>generate-resources</phase><goals><goal>exec</goal></goals><configuration><executable>npm</executable><arguments><argument>ci</argument><argument>--no-audit</argument><argument>--no-fund</argument></arguments></configuration></execution>
+        <execution><id>build-browser-runtime</id><phase>generate-resources</phase><goals><goal>exec</goal></goals><configuration><executable>npm</executable><arguments><argument>run</argument><argument>build:pages</argument></arguments></configuration></execution>
+        <execution><id>test-engines</id><phase>test</phase><goals><goal>exec</goal></goals><configuration><executable>npm</executable><arguments><argument>test</argument></arguments></configuration></execution>
+      </executions></plugin>
+      <plugin><artifactId>maven-jar-plugin</artifactId><version>3.4.2</version><configuration><archive><manifest><mainClass>com.hibegin.retro.ExampleServer</mainClass></manifest></archive></configuration></plugin>
+    </plugins>
+  </build>
+</project>

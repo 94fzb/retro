@@ -1,0 +1,434 @@
+// SPDX-License-Identifier: MIT
+// Independent Mythroad host implementation. Table offsets describe the guest ABI,
+// not an imported Mythroad runtime. No external cfunction.ext is installed.
+import simProfile from '../handset/sim-profile.json' with {type: 'json'};
+import {ArmCpu,RAM_BASE,TRAP_BASE} from './cpu.js';
+import {readMrp,readMrpRamResources} from './package.js';
+import {Heap} from './heap.js';
+import {MrpEditors} from './editors.js';
+import {MrpNetwork} from './network.js';
+import {md5Init,md5Append,md5Finish} from './md5.js';
+import {readMrScript} from './script.js';
+import {createMrScript} from './script-host.js';
+import {MrpDisplayList,MRP_FONT,rgb565Css,rgb565Rgba,writeRgb565} from './text-display.js';
+import {MrpFiles,mrpPath,encodeMrpFilename} from './files.js';
+export const MRP_VERSION='0.1.11';
+export const EXT_BASE=RAM_BASE+0x10000;
+const gbk=new TextDecoder('gbk'),utf16=new TextDecoder('utf-16be');
+const s16=(n: number)=>(n<<16)>>16;
+const rgb565=(r: number,g: number,b: number)=>((r&248)<<8)|((g&252)<<3)|((b&248)>>3);
+export class MrpVM {
+  declare borrowedStrings: Map<any, any>;
+  declare platformBuffers: Map<any, any>;
+  declare package: any;
+  declare glyphs: Map<any, any>;
+  declare cpu: ArmCpu;
+  declare host: any;
+  declare paused: boolean;
+  declare stopped: boolean;
+  declare clock: number;
+  declare timerDue: any;
+  declare audioSerial: number;
+  declare recent: any[];
+  declare network: MrpNetwork;
+  declare nextEditorId: number;
+  declare editors: MrpEditors;
+  declare filename: string;
+  declare startFile: string;
+  declare packageBytes: any;
+  declare width: number;
+  declare height: number;
+  declare heap: Heap;
+  declare table: number;
+  declare eventBuffer: number;
+  declare framebuffer: any;
+  declare displayList: MrpDisplayList;
+  declare statePointer: any;
+  declare memoryInfo: { start: number; end: number; minimum?: number; cells: Map<number, number>; };
+  declare files: MrpFiles;
+  declare script: ReturnType<typeof createMrScript>;
+  declare scriptTimers: Map<number, {due: number; callback: string}>;
+  declare loadingBase: number;
+  declare restartDepth: any;
+  declare random: number;
+  declare helper: number;
+  declare state: any;
+  declare simInfo: any;
+
+  static async create(wasm: ArrayBuffer|Uint8Array<ArrayBuffer>,host={}){return new MrpVM(await ArmCpu.create(wasm),host);}
+  constructor(cpu: ArmCpu,host: any){this.cpu=cpu;this.host=host;this.paused=false;this.stopped=false;this.clock=0;this.timerDue=null;this.audioSerial=0;this.recent=[];this.network=new MrpNetwork(host.http,(message: string)=>this.log(message));this.nextEditorId=0;this.editors=new MrpEditors(this);}
+  log(message: string){this.host.log?.(message);}
+  string(address: number,unicode=false){
+    if(!address)return '';
+    const step=unicode?2:1;let length=0;
+    while(length<65536){const b=this.cpu.read(address+length,step);if(!b[0]&&(!unicode||!b[1]))return (unicode?utf16:gbk).decode(this.cpu.read(address,length));length+=step;}
+    throw new Error('MRP 字符串超过长度限制');
+  }
+  rawString(address: number,limit=65536){if(!address||!limit)return new Uint8Array();let n=0;while(n<Math.min(limit,65536)&&this.cpu.read(address+n,1)[0])n++;if(n===65536&&limit>=65536)throw new Error('MRP 字符串超过长度限制');return this.cpu.read(address,n);}
+  readHeap(){
+    if(!this.memoryInfo)return;
+    const {start,end,cells}=this.memoryInfo;
+    for(const [offset,pointer] of cells)if(this.cpu.u32(this.table+offset)!==pointer)throw new Error('MRP 原生堆元数据指针被改写');
+    for(const [offset,value] of [[0x1b0,start],[0x1b4,end-start],[0x1b8,end]] as const)if(this.cpu.u32(cells.get(offset)!)!==value)throw new Error('MRP 原生堆边界被改写');
+    this.heap.readNative(this.cpu.u32(cells.get(0x1bc)!));
+  }
+  allocate(length: number,guest=false){this.readHeap();const p=this.heap.alloc(length,guest);this.syncHeap();return p;}
+  free(address: number,length?: number){
+    this.readHeap();
+    // Filename fields are borrowed for the VM's lifetime. Some SDK callers
+    // nevertheless pass them through mrc_free, which reads a four-byte prefix.
+    // Only our registered backing block and its exact ABI length are accepted.
+    if(this.borrowedStrings?.has(address)){
+      if(length!==this.borrowedStrings.get(address))throw new Error('MRP 固定字符串释放长度无效');
+      return;
+    }
+    this.heap.free(address,length);this.syncHeap();
+  }
+  realloc(address: number,length: number,guest=false,oldLength?: number){this.readHeap();if(this.borrowedStrings?.has(address))throw new Error('MRP 不能 realloc 固定字符串');const p=this.heap.realloc(address,length,guest,oldLength);this.syncHeap();return p;}
+  syncHeap(){if(!this.memoryInfo)return;const {start,end,cells}=this.memoryInfo,left=this.heap.left;this.heap.writeNative();this.memoryInfo.minimum=Math.min(this.memoryInfo.minimum??left,left);for(const [offset,value] of [[0x1bc,left+this.heap.nativeBias],[0x21c,this.memoryInfo.minimum],[0x220,end-start-this.memoryInfo.minimum]] as const)this.cpu.u32(cells.get(offset)!,value);}
+
+  cell(value=0){const p=this.allocate(4);if(!p)throw new Error('MRP 初始化内存不足');this.cpu.u32(p,value);return p;}
+  putString(text: string,capacity=0,borrowed=false){
+    const bytes=new TextEncoder().encode(text+'\0'),length=Math.max(capacity,bytes.length),prefix=borrowed?4:0,p=this.allocate(length+prefix);
+    if(!p)throw new Error('MRP 内存不足');
+    if(borrowed){this.cpu.u32(p,length);this.borrowedStrings??=new Map();this.borrowedStrings.set(p,length+prefix);}
+    this.cpu.write(p+prefix,bytes);return p+prefix;
+  }
+  platformResult(name: string,bytes: Uint8Array<ArrayBuffer>,output: any,lengthOut: number,callbackOut: number){
+    if(!output)return -1;
+    const c=this.cpu;c.range(output,4);if(lengthOut)c.range(lengthOut,4);if(callbackOut)c.range(callbackOut,4);
+    this.platformBuffers??=new Map();let buffer=this.platformBuffers.get(name);
+    if(!buffer||buffer.length<bytes.length){
+      const pointer=buffer?this.realloc(buffer.pointer,bytes.length):this.allocate(bytes.length);if(!pointer)return -1;
+      buffer={pointer,length:bytes.length};this.platformBuffers.set(name,buffer);
+    }
+    c.write(buffer.pointer,bytes);c.u32(output,buffer.pointer);if(lengthOut)c.u32(lengthOut,bytes.length);if(callbackOut)c.u32(callbackOut,0);return 0;
+  }
+  findResult(handle: number,output: any,length: number){
+    const name=this.files.findName(handle);if(name===null)return -1;
+    const bytes=encodeMrpFilename(name);if(bytes.length>=length)return -1;
+    this.cpu.write(output,Uint8Array.from([...bytes,0]));this.files.findAdvance(handle);return 0;
+  }
+  async load(bytes: Uint8Array<ArrayBuffer>,{width=240,height=320,stores={},entry,filename='application.mrp',start='start.mr'}: {width?: number; height?: number; stores?: Record<string, unknown>; entry?: string; filename?: string; start?: string}={}){
+    if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>640||height>640)throw new Error('MRP 屏幕尺寸无效');
+    this.filename=mrpPath(filename);this.startFile=mrpPath(start);bytes=new Uint8Array(bytes);this.packageBytes=bytes;this.package=await readMrp(bytes,{verifyCrc:false});for(const warning of this.package.warnings)this.log(warning);this.width=width;this.height=height;
+    const names=[...this.package.files.keys()].filter(n=>n.endsWith('.ext'));
+    const scriptBytes=!entry&&this.package.files.get(this.startFile);
+    const script=scriptBytes?readMrScript(scriptBytes):null;
+    const selected=entry||(names.includes('cfunction.ext')?'cfunction.ext':names.length===1?names[0]:null);
+    if(!selected&&!script)throw new Error(names.length?'MRP 有多个 EXT 入口，请指定 entry':'尚未支持此 MRP：缺少 ARM EXT 入口（Lua/MR 脚本暂未实现）');
+    const ext=script?null:this.package.files.get(selected);
+    if(!script&&(!ext||ext.length<12||String.fromCharCode(...ext.subarray(0,8))!=='MRPGCMAP'))throw new Error('尚未支持此 EXT 格式：'+selected);
+    if(ext?.length>4*1024*1024)throw new Error('MRP EXT 超过 4 MiB');
+    if(ext)this.cpu.write(EXT_BASE,ext);
+    this.heap=new Heap(this.cpu,Math.ceil((EXT_BASE+(ext?.length||0))/16)*16,RAM_BASE+this.cpu.size-128*1024);
+    this.table=RAM_BASE+0x1000;this.eventBuffer=RAM_BASE+0x2000;
+    for(let offset=0;offset<0x400;offset+=4)this.cpu.u32(this.table+offset,TRAP_BASE+offset);
+    if(ext){this.cpu.u32(EXT_BASE,this.table);this.cpu.u32(EXT_BASE+4,0);}
+    this.framebuffer=this.allocate(width*height*2);if(!this.framebuffer)throw new Error('MRP 屏幕内存不足');
+    this.displayList=new MrpDisplayList(this.cpu,this.framebuffer,width,height);
+    const data=(offset: number,value: any)=>this.cpu.u32(this.table+offset,value);
+    data(0x16c,this.cell(this.framebuffer));data(0x170,this.cell(width));data(0x174,this.cell(height));data(0x178,this.cell(16));
+    // Native SDKs keep their timer state in an internal pointer table.
+    const internal=this.allocate(128);for(let p=0;p<128;p+=4)this.cpu.u32(internal+p,this.allocate(32));data(0x5c,internal);this.statePointer=this.cpu.u32(internal+8);this.cpu.u32(this.statePointer,1);data(0x60,this.allocate(32));
+    for(const offset of [0x17c,0x180,0x184,0x188,0x18c])data(offset,this.allocate(2048));
+    data(0x190,this.putString(this.filename,128,true));data(0x194,this.putString(this.startFile,128,true));data(0x198,this.putString('',128,true));data(0x19c,this.putString('',128,true));
+    for(const offset of [0x1a0,0x1a4,0x1b0,0x1b4,0x1b8,0x1bc,0x21c,0x220,0x22c,0x230,0x238,0x23c])data(offset,this.cell());
+    data(0x1a8,this.cell(1));data(0x1ac,this.cell(0));data(0x1c0,this.allocate(4096));data(0x228,this.putString('',128,true));data(0x240,this.putString(selected||'',128,true));
+    this.memoryInfo={start:this.heap.start,end:this.heap.end,cells:new Map([0x1b0,0x1b4,0x1b8,0x1bc,0x21c,0x220].map(offset=>[offset,this.cpu.u32(this.table+offset)]))};for(const [offset,value] of [[0x1b0,this.memoryInfo.start],[0x1b4,this.memoryInfo.end-this.memoryInfo.start],[0x1b8,this.memoryInfo.end]] as const)this.cpu.u32(this.memoryInfo.cells.get(offset)!,value);this.syncHeap();
+    this.files=new MrpFiles(stores,(data: any)=>this.host.store?.(data),(message: string)=>this.log(message));
+    this.files.mount(this.filename,bytes);
+    if(script){this.script=createMrScript(this);await this.script.run(script);await this.settleRestart();this.redraw();return this.package;}
+    this.loadingBase=EXT_BASE;
+    const result=await this.invoke(EXT_BASE+8,[0]);
+    if(result<0||!this.helper||!this.state)throw new Error('MRP EXT 初始化失败：未注册应用回调');
+    await this.callback(0);await this.settleRestart();this.redraw();return this.package;
+  }
+  async invoke(address: number,args: any[]){
+    try{return await this.cpu.call(address,args,(id: number)=>this.api(id*4));}
+    catch(e){throw new Error(((e instanceof Error ? e.message : String(e))||e)+'；最近接口：'+this.recent.join(' → '),{cause:e});}
+  }
+  callback(code: number,input=0,length=0){if(this.stopped)return Promise.resolve(0);return this.invoke(this.helper,[this.state,code,input,length,0,0]);}
+  async settleRestart(){
+    if(this.stopped||this.cpu.u32(this.statePointer)!==3)return;
+    const filename=mrpPath(this.string(this.cpu.u32(this.table+0x190))),start=mrpPath(this.string(this.cpu.u32(this.table+0x194)));
+    const bytes=this.files.data.files[filename];
+    if(!bytes?.length)throw new Error('MRP 请求启动的依赖包缺失或为空：'+filename);
+    if((this.restartDepth||0)>=8)throw new Error('MRP 跨包启动链超过上限');
+    // Restart only after ARM and its script callback have fully returned. No
+    // CPU reentry and no old native pointers survive into the new application.
+    if(this.cpu.busy)throw new Error('MRP 不能在原生回调中重启');
+    for(const id of [1,2,3])this.host.audio?.({action:'close',id,serial:++this.audioSerial});
+    this.network.close();this.editors.clear();
+    const {host,width,height,clock,audioSerial,nextEditorId}=this,stores=this.files.data,depth=(this.restartDepth||0)+1;
+    const cpu=new ArmCpu({exports:this.cpu.exports},this.cpu.size);
+    for(const key of Object.keys(this) as (keyof this)[])if(typeof this[key]!=='function')delete this[key];
+    Object.assign(this,new MrpVM(cpu,host));this.editors.vm=this;this.restartDepth=depth;this.clock=clock;this.audioSerial=audioSerial;this.nextEditorId=nextEditorId;
+    this.log('MRP 启动内嵌应用：'+filename);
+    await this.load(Uint8Array.from(bytes),{width,height,stores,filename,start});
+  }
+  async event(type: number,a=0,b=0){
+    if(this.paused||this.stopped||this.editors.active&&[0,1,2,3,12].includes(type))return;
+    if(this.script)await this.script.event('dealevent',[type,a,b,0]);
+    else{this.cpu.u32(this.eventBuffer,type);this.cpu.u32(this.eventBuffer+4,a);this.cpu.u32(this.eventBuffer+8,b);await this.callback(1,this.eventBuffer,12);}
+    await this.settleRestart();
+  }
+  async tick(now: number){
+    if(this.paused||this.stopped)return;
+    this.clock=now;
+    const network=this.network;
+    for(const cb of network.callbacks.splice(0)){
+      if(network!==this.network||this.stopped)return;
+      if(cb.generation!==network.generation)continue;
+      const saved=this.cpu.reg(9);this.cpu.reg(9,cb.staticBase);
+      try{await this.invoke(cb.address,[cb.value]);}finally{this.cpu.reg(9,saved);}
+      await this.settleRestart();
+    }
+    if(network!==this.network||this.stopped)return;
+    const script=this.script;
+    for(const [id,timer] of [...this.scriptTimers||[]]){
+      if(now<timer.due||this.scriptTimers.get(id)!==timer)continue;
+      this.scriptTimers.delete(id);if(!this.script.globals.has(timer.callback))throw new Error('MRP 脚本定时回调不存在：'+timer.callback);
+      await this.script.event(timer.callback);await this.settleRestart();if(this.stopped||this.script!==script)return;
+    }
+    if(this.timerDue!==null&&now>=this.timerDue){this.timerDue=null;if(this.script)await this.script.event('dealtimer');else await this.callback(2);await this.settleRestart();}
+  }
+  async pause(){if(this.paused||this.stopped)return;if(this.script)await this.script.event('suspend');else await this.callback(4);this.paused=true;this.cpu.u32(this.statePointer,2);}
+  async resume(){if(!this.paused||this.stopped)return;this.paused=false;this.cpu.u32(this.statePointer,1);if(this.script)await this.script.event('resume');else await this.callback(5);await this.editors.drain();}
+  stop(){this.network.close();this.editors.clear();if(this.statePointer)this.cpu.u32(this.statePointer,4);this.stopped=true;this.cpu.stopped=true;}
+  redraw(){
+    if(!this.framebuffer||this.stopped)return;
+    this.displayList.sync();
+    const rgba=rgb565Rgba(this.cpu.read(this.framebuffer,this.width*this.height*2));
+    const drawings=this.displayList.snapshot();
+    this.host.frame?.({width:this.width,height:this.height,rgba,drawings,texts:drawings.filter((r)=>r.kind==='text')});
+  }
+  point(x: number,y: number,color: number){if(x>=0&&x<this.width&&y>=0&&y<this.height)this.cpu.u16(this.framebuffer+(y*this.width+x)*2,color);}
+  rectangle(x: number,y: number,w: number,h: number,color: number){
+    const record=this.displayList.prepare({kind:'rect',x,y,width:w,height:h,color:rgb565Css(color)},x,y,w,h);
+    for(let yy=Math.max(0,y);yy<Math.min(this.height,y+h);yy++)for(let xx=Math.max(0,x);xx<Math.min(this.width,x+w);xx++)this.point(xx,yy,color);
+    this.displayList.commit(record,true);
+  }
+  character(code: number,widthPointer: number,heightPointer: number){
+    const width=code<128?8:16,height=16,c=this.cpu;
+    c.u32(widthPointer,width);c.u32(heightPointer,height);
+    this.glyphs??=new Map();const cached=this.glyphs.get(code);
+    if(cached){
+      if(c.read(cached.ptr,cached.bits.length).every((v,i: string|number)=>v===cached.bits[i]))this.displayList.trackGlyph(String.fromCharCode(code),cached.bits,width,height,cached.ascent);
+      return cached.ptr;
+    }
+    if(!this.host.text)throw new Error('MRP 字符位图服务不可用');
+    if(this.glyphs.size>=4096)throw new Error('MRP 字符缓存超过上限');
+    const glyph=this.host.text(String.fromCharCode(code),height),bits=new Uint8Array(width*height/8);
+    // The guest SDK consumes each byte least-significant bit first. Reversing
+    // this order mirrors each eight-pixel group in software-rendered text.
+    for(let y=0;y<Math.min(height,glyph.height);y++)for(let x=0;x<Math.min(width,glyph.width);x++)if(glyph.rgba[(y*glyph.width+x)*4+3]>=128)bits[(y*width+x)>>3]|=1<<((y*width+x)&7);
+    const ptr=this.allocate(bits.length);if(!ptr)return 0;c.write(ptr,bits);this.glyphs.set(code,{ptr,bits,ascent:glyph.ascent});
+    this.displayList.trackGlyph(String.fromCharCode(code),bits,width,height,glyph.ascent);return ptr;
+  }
+  bitmap(address: number,x: number,y: number,w: number,h: number,rop: number,transparent: number,sx: number,sy: number,stride: number){
+    if(rop>9)throw new Error('MRP 未支持的位图操作：'+rop);
+    if(!w||!h)return;if(stride<=0||sx<0||sy<0||sx+w>stride)throw new Error('MRP 位图源尺寸无效');
+    const c=this.cpu;c.range(address,((sy+h-1)*stride+sx+w)*2);
+    const left=Math.max(0,x),top=Math.max(0,y),width=Math.max(0,Math.min(this.width,x+w)-left),height=Math.max(0,Math.min(this.height,y+h)-top);
+    const record=this.displayList.prepare({kind:'bitmap',x:left,y:top,width,height,rgba:new Uint8ClampedArray(width*height*4)},left,top,width,height);
+    for(let yy=top;yy<top+height;yy++)for(let xx=left;xx<left+width;xx++){
+      const src=c.u16(address+((sy+yy-y)*stride+sx+xx-x)*2),dest=this.framebuffer+(yy*this.width+xx)*2,old=c.u16(dest);let color=src;
+      if(rop===6&&src===transparent)continue;
+      if(rop===0)color=src|old;else if(rop===1)color=src^old;else if(rop===3||rop===9)color=~src;
+      else if(rop===4)color=old|~src;else if(rop===5)color=old&~src;else if(rop===7)color=old&src;
+      else if(rop===8){if(src===transparent)continue;const gray=Math.round(((src>>11)*255/31*299+(src>>5&63)*255/63*587+(src&31)*255/31*114)/1000);color=rgb565(gray,gray,gray);}
+      c.u16(dest,color);
+      if(record)writeRgb565(record.rgba,((yy-top)*width+xx-left)*4,color);
+    }
+    this.displayList.commit(record,rop!==6&&rop!==8);
+  }
+  transformBitmap(source: any,destination: number,w: number,h: number,matrix: number,transparent: number){
+    const c=this.cpu,descriptor=(p: number)=>({p:c.u32(p),w:c.u16(p+4),h:c.u16(p+6),x:c.u16(p+8),y:c.u16(p+10)}),src=descriptor(source),dst=descriptor(destination);
+    const A=s16(c.u16(matrix)),B=s16(c.u16(matrix+2)),C=s16(c.u16(matrix+4)),D=s16(c.u16(matrix+6)),rop=c.u16(matrix+8),det=A*D-B*C;
+    if(![2,6].includes(rop))throw new Error('MRP 未支持的位图变换 ROP：'+rop);
+    if(!w||!h||!det)return;
+    if(src.x+w>src.w||src.y+h>src.h)throw new Error('MRP 位图变换源区域越界');
+    c.range(src.p,src.w*src.h*2);c.range(dst.p,dst.w*dst.h*2);
+    // Map pixel centers around the center of the requested rectangle. Inverse
+    // sampling avoids holes under rotation/scaling; snapshot supports overlap.
+    const pixels=c.read(src.p,src.w*src.h*2).slice(),view=new DataView(pixels.buffer),cx=dst.x+w/2,cy=dst.y+h/2;
+    const rx=(Math.abs(A)*w+Math.abs(B)*h)/512,ry=(Math.abs(C)*w+Math.abs(D)*h)/512;
+    let record;
+    if(dst.p===this.framebuffer&&dst.w===this.width&&dst.h===this.height&&w*h<=256*1024){
+      const rgba=new Uint8ClampedArray(w*h*4);
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){const color=view.getUint16(((src.y+y)*src.w+src.x+x)*2,true);if(rop!==6||color!==transparent)writeRgb565(rgba,(y*w+x)*4,color);}
+      record=this.displayList.prepare({kind:'bitmap',x:dst.x,y:dst.y,width:w,height:h,rgba,transform:[A/256,C/256,B/256,D/256,cx,cy]},cx-rx,cy-ry,rx*2,ry*2);
+    }
+    for(let y=Math.max(0,Math.floor(cy-ry));y<Math.min(dst.h,Math.ceil(cy+ry));y++)for(let x=Math.max(0,Math.floor(cx-rx));x<Math.min(dst.w,Math.ceil(cx+rx));x++){
+      const dx=x+.5-cx,dy=y+.5-cy,sx=Math.floor((D*dx-B*dy)*256/det+w/2),sy=Math.floor((A*dy-C*dx)*256/det+h/2);
+      if(sx<0||sy<0||sx>=w||sy>=h)continue;const color=view.getUint16(((src.y+sy)*src.w+src.x+sx)*2,true);
+      if(rop===6&&color===transparent)continue;c.u16(dst.p+(y*dst.w+x)*2,color);
+    }
+    if(record)this.displayList.commit(record);
+  }
+  drawText(text: string,x: number,y: number,color: number){
+    if(!this.host.text)throw new Error('MRP 中文/文字绘制服务不可用');
+    const glyph=this.host.text(text,16),record=this.displayList.prepare({kind:'text',text,x,y,color:rgb565Css(color),font:MRP_FONT},x,y,glyph.width,glyph.height);
+    for(let yy=0;yy<glyph.height;yy++)for(let xx=0;xx<glyph.width;xx++)if(glyph.rgba[(yy*glyph.width+xx)*4+3]>=128)this.point(x+xx,y+yy,color);
+    this.displayList.commit(record);
+  }
+  formatted(format: string,argStart: number){
+    let index=argStart;
+    return format.replace(/%([-+ 0]*)(\d{0,4})(?:\.(\d{1,4}))?(?:hh|h|ll|l|z)?([%scdiuxX])/g,(_,flags: string|string[],width,precision: undefined,type: string)=>{
+      if(type==='%')return '%';const n=this.cpu.argument(index++);let value;
+      if(type==='s')value=String.fromCharCode(...this.rawString(n));
+      else if(type==='c')value=String.fromCharCode(n&255);
+      else value=(type==='d'||type==='i'?n|0:n>>>0).toString(type==='x'||type==='X'?16:10);
+      if(type==='X')value=value.toUpperCase();if(precision!==undefined&&type==='s')value=value.slice(0,Number(precision));
+      return flags.includes('-')?value.padEnd(Number(width),' '):value.padStart(Number(width),flags.includes('0')?'0':' ');
+    }).slice(0,65535);
+  }
+  async api(offset: number){
+    if(this.displayList?.glyph)this.displayList.sync();
+    const c=this.cpu,a=(n: number)=>c.argument(n),p=a(0),q=a(1),r=a(2),s=a(3);
+    this.recent.push('0x'+offset.toString(16));if(this.recent.length>8)this.recent.shift();
+    switch(offset){
+      case 0x00:return this.allocate(p,true);
+      case 0x04:this.free(p,q);return 0;
+      case 0x08:return this.realloc(p,r,true,q);
+      case 0x0c:case 0x10:if(r)c.write(p,c.read(q,r).slice());return p;
+      case 0x14:{const b=this.rawString(q).slice();c.write(p,b);c.fill(p+b.length,0,1);return p;}
+      case 0x18:{const b=this.rawString(q,r).slice();c.fill(p,0,r);c.write(p,b);return p;}
+      case 0x1c:case 0x20:{const start=this.rawString(p).length,source=this.rawString(q,offset===0x20?r:65536).slice();c.write(p+start,source);c.fill(p+start+source.length,0,1);return p;}
+      case 0x24:{const left=c.read(p,r),right=c.read(q,r);for(let i=0;i<r;i++)if(left[i]!==right[i])return left[i]-right[i];return 0;}
+      case 0x28:case 0x2c:case 0x30:{const n=offset===0x2c?r:65536;for(let i=0;i<Math.min(n,65536);i++){const x=c.read(p+i,1)[0],y=c.read(q+i,1)[0];if(x!==y)return x-y;if(!x)return 0;}if(n>=65536)throw new Error('MRP 字符串超过长度限制');return 0;}
+      case 0x34:{const i=c.read(p,r).indexOf(q&255);return i<0?0:p+i;}
+      case 0x38:if(r)c.fill(p,q&255,r);return p;
+      case 0x3c:return this.rawString(p).length;
+      case 0x40:{const hay=String.fromCharCode(...this.rawString(p)),needle=String.fromCharCode(...this.rawString(q)),i=hay.indexOf(needle);return i<0?0:p+i;}
+      case 0x44:{const value=this.formatted(String.fromCharCode(...this.rawString(q)),2),bytes=Uint8Array.from(value+'\0',ch=>ch.charCodeAt(0));c.write(p,bytes);return bytes.length-1;}
+      case 0x48:return parseInt(this.string(p),10)|0;
+      case 0x4c:{
+        const text=String.fromCharCode(...this.rawString(p));let i=0,negative=false,radix=r,value=0,overflow=false;
+        if(radix!==0&&(radix<2||radix>36)){if(q)c.u32(q,p);return 0;}
+        while(/[ \t\r\n\v\f]/.test(text[i]||'!'))i++;
+        if(text[i]==='-'||text[i]==='+')negative=text[i++]==='-';
+        if((radix===0||radix===16)&&/^0x[0-9a-f]/i.test(text.slice(i))){radix=16;i+=2;}
+        if(!radix)radix=text[i]==='0'?8:10;
+        const start=i;
+        for(;i<text.length;i++){const digit='0123456789abcdefghijklmnopqrstuvwxyz'.indexOf(text[i].toLowerCase());if(digit<0||digit>=radix)break;value=value*radix+digit;if(value>0xffffffff){overflow=true;value=0xffffffff;}}
+        if(q)c.u32(q,p+(i===start?0:i));return overflow?0xffffffff:(negative?-value:value)>>>0;
+      }
+      case 0x50:this.random=((this.random||12345)*1664525+1013904223)>>>0;return this.random>>>1;
+      case 0x64:{if(this.helper)throw new Error('MRP 重复注册 EXT 回调');c.range(p&~1,2);const state=this.allocate(q);if(!state)return -1;this.helper=p;this.state=state;c.u32(this.loadingBase+4,state);return 0;}
+      case 0x68:this.log(this.formatted(this.string(p),1));return 0;
+      case 0x74:{const x=s16(q),y=s16(r),w=s&65535,h=a(4)&65535,left=Math.max(0,x),top=Math.max(0,y),width=Math.min(this.width,x+w)-left,height=Math.min(this.height,y+h)-top;if(p!==this.framebuffer&&width>0&&height>0)this.bitmap(p,left,top,width,height,2,0,left,top,this.width);this.redraw();return 0;}
+      case 0x78:return this.character(p&65535,r,s);
+      case 0x7c:this.timerDue=this.clock+Math.max(1,p&65535);return 0;
+      case 0x80:this.timerDue=null;return 0;
+      case 0x84:return this.clock>>>0;
+      case 0x88:{const d=new Date();c.fill(p,0,8);c.u16(p,d.getFullYear());c.write(p+2,Uint8Array.of(d.getMonth()+1,d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds()));return 0;}
+      case 0x8c:c.fill(p,0,64);c.write(p,new TextEncoder().encode('000000000000000'));c.write(p+16,new TextEncoder().encode(simProfile.imsi));c.write(p+32,new TextEncoder().encode('Retro'));c.write(p+40,new TextEncoder().encode('Browser'));c.u32(p+48,2000);return 0;
+      case 0x90:if(p>60000)throw new Error('MRP 休眠超过上限');await new Promise(resolve=>setTimeout(resolve,p));return 0;
+      case 0x94:return p===1001?this.network.state(q):p===1218?1001:-1;
+      case 0x98:{
+        if(p===1207){
+          // MR_UCS2GB returns an SDK-owned string: mrc_free reads its length
+          // from the preceding word. It must not share a platform query cache.
+          if(r>65536||r%2||r&&!q||!s)return -1;
+          const lengthOut=a(4),callbackOut=a(5);c.range(s,4);if(lengthOut)c.range(lengthOut,4);if(callbackOut)c.range(callbackOut,4);
+          const input=r?c.read(q,r):new Uint8Array();let bytes;
+          try{bytes=encodeMrpFilename(new TextDecoder('utf-16be',{fatal:true}).decode(input).split('\0',1)[0]+'\0');}catch{return -1;}
+          const pointer=this.allocate(bytes.length+4,true);if(!pointer)return -1;
+          c.u32(pointer,bytes.length);c.write(pointer+4,bytes);c.u32(s,pointer+4);if(lengthOut)c.u32(lengthOut,bytes.length);if(callbackOut)c.u32(callbackOut,0);return 0;
+        }
+        if(p===1204||p===1305){
+          if(r>2048||r&&!q)return -1;
+          const input=r?gbk.decode(c.read(q,r)).replace(/\0$/,''):'';
+          if(p===1204){
+            // 'Y' queries the current directory; it is not a drive letter.
+            if(input==='Y')return this.platformResult('directory',encodeMrpFilename(this.files.currentDirectory+'\0'),s,a(4),a(5));
+            return this.files.changeDirectory(input);
+          }
+          if(input&&!/^c:?$/i.test(input))return -1;
+          const {total,free}=this.files.diskSpace,bytes=new Uint8Array(16),v=new DataView(bytes.buffer);
+          // T_DSM_DISK_INFO: counts multiplied by their units yield bytes.
+          [total,1,free,1].forEach((value,i)=>v.setUint32(i*4,value,true));
+          return this.platformResult('disk',bytes,s,a(4),a(5));
+        }
+        if(p!==1307||q||r||!s)return -1;
+        const lengthOut=a(4),callbackOut=a(5);
+        c.range(s,4);if(lengthOut)c.range(lengthOut,4);if(callbackOut)c.range(callbackOut,4);
+        // MR_GET_SIM_INFO: legacy callers read the slot count at byte 0,
+        // followed by two aligned slot IDs. Expose one virtual slot (ID 0)
+        // with HTTP enabled, or no slots offline; never real SIM identities.
+        if(!this.simInfo){this.simInfo=this.allocate(12);if(!this.simInfo)return -1;}
+        c.fill(this.simInfo,0,12);c.u32(this.simInfo,this.network.enabled?1:0);
+        c.u32(s,this.simInfo);if(lengthOut)c.u32(lengthOut,12);if(callbackOut)c.u32(callbackOut,0);
+        return 0;
+      }
+      case 0x9c:return -1;
+      case 0xa0:return this.files.open(this.string(p),q);
+      case 0xa4:return this.files.close(p);
+      case 0xa8:return this.files.info(this.string(p));
+      case 0xac:return this.files.write(p,c.read(q,r).slice());
+      case 0xb0:{c.range(q,r);const bytes=this.files.read(p,r);if(!bytes)return -1;c.write(q,bytes);return bytes.length;}
+      case 0xb4:return this.files.seek(p,q|0,r);
+      case 0xb8:return this.files.length(this.string(p));
+      case 0xbc:return this.files.remove(this.string(p));
+      case 0xc4:return this.files.mkdir(this.string(p));
+      case 0xc8:return this.files.remove(this.string(p),true);
+      case 0xcc:{
+        if(!p||!r)return -1;c.range(q,r);const handle=this.files.findStart(this.string(p));if(handle<0)return -1;
+        try{if(this.findResult(handle,q,r)===0)return handle;}catch(e){this.files.findStop(handle);throw e;}
+        this.files.findStop(handle);return -1;
+      }
+      case 0xd0:if(!r)return -1;c.range(q,r);return this.findResult(p,q,r);
+      case 0xd4:return this.files.findStop(p);
+      case 0xd8:this.stop();this.host.exited?.({reason:'mr_exit',status:0});return 0;
+      case 0xdc:case 0xe0:return -1;
+      case 0xe4:{if(p>2){this.log('MRP 暂不支持此声音格式：'+p);return -1;}const id=p+1,serial=++this.audioSerial,bytes=c.read(q,r).slice();this.host.audio?.({action:'create',id,serial,type:['audio/midi','audio/x-wav','audio/mpeg'][p],bytes});this.host.audio?.({action:'start',id,serial,position:0,loops:s?-1:1});return 0;}
+      case 0xe8:this.host.audio?.({action:'close',id:p+1,serial:++this.audioSerial});return 0;
+      case 0xec:case 0xf0:case 0xf8:return -1;
+      case 0xf4:return this.network.enabled?0:3;
+      case 0x12c:return this.editors.create(this.string(p,true),this.string(q,true),r,s|0);
+      case 0x130:return this.editors.release(p);
+      case 0x134:return this.editors.getText(p);
+      case 0x140:c.u32(p,this.width);c.u32(p+4,this.height);c.u32(p+8,16);return 0;
+      case 0x144:if(p)c.range(p&~1,2);return this.network.init({address:p,staticBase:c.reg(9)});
+      case 0x148:return this.network.close();
+      case 0x14c:if(q)c.range(q&~1,2);return this.network.resolve(this.string(p),{address:q,staticBase:c.reg(9)});
+      case 0x150:return this.network.socket(p,q);
+      case 0x154:return this.network.connect(p,q,r&65535,s);
+      case 0x158:return this.network.closeSocket(p);
+      case 0x15c:{if(r>8*1024*1024)return -1;c.range(q,r);const bytes=this.network.recv(p,r);if(!bytes)return -1;c.write(q,bytes);return bytes.length;}
+      case 0x164:if(r>1024*1024+16384)return -1;return this.network.send(p,c.read(q,r).slice());
+      case 0x160:case 0x168:this.log('MRP HTTP 转发不支持 UDP');return -1;
+      case 0x1c4:md5Init(c,p);return 0;
+      case 0x1c8:if((r|0)<0)throw new Error('MRP MD5 数据长度无效');md5Append(c,p,r?c.read(q,r):new Uint8Array());return 0;
+      case 0x1cc:md5Finish(c,p,q);return 0;
+      case 0x1d8:this.redraw();return 0;
+      case 0x1dc:this.point(s16(p),s16(q),r&65535);return 0;
+      case 0x1e0:this.bitmap(p,s16(q),s16(r),s&65535,a(4)&65535,a(5)&65535,a(6)&65535,s16(a(7)),s16(a(8)),s16(a(9)));return 0;
+      case 0x1e4:this.transformBitmap(p,q,r&65535,s&65535,a(4),a(5)&65535);return 0;
+      case 0x1e8:this.rectangle(s16(p),s16(q),s16(r),s16(s),rgb565(a(4),a(5),a(6)));return 0;
+      case 0x1ec:this.drawText(this.string(p,!!a(6)),s16(q),s16(r),rgb565(s,a(4),a(5)));return 0;
+      case 0x1f4:{let pkg=this.package;
+        if(this.string(c.u32(this.table+0x190)).startsWith('$')){
+          const address=c.u32(c.u32(this.table+0x1a0)),length=c.u32(c.u32(this.table+0x1a4));
+          if(address&&length){const bytes=c.read(address,length).slice();pkg=c.u32(address+4)===4?await readMrpRamResources(bytes):await readMrp(bytes,{verifyCrc:false});}
+        }
+        const bytes=pkg.files.get(mrpPath(this.string(p)));if(!bytes)return 0;if(r===1)return 1;if(r!==0)throw new Error('MRP 未支持的资源读取模式：'+r);const ptr=this.allocate(bytes.length,true);if(!ptr)return 0;c.write(ptr,bytes);if(q)c.u32(q,bytes.length);return ptr;}
+      case 0x1f8:{let n=0;while(n<65536&&c.u16(p+n))n+=2;if(n===65536)throw new Error('MRP Unicode 字符串超过限制');return n;}
+      case 0x208:if(q===7)return 2000;this.log(`MRP 未支持的设备查询：${q}`);return -1;
+      case 0x20c:if(q===9){c.range(r,s);return 0;}throw new Error('MRP 未支持的扩展命令：'+q);
+      case 0x210:{
+        if(q)c.range(q,4);if(r)c.range(r,4);
+        const text=this.string(p),length=(text.length+1)*2,ptr=this.allocate(length,true);
+        if(q)c.u32(q,0);if(r)c.u32(r,ptr?length:0);if(!ptr)return 0;
+        const bytes=new Uint8Array(length),view=new DataView(bytes.buffer);
+        for(let i=0;i<text.length;i++)view.setUint16(i*2,text.charCodeAt(i),false);
+        c.write(ptr,bytes);return ptr;
+      }
+      case 0x214:if(!q)throw new Error('MRP 除零');return ((p|0)/(q|0))|0;
+      case 0x218:if(!q)throw new Error('MRP 除零');return (p|0)%(q|0);
+      default:throw c.diagnostic('尚未实现 Mythroad 接口，表偏移 0x'+offset.toString(16));
+    }
+  }
+}

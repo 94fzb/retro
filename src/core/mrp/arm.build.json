@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "wasmSha256": "4699bee1ffe7826c35bdb05102152fc2cdb7919b2105c0af02332cdab7d5b71c",
+  "bytes": 36870,
+  "target": "wasm32-unknown-unknown",
+  "cargo": "cargo 1.90.0 (840b83a10 2025-07-30)",
+  "rustflags": "-C link-arg=--max-memory=67108864",
+  "command": [
+    "cargo",
+    "build",
+    "--locked",
+    "--release",
+    "--target",
+    "wasm32-unknown-unknown"
+  ],
+  "sources": {
+    "native/mrp-arm/Cargo.toml": "a07c409e0fb712f2121b307c03859a63bfde87c139c4499744f994bd5ee43c75",
+    "native/mrp-arm/Cargo.lock": "75de022397dc84f04e2ec3b360ae1975c6026e3523ad436648c3fef4ec8ef574",
+    "native/mrp-arm/rust-toolchain.toml": "ccffa35644e680f8f6db9451a12eb61ba5273d1deed2250ede13edaf37a6c98d",
+    "native/mrp-arm/src/lib.rs": "b6fcdde2e79ce9c92d8de118221ab35dd9a2ecae01ddefbd59cc1fe6ae94e909",
+    "tools/build-mrp-core.ts": "90b43104c0ae23a5f3c295ef9ec3845697daec6672c748c265ecb7dfe8259632"
+  }
+}

@@ -1,0 +1,41 @@
+import type {HttpBridgeOption} from './http-bridge';
+import type { RuntimeCore } from './core';
+import type { UIScreen, UIInput } from './ui';
+import { AudioEngine } from './audio.js';
+export interface RingtoneResource {name: string; size: number; url: string}
+export type Midlet = { name: string; entry: string; icon: string };
+export type PhoneFile = {directory:boolean;hidden:boolean;readable:boolean;writable:boolean;modified:number;data?:Uint8Array};
+export type PhoneFiles = Record<string,PhoneFile>;
+export type MidpViewport = {height:number;title:string};
+export type RuntimeMessage = { type: string; viewport?:MidpViewport|null; ui?: UIScreen|null; version?: string; title?: string; message?: string; status?: number; reason?: string; commands?: unknown[]; stores?: Record<string, unknown>; files?: PhoneFiles; requestId?: number; id?: number; payload?: {width:number;height:number;bytes?:Uint8Array;rgba?:Uint8ClampedArray}; midlets?: Midlet[] };
+
+export class J2meCore implements RuntimeCore {
+  readonly id = 'j2me';
+  readonly capabilities = { persistentData: true, snapshots: false, pointer: true };
+  private worker?: Worker;
+  constructor(private receive: (message: RuntimeMessage) => void, private audio: AudioEngine) {}
+  async load(bytes: Uint8Array, options: { width: number; height: number; midlet?: string; jad?:string; stores?: Record<string, unknown>; files?:PhoneFiles; profile?: string; httpBridge?: HttpBridgeOption; ringtones?: RingtoneResource[] }) {
+    this.dispose();
+    this.worker = new Worker(new URL('../core/j2me/worker.ts', import.meta.url), { type: 'module' });
+    this.audio.beginSession((status: unknown) => this.worker?.postMessage({ type: 'audioStatus', status }));
+    this.worker.onmessage = event => {
+      if(event.data.type === 'audio') { this.audio.handle(event.data.audio); return; }
+      if(event.data.type === 'error' || event.data.type === 'exited')this.audio.clear();
+      this.receive(event.data);
+    };
+    this.worker.onerror = event => this.receive({ type: 'error', message: event.message || '运行内核加载失败' });
+    this.worker.postMessage({ type: 'load', bytes, ...options });
+  }
+  start() { this.resume(); }
+  pause() { this.audio.pause(); this.worker?.postMessage({ type: 'pause' }); }
+  resume() { this.worker?.postMessage({ type: 'resume' }); this.audio.resume(); }
+  input(key: number, pressed: boolean) { this.worker?.postMessage({ type: 'input', key, pressed }); }
+  uiInput(input: UIInput) { this.worker?.postMessage({ type:'uiInput', input }); }
+  command(index: number) { this.worker?.postMessage({ type: 'command', index }); }
+  pointer(name: string, x: number, y: number) { this.worker?.postMessage({ type: 'pointer', name, x, y }); }
+  storeResult(requestId:number,error?:unknown,kind='storeResult') {
+    this.worker?.postMessage({type:kind,requestId,...error!==undefined?{error:error instanceof Error?(error.message||String(error)):String(error),errorName:error instanceof Error?error.name:'Error'}:{}});
+  }
+  stop() { this.dispose(); }
+  dispose() { this.worker?.terminate(); this.worker = undefined; this.audio.clear(); }
+}

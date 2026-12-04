@@ -1,0 +1,70 @@
+const LIMIT = 64 * 1024 * 1024;
+export function crc32(bytes: Uint8Array) {
+  let crc = -1;
+  for (const b of bytes) { crc ^= b; for (let k = 0; k < 8; k++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1)); }
+  return (crc ^ -1) >>> 0;
+}
+export function parseManifest(text: string): Record<string, string> {
+  const props = Object.create(null);
+  for (const line of text.replace(/\r\n/g, '\n').replace(/\n /g, '').split('\n')) {
+    const colon = line.indexOf(':');
+    if (colon > 0) props[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
+  }
+  return props;
+}
+export async function readArchive(input: ArrayBuffer | Uint8Array) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (bytes.length > 16 * 1024 * 1024) throw new Error('JAR 超过 16 MB 上限');
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), utf = new TextDecoder();
+  let end = bytes.length - 22;
+  for (; end >= Math.max(0, bytes.length - 65557); end--) if (dv.getUint32(end, true) === 0x06054b50 && end + 22 + dv.getUint16(end + 20, true) === bytes.length) break;
+  if (end < 0 || end < bytes.length - 65557) throw new Error('这不是有效的 JAR / ZIP 文件');
+  if (dv.getUint16(end + 4, true) || dv.getUint16(end + 6, true)) throw new Error('不支持分卷 JAR');
+  const count = dv.getUint16(end + 10, true);
+  let pos = dv.getUint32(end + 16, true), total = 0;
+  if (count > 4096) throw new Error('JAR 文件条目过多');
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  for (let i = 0; i < count; i++) {
+    if (dv.getUint32(pos, true) !== 0x02014b50) throw new Error('损坏的 ZIP 目录');
+    const flags = dv.getUint16(pos + 8, true), method = dv.getUint16(pos + 10, true);
+    const crc = dv.getUint32(pos + 16, true), packed = dv.getUint32(pos + 20, true), size = dv.getUint32(pos + 24, true);
+    const length = dv.getUint16(pos + 28, true), extra = dv.getUint16(pos + 30, true), comment = dv.getUint16(pos + 32, true);
+    const offset = dv.getUint32(pos + 42, true), name = utf.decode(bytes.subarray(pos + 46, pos + 46 + length));
+    pos += 46 + length + extra + comment;
+    total += size;
+    if (flags & 1 || size > 16 * 1024 * 1024 || total > LIMIT) throw new Error('JAR 加密或解压后超过限制');
+    if (files.has(name)) throw new Error('JAR 包含重复条目');
+    if (dv.getUint32(offset, true) !== 0x04034b50) throw new Error('损坏的 ZIP 条目');
+    const start = offset + 30 + dv.getUint16(offset + 26, true) + dv.getUint16(offset + 28, true);
+    if (start + packed > end) throw new Error('JAR 条目越界');
+    const compressed = bytes.slice(start, start + packed);
+    let data;
+    if (method === 0) data = compressed;
+    else if (method === 8) {
+      const reader = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+      const chunks = []; let length = 0;
+      for (;;) {
+        const { value, done } = await reader.read(); if (done) break;
+        length += value.length;
+        if (length > size) { await reader.cancel(); throw new Error('JAR 解压长度异常'); }
+        chunks.push(value);
+      }
+      data = new Uint8Array(length); let n = 0;
+      for (const chunk of chunks) { data.set(chunk, n); n += chunk.length; }
+    } else throw new Error(`不支持的 ZIP 压缩方式 ${method}`);
+    if (data.length !== size || crc32(data) !== crc) throw new Error(`JAR 校验失败：${name}`);
+    files.set(name, data);
+  }
+  return files;
+}
+export async function readJar(input: ArrayBuffer | Uint8Array) {
+  const files = await readArchive(input), utf = new TextDecoder();
+  const manifestName = [...files.keys()].find(n => n.toUpperCase() === 'META-INF/MANIFEST.MF');
+  const properties = parseManifest(utf.decode((manifestName && files.get(manifestName)) || new Uint8Array()));
+  const midlets = Object.entries(properties).filter(([k]) => /^midlet-\d+$/.test(k)).sort(([a], [b]) => Number(a.slice(7)) - Number(b.slice(7))).map(([, v]) => {
+    const [name, icon, entry] = v.split(',').map(x => x.trim());
+    return { name, icon, entry: entry?.replaceAll('.', '/') };
+  }).filter(m => m.entry);
+  if (!midlets.length) throw new Error('未找到 MIDlet 入口。请选择老手机 J2ME JAR，而非桌面 Java 或 APK');
+  return { files, properties, midlets };
+}

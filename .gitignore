@@ -1,0 +1,11 @@
+node_modules/
+dist/
+site/
+test-results/
+*.log
+*.tgz
+target/
+.cache/
+.build/
+.env
+.env.*

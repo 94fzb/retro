@@ -1,0 +1,8 @@
+:root{font:16px/1.5 system-ui,sans-serif;color:#193333;background:#f5f7f4}
+body{margin:0}article{max-width:48rem;margin:auto;padding:clamp(1rem,5vw,4rem)}
+h1{font-size:clamp(2rem,6vw,3.5rem);line-height:1.1;letter-spacing:-.04em}
+section{display:flex;flex-wrap:wrap;align-items:center;gap:1rem}
+button,input{font:inherit}button{cursor:pointer;border:1px solid #718d85;border-radius:.4rem;padding:.4rem .8rem;background:white;color:inherit}
+section button{background:#154f47;color:white}label{display:grid;gap:.25rem}input{max-width:100%}
+.device{box-sizing:content-box;width:240px;min-height:320px;padding:1rem;border:2px solid #4c6762;border-radius:1rem;background:white}
+.device canvas{display:block}.device [hidden]{display:none}.device button{margin:.25rem}

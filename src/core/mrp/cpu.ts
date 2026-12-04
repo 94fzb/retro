@@ -1,0 +1,79 @@
+import type {MrpExports} from './arm-exports';
+// SPDX-License-Identifier: MIT
+export const RAM_BASE=0x01000000,TRAP_BASE=0xf0000000,RETURN_ADDRESS=0xf0100000;
+export class ArmCpu {
+  declare exports: MrpExports;
+  declare size: number;
+  declare ramPointer: number;
+  declare busy: boolean;
+  declare stopped: boolean;
+  declare watched: {address: number; length: number; pointer: number};
+
+  static async create(wasm: BufferSource,size=8*1024*1024){
+    const result=await WebAssembly.instantiate(wasm,{});
+    return new ArmCpu(result.instance,size);
+  }
+  constructor(instance: Pick<WebAssembly.Instance, "exports">,size: number){
+    this.exports=instance.exports as MrpExports;this.size=size;this.ramPointer=this.exports.mrp_init(size);
+    if(!this.ramPointer)throw new Error('MRP ARM 内存大小无效');
+    this.busy=false;this.stopped=false;
+  }
+  get bytes(){return new Uint8Array(this.exports.memory.buffer,this.ramPointer,this.size);}
+  range(address: number,length=1){
+    if(!Number.isInteger(address)||!Number.isInteger(length)||address<RAM_BASE||length<0||address-RAM_BASE>this.size-length)throw new Error(`MRP 内存越界：0x${Number(address).toString(16)}，${length} 字节`);
+    return address-RAM_BASE;
+  }
+  read(address: number,length: number){const p=this.range(address,length);return this.bytes.subarray(p,p+length);}
+  write(address: number,bytes: ArrayLike<number>){this.bytes.set(bytes,this.range(address,bytes.length));this.markWritten(address,bytes.length);}
+  fill(address: number,value: number,length: number){this.read(address,length).fill(value);this.markWritten(address,length);}
+  watchWrites(address: number,length: number){
+    this.range(address,length);const pointer=this.exports.mrp_watch_writes(address,length);
+    if(!pointer)throw new Error('MRP 显存写入跟踪范围无效');
+    this.watched={address,length,pointer};
+  }
+  get dirtyPixels(){const w=this.watched;return new Uint8Array(this.exports.memory.buffer,w.pointer,w.length/2);}
+  markWritten(address: number,length: number){
+    const w=this.watched;if(!w||!length)return;
+    const begin=Math.max(address,w.address),end=Math.min(address+length,w.address+w.length);
+    if(begin<end)this.dirtyPixels.fill(1,Math.floor((begin-w.address)/2),Math.ceil((end-w.address)/2));
+  }
+  u32(address: number): number;
+  u32(address: number, value: number): void;
+  u32(address: number,value?: number){const p=this.range(address,4),v=new DataView(this.bytes.buffer,this.ramPointer+p,4);if(value===undefined)return v.getUint32(0,true);v.setUint32(0,value>>>0,true);this.markWritten(address,4);}
+  u16(address: number): number;
+  u16(address: number, value: number): void;
+  u16(address: number,value?: number){const p=this.range(address,2),v=new DataView(this.bytes.buffer,this.ramPointer+p,2);if(value===undefined)return v.getUint16(0,true);v.setUint16(0,value,true);this.markWritten(address,2);}
+  reg(index: number): number;
+  reg(index: number, value: number): void;
+  reg(index: number,value?: number){if(value===undefined)return this.exports.mrp_reg_get(index)>>>0;this.exports.mrp_reg_set(index,value>>>0);}
+  branch(address: number){this.reg(16,(this.reg(16)&~32)|(address&1?32:0));this.reg(15,address&~1);}
+  argument(index: number){return index<4?this.reg(index):this.u32(this.reg(13)+(index-4)*4);}
+  diagnostic(reason: string){return new Error(`${reason}；PC=0x${(this.exports.mrp_pc()>>>0).toString(16)}，LR=0x${this.reg(14).toString(16)}，R0=0x${this.reg(0).toString(16)}`);}
+  // SDK startup can scan all 8 MiB for optional native structures (~37M
+  // instructions). Keep a finite limit while yielding every few milliseconds.
+  async call(address: number,args: any,host: (id: number, value1: this) => any,{budget=40_000_000}={}){
+    if(this.busy)throw new Error('MRP 不允许重入 ARM 执行器');
+    this.range(address&~1,address&1?2:4);this.busy=true;
+    try{
+      const sp=RAM_BASE+this.size-256;this.reg(13,sp);this.reg(14,RETURN_ADDRESS);
+      args.forEach((v: any,i: number)=>i<4?this.reg(i,v):this.u32(sp+(i-4)*4,v));this.branch(address);
+      let used=0,calls=0,turn=0,yieldedAt=performance.now();
+      while(!this.stopped){
+        if(used>=budget||calls>=100000)throw this.diagnostic('MRP 回调超过执行预算');
+        const slice=Math.min(20000,budget-used),result=this.exports.mrp_run(slice);used+=this.exports.mrp_steps();
+        if(result===2)return this.reg(0)|0;
+        if(result===1){
+          calls++;const id=(this.reg(15)-TRAP_BASE)/4,value=await host(id,this);
+          if(this.stopped)return 0;
+          this.reg(0,value||0);this.branch(this.reg(14));
+        }else if(result===3)throw this.diagnostic(`MRP 非法内存访问 0x${(this.exports.mrp_fault()>>>0).toString(16)}`);
+        else if(result===4)throw this.diagnostic('MRP 未定义或不支持的 ARM/Thumb 指令');
+        else if(result===5)throw this.diagnostic('MRP 不支持处理器特权模式');
+        // Yield by elapsed work, not the number of cheap host calls. Browser
+        // timer clamping otherwise makes pixel-heavy native applications crawl.
+        if(++turn%16===0&&performance.now()-yieldedAt>=8){await new Promise(resolve=>setTimeout(resolve,0));yieldedAt=performance.now();}
+      }
+      return 0;
+    }finally{this.busy=false;}
+  }
+}

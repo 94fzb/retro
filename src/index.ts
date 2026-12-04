@@ -1,0 +1,11 @@
+export {J2meCore, type RuntimeMessage, type RingtoneResource} from './platform/j2me';
+export {MrpCore} from './platform/mrp';
+export {NesCore} from './platform/nes';
+export {NesAudio} from './platform/nes-audio';
+export {AudioEngine} from './platform/audio';
+export {Renderer} from './platform/renderer';
+export type {UIScreen} from './platform/ui';
+export {loadSave, saveData, loadPhoneFiles, savePhoneFiles} from './platform/storage';
+export {openHandsetDevices} from './platform/handset/browser-devices';
+export {createCanvasLcd} from './platform/handset/lcd';
+export type {HandsetDevices, BatteryState, LcdFrame} from './core/handset/devices';
