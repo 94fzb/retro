@@ -10,3 +10,16 @@ VITE_PLAYGROUND_URL=https://play.example.org/ npm run build:homepage
 ```
 
 自行部署试玩服务请参阅 [Playground](../playground/README.md)。
+
+## GitHub Actions 发布
+
+在 `94fzb/retro` 的 Actions 中手动运行 `Build Retro homepage`。默认生成可下载的 `retro-homepage` 静态站点。勾选 `Publish the built site to Cloudflare Pages` 后，工作流还会把同一次构建的文件上传至 Retro 的 Pages 项目。
+
+| Retro 仓库设置 | 用途 |
+| --- | --- |
+| Actions variable `VITE_PLAYGROUND_URL` | 已部署的试玩站根地址，含结尾的 `/` |
+| Actions variable `CLOUDFLARE_PAGES_PROJECT_NAME` | Retro 官网对应的 Pages 项目名 |
+| Actions secret `CLOUDFLARE_ACCOUNT_ID` | 项目所属的 Cloudflare 账户 |
+| Actions secret `CLOUDFLARE_API_TOKEN` | 该账户具有 Cloudflare Pages 编辑权限的令牌 |
+
+将 Pages 的生产分支设为 `main`，在 Actions 中选择 `main` 发布正式站点。其他分支按 Pages 项目的规则生成预览。也可以在本地构建后，设置表中的 Cloudflare 环境变量，运行 `bash homepage/deploy.sh` 发布。
