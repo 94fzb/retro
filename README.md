@@ -1,4 +1,4 @@
-# Retro Software Quick Start
+# Retro Software 主页
 
 Retro Software 的独立项目首页和开发验证应用。可以在线运行 Java ME、MRP、NES、Nokia RM-303，或上传本地软件与固件。进入「硬件验证」可查看共享 microSD、模拟 SIM、电量和声音输出。页面使用 React、TypeScript、Ant Design 和 Vite。
 
@@ -8,7 +8,7 @@ Retro Software 的独立项目首页和开发验证应用。可以在线运行 J
 
 ```sh
 ./mvnw clean package
-java -jar target/retro-software-quickstart-0.0.1-SNAPSHOT.jar
+java -jar target/retro-software-homepage-0.0.1-SNAPSHOT.jar
 ```
 
 访问 http://localhost:6068/ 。服务绑定 0.0.0.0。局域网设备使用服务器 IP 访问。第一个命令行参数可指定端口，第二个可指定本地固件预设 properties 文件，使用 rm303.1、rm303.2 和 rm303.3 指向 MCU、PPM 和 IMAGE。本机回环地址可以读取这些预设。
@@ -24,4 +24,4 @@ Maven 解析 `com.hibegin:retro-software-runtime:0.0.1-SNAPSHOT`，应用编译�
 
 项目原创代码采用 Apache-2.0。第三方许可见 THIRD_PARTY.md。
 
-Quick Start 的导航、设置面板和视觉样式由本应用提供。其他宿主可以复用 runtime 的设备与会话接口，自行选择 UI 库和字体配置。Nokia 5310 外壳与 LCDUI Canvas 可按需采用。
+项目主页的导航、设置面板和视觉样式由本应用提供。其他宿主可以复用 runtime 的设备与会话接口，自行选择 UI 库和字体配置。Nokia 5310 外壳与 LCDUI Canvas 可按需采用。

@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {type RuntimeSettingsStore,type LcdUiCanvas,type LcdCommand,type UIScreen} from 'retro-software-runtime';
 import {LcdDisplay} from 'retro-software-runtime/lcdui';
-import {PlayerSettings} from './PlayerSettings';
+import {Button,Flex,Upload} from 'antd';
+import {FolderOpenOutlined,PlayCircleOutlined,SettingOutlined} from '@ant-design/icons';
 import {openSoftware, programs, type Player, type Platform} from './software';
 import {canvasTouch} from './Controls';
 import {PlayerInstrument} from './PlayerInstrument';
@@ -65,17 +66,20 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
   return <div className="workbench">
     <div className="instructions">
       <h2>{info.demo}</h2><p>{info.guide}</p>
-      <button className="primary" onClick={()=>void start()}>运行 {info.demo}</button>
-      {platform==='java'&&<button onClick={()=>{
+      <Flex wrap gap="small"><Button type="primary" icon={<PlayCircleOutlined aria-hidden="true"/>} onClick={()=>void start()}>运行 {info.demo}</Button>
+      {platform==='java'&&<Button onClick={()=>{
         settings.update('display',{imageMode:'hd',sharp:true});
         void start();
-      }}>试玩《蹦球传说》AI 重绘版</button>}
-      <PlayerSettings settings={settings} platform={platform}/>
-      <label className="file-label">打开本地 {info.format}<input type="file" accept={'.'+info.format.toLowerCase()} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void start(f);}}/></label>
+      }}>试玩《蹦球传说》AI 重绘版</Button>}
+      <Button icon={<SettingOutlined aria-hidden="true"/>} onClick={()=>settings.open()}>运行设置</Button>
+      <Upload accept={'.'+info.format.toLowerCase()} showUploadList={false}
+        beforeUpload={file=>{void start(file);return Upload.LIST_IGNORE;}}>
+        <Button icon={<FolderOpenOutlined aria-hidden="true"/>}>打开本地 {info.format}</Button>
+      </Upload></Flex>
       {active && <div className="session-actions">
-        <button onClick={()=>{if(paused)player.current?.resume();else player.current?.pause();setPaused(!paused);setStatus(paused?'运行中':'已暂停');}}>{paused?'继续':'暂停'}</button>
-        <button onClick={()=>stop('已退出')}>退出</button>
-        {platform==='nes'&&<><button disabled={busy} onClick={()=>void snapshot(true)}>保存即时存档</button><button disabled={busy} onClick={()=>void snapshot(false)}>读取即时存档</button></>}
+        <Button onClick={()=>{if(paused)player.current?.resume();else player.current?.pause();setPaused(!paused);setStatus(paused?'运行中':'已暂停');}}>{paused?'继续':'暂停'}</Button>
+        <Button onClick={()=>stop('已退出')}>退出</Button>
+        {platform==='nes'&&<><Button disabled={busy} onClick={()=>void snapshot(true)}>保存即时存档</Button><Button disabled={busy} onClick={()=>void snapshot(false)}>读取即时存档</Button></>}
       </div>}
     </div>
     <PlayerInstrument profile={platform} name={info.name} title={active?title:info.format} active={active}

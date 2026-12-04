@@ -13,17 +13,17 @@ const hash=()=>location.hash.slice(1);
 function subscribe(change:()=>void){window.addEventListener('hashchange',change);return ()=>window.removeEventListener('hashchange',change);}
 function Logo(){return <a className="brand" href="#home" aria-label="Retro Software 首页"><span className="brand-mark" aria-hidden="true">R</span>Retro Software</a>;}
 function App(){
-  const route=useSyncExternalStore(subscribe,hash);
+  const [route,section]=useSyncExternalStore(subscribe,hash).split('/');
   const bench=route==='devices'||Object.hasOwn(environments,route);
   useLayoutEffect(()=>{
     if(route==='platforms'||route==='start')document.getElementById(route)?.scrollIntoView();
     else window.scrollTo(0,0);
-    document.title=bench?(route==='devices'?'硬件验证':environments[route as Environment].name)+' · Retro Software':'Retro Software Runtime · Quick Start';
+    document.title=bench?(route==='devices'?'硬件验证':environments[route as Environment].name)+' · Retro Software':'Retro Software · 项目主页';
   },[route,bench]);
   return <ConfigProvider locale={zhCN} theme={{token:{colorPrimary:'#394ecb',borderRadius:8,fontFamily:'Inter, system-ui, sans-serif',colorText:'#1b2332'}}}>
-    <div className="site-wrap"><header className="site-header"><Logo/><div className="header-links"><a href="#platforms">运行环境</a><a href="#start">Quick Start</a>
+    <div className="site-wrap"><header className="site-header"><Logo/><div className="header-links"><a href="#platforms">运行环境</a><a href="#start">快速开始</a>
       <a className="source-link" href={repository}><GithubOutlined/><span>GitHub</span></a></div></header>
-    <main>{bench?<Suspense fallback={<p role="status">正在打开试玩台…</p>}><Workbench page={route as Environment|'devices'}/></Suspense>:<Home/>}</main>
+    <main>{bench?<Suspense fallback={<p role="status">正在打开试玩台…</p>}><Workbench page={route as Environment|'devices'} section={section}/></Suspense>:<Home/>}</main>
     <footer className="site-footer"><span>Retro Software Runtime</span><div><a href="./LICENSE">Apache-2.0</a><a href="./THIRD_PARTY.md">第三方许可</a><a href="./NOTICE">NOTICE</a></div></footer></div>
   </ConfigProvider>;
 }

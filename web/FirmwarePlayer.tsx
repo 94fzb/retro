@@ -5,6 +5,9 @@ import {canvasTouch} from './Controls';
 import {PlayerInstrument} from './PlayerInstrument';
 import type {FirmwareControls,FirmwareNetwork} from './handsets';
 
+import {Alert,Button,Flex,Upload,type UploadFile} from 'antd';
+import {FolderOpenOutlined,PlayCircleOutlined} from '@ant-design/icons';
+
 const model = 'rm303';
 const info = {name:'Nokia 5310 XpressMusic',family:'Nokia S40',files:'RM-303 同一版本的 .mcusw、.ppm_*、.image_* 各一份',detail:'通过原厂引导程序开机，用方向键和软键操作 S40。'};
 const names=['已注册','漫游','漫游','无服务','正在搜网','未搜网','无 SIM 卡',undefined,'无线已关闭','无服务（省电）','无覆盖','入网被拒绝'];
@@ -13,7 +16,7 @@ export function FirmwarePlayer(){
   const [library,setLibrary]=useState<{rm303?:Part[]}>({}),[catalogError,setCatalogError]=useState('');
   const [network,setNetwork]=useState<FirmwareManifest|null>(null);
   const [loading,setLoading]=useState(true),[attempt,retry]=useState(0);
-  const [selected,setFiles]=useState<File[]>([]),[running,setRunning]=useState(false),[painted,setPainted]=useState(false);
+  const [selected,setFiles]=useState<UploadFile[]>([]),[running,setRunning]=useState(false),[painted,setPainted]=useState(false);
   const [status,setStatus]=useState('等待启动'),[log,setLog]=useState<string[]>([]),[warning,setWarning]=useState('');
   const canvas=useRef<HTMLCanvasElement>(null),current=useRef<AbortController|null>(null),inputs=useRef<FirmwareControls>({});
   const [radio,setRadio]=useState<FirmwareNetwork|null>(null);
@@ -50,7 +53,7 @@ export function FirmwarePlayer(){
     void audio.unlock().catch(e=>warn(String(e)));
     let devices:Awaited<ReturnType<typeof openHandsetDevices>>|undefined;
     try{
-      let files=selected;
+      let files=selected.flatMap(entry=>entry.originFileObj?[entry.originFileObj as File]:[]);
       if(preset && !Array.isArray(preset)){
         note('正在下载 '+info.name+' '+preset.version+' · '+(preset.bytes/1048576).toFixed(1)+' MiB');
         const res=await fetch('firmware-library/'+preset.sha256+'.zip',{signal});
@@ -90,18 +93,24 @@ export function FirmwarePlayer(){
   const local=library[model];
   return <div className="workbench"><div className="instructions">
     <h2>{info.name}</h2><p>{info.detail}</p>
-    {preset?<button className="primary" disabled={running} onClick={()=>void start(preset)}>启动网络镜像 · {preset.version}</button>:
+    <Flex gap="small" wrap>
+    {preset?<Button type="primary" icon={<PlayCircleOutlined aria-hidden="true"/>} disabled={running} onClick={()=>void start(preset)}>启动网络镜像 · {preset.version}</Button>:
       loading?<p role="status">正在读取机型清单…</p>:<p>{catalogError||'此机型暂无网络镜像。'}</p>}
-    {catalogError&&<button disabled={running} onClick={()=>retry(n=>n+1)}>重试网络镜像</button>}
-    {!preset&&!loading&&local?.length&&<button disabled={running} onClick={()=>void start(local)}>启动本机预设</button>}
-    {running&&<button onClick={()=>{stop();setStatus('已停止');}}>停止固件</button>}
+    {catalogError&&<Button disabled={running} onClick={()=>retry(n=>n+1)}>重试网络镜像</Button>}
+    {!preset&&!loading&&local?.length&&<Button disabled={running} onClick={()=>void start(local)}>启动本机预设</Button>}
+    {running&&<Button onClick={()=>{stop();setStatus('已停止');}}>停止固件</Button>}
+    </Flex>
     <details key={model} open={!preset&&!local?.length&&!loading||undefined}><summary>导入自己的固件</summary>
       <p>{info.files}。文件只在当前浏览器读取。</p>
-      <label className="file-label">选择固件文件<input type="file" multiple disabled={running} onChange={e=>setFiles(Array.from(e.target.files??[]))}/></label>
-      <button disabled={running||!selected.length} onClick={()=>void start()}>运行所选固件</button>
+      <Flex vertical align="start" gap="small">
+        <Upload multiple disabled={running} fileList={selected} beforeUpload={()=>false} onChange={({fileList})=>setFiles(fileList)}>
+          <Button icon={<FolderOpenOutlined aria-hidden="true"/>} disabled={running}>选择固件文件</Button>
+        </Upload>
+        <Button disabled={running||!selected.length} onClick={()=>void start()}>运行所选固件</Button>
+      </Flex>
     </details>
     {!!log.length&&<details><summary>查看启动日志</summary><ul className="events">{log.map((entry,i)=><li key={i}>{entry}</li>)}</ul></details>}
-    {warning&&<p role="alert">{warning}</p>}
+    {warning&&<Alert type="warning" title={warning} showIcon/>}
   </div><PlayerInstrument profile="firmware" name={info.family} title="LCD" active={running} enabled={running}
     lit={running&&painted} send={(k,d)=>inputs.current.key?.(k,d)} width={240} height={320}
     status={<><p className="status" role="status">{status}</p>

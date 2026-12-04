@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /** Local development entry. Hosts can also serve the same browser modules themselves. */
-public final class QuickStartServer {
+public final class HomepageServer {
     private static final Map<String,String> MIME = Map.of(
         "png", "image/png", "json", "application/json", "svg", "image/svg+xml", "html", "text/html; charset=utf-8", "js", "text/javascript; charset=utf-8",
         "css", "text/css; charset=utf-8", "wasm", "application/wasm", "jar", "application/java-archive",
@@ -21,7 +21,7 @@ public final class QuickStartServer {
     private final Map<String,Path> firmware = new HashMap<>();
     private final byte[] catalog;
 
-    QuickStartServer(Properties library) throws IOException {
+    HomepageServer(Properties library) throws IOException {
         StringJoiner parts = new StringJoiner(",", "[", "]");
         for (int i = 1; i <= 3; i++) {
             String file = library.getProperty("rm303." + i);
@@ -82,8 +82,8 @@ public final class QuickStartServer {
                 return;
             }
             if (path.equals("/")) path = "/index.html";
-            String resource = "/META-INF/retro-quickstart" + path;
-            try (InputStream input = QuickStartServer.class.getResourceAsStream(resource)) {
+            String resource = "/META-INF/retro-homepage" + path;
+            try (InputStream input = HomepageServer.class.getResourceAsStream(resource)) {
                 if (input == null) { request.sendResponseHeaders(404, -1); return; }
                 request.getResponseHeaders().set("Content-Type", MIME.getOrDefault(
                     path.substring(path.lastIndexOf('.') + 1), "application/octet-stream"));
@@ -101,9 +101,9 @@ public final class QuickStartServer {
         if (args.length > 1) {
             try (var reader = Files.newBufferedReader(Path.of(args[1]))) { library.load(reader); }
         }
-        server.createContext("/", new QuickStartServer(library)::serve);
+        server.createContext("/", new HomepageServer(library)::serve);
         server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(8));
         server.start();
-        System.out.println("Retro Software Quick Start listening on " + server.getAddress().getHostString() + ":" + server.getAddress().getPort());
+        System.out.println("Retro Software Homepage listening on " + server.getAddress().getHostString() + ":" + server.getAddress().getPort());
     }
 }

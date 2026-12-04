@@ -5,20 +5,15 @@ body{margin:0}article{max-width:1100px;margin:auto;padding:0 clamp(16px,4vw,54px
 .masthead span,.format,.instrument header,.status{font-family:"IBM Plex Mono",ui-monospace,monospace}
 .masthead span{font-weight:700}.masthead a{font-size:.88rem}a{color:#155a4e;text-underline-offset:.2em}
 h1,h2,p{margin:0}h1{font-size:clamp(2.4rem,6vw,4rem);letter-spacing:-.055em;line-height:1.1;margin:2.4rem 0 .6rem}
-h2{line-height:1.25;font-size:clamp(1.4rem,3vw,2.05rem);letter-spacing:-.035em}.intro,.instructions p,.lab p{color:#455e57}
-nav{display:grid;grid-template-columns:repeat(4,1fr);gap:.55rem;margin:1.7rem 0 1rem}
-nav a{display:grid;text-decoration:none;background:#fff;border:1px solid #bfd0c9;border-radius:8px;padding:.9rem 1rem;color:#24413a}
-nav a:hover,button:hover:enabled{border-color:#417f6c}
-nav a[aria-current]{background:#193f36;color:#fff;border-color:#193f36;box-shadow:inset 0 4px #abeb80}
-.format{font-size:.77rem;letter-spacing:.06em}nav strong{font-size:1.45rem;margin:.2rem 0}nav small{font-size:.85rem}
+h2{line-height:1.25;font-size:clamp(1.4rem,3vw,2.05rem);letter-spacing:-.035em}.instructions p{color:#455e57}
 .workbench{display:grid;grid-template-columns:1fr 1fr;background:#fff;border:1px solid #bfd0c9;border-radius:12px;overflow:hidden}
-.instructions,.lab{padding:clamp(1rem,3.2vw,2.2rem)}.instructions p{margin:.7rem 0 1.3rem}.instructions>button{margin:0 .5rem .75rem 0}
-button,input,select,textarea{font:inherit}button,select{color:inherit;background:white;border:1px solid #9db5aa;border-radius:5px;padding:.45rem .75rem}
-button{cursor:pointer}button:disabled{opacity:.55;cursor:default}.primary{background:#155844;color:#fff;border-color:#155844;font-weight:650}
+.instructions{padding:clamp(1rem,3.2vw,2.2rem)}.instructions p{margin:.7rem 0 1.3rem}.instructions>button{margin:0 .5rem .75rem 0}
+.instrument :is(button,input,select,textarea){font:inherit}.instrument :is(button,select){color:inherit;background:white;border:1px solid #9db5aa;border-radius:5px;padding:.45rem .75rem}
+.instrument button{cursor:pointer}.instrument button:disabled{opacity:.55;cursor:default}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #4381c9;outline-offset:2px}
 .file-label,.model-label{display:grid;gap:.45rem;margin:.8rem 0 1.2rem;font-weight:600}.file-label input{font-size:.88rem;width:100%;font-weight:400}
 input::file-selector-button{padding:.45rem .75rem;margin-right:.5rem;border:1px solid #9db5aa;background:#f3f6f5;border-radius:5px}
-.session-actions,.actions,.commands{display:flex;flex-wrap:wrap;gap:.5rem}.session-actions,details{border-top:1px solid #d9e1dd;padding-top:1rem;margin-top:1rem}
+.session-actions{display:flex;flex-wrap:wrap;gap:.5rem}.session-actions,details{border-top:1px solid #d9e1dd;padding-top:1rem;margin-top:1rem}
 summary{cursor:pointer}.events{font: .85rem/1.5 monospace;overflow-wrap:anywhere;padding-left:1.4rem}
 .instrument{background:#172d28;color:#e0ece5;min-width:0;padding:1rem clamp(.8rem,2vw,1.5rem);display:flex;flex-direction:column;align-items:stretch}
 .instrument header{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem;font-size:.82rem;color:#acd5be;overflow-wrap:anywhere}
@@ -27,10 +22,7 @@ summary{cursor:pointer}.events{font: .85rem/1.5 monospace;overflow-wrap:anywhere
 [hidden]{display:none!important}.idle{color:#9cb3a5;font-size:.92rem}.status{font-size:.88rem;overflow-wrap:anywhere}
 .keypad{margin:1rem auto 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem;width:min(270px,100%)}.gamepad{grid-template-columns:repeat(4,1fr)}
 .keypad button{padding:.33rem .1rem;font-size:.88rem;color:#e3efe9;background:#2a473d;border-color:#527564;touch-action:none;user-select:none}
-.lab{margin-top:1rem;display:grid;grid-template-columns:.85fr 1.15fr;gap:1rem;align-items:center;border:1px solid #bfd0c9;border-radius:10px;background:#e5efe8}
-.lab h2{font-size:1.35rem}.lab p{margin-top:.25rem}.lab output{display:block;margin-top:.65rem}select{width:100%}
-@media(max-width:720px){nav{grid-template-columns:1fr 1fr}nav a{padding:.7rem}nav strong{font-size:1.22rem}.workbench,.lab{grid-template-columns:1fr}.stage{min-height:160px}.masthead span{font-size:.86rem}h1{margin-top:1.6rem}}
-@media(prefers-reduced-motion:no-preference){nav a,button{transition:background-color .12s,border-color .12s}}
+@media(max-width:720px){.workbench{grid-template-columns:1fr}.stage{min-height:160px}}
 .device{position:relative}
 
 .stage:has(.nokia5310){padding:0;background:transparent}
@@ -39,10 +31,6 @@ summary{cursor:pointer}.events{font: .85rem/1.5 monospace;overflow-wrap:anywhere
 .nokia5310-lcd canvas:only-of-type,.nokia5310-lcd canvas[hidden]+canvas{height:100%}
 .nokia5310-lcd canvas:focus{outline:0}
 
-.player-settings{width:min(23rem,90vw);max-height:85svh;overflow:auto;padding:1.25rem;color:#193f36;border:1px solid #9db5aa;border-radius:10px}
-.player-settings::backdrop{background:#12231ed1}
-.player-settings fieldset{display:grid;gap:.65rem;margin:1rem 0;padding:.8rem;border:1px solid #bfd0c9;border-radius:5px}
-.player-settings label{display:flex;gap:.5rem;align-items:center}.player-settings select{width:auto;flex:1}
 .firmware-radio{font-size:.82rem;margin:.2rem 0;color:#c9ded4}
 
 .instrument header{align-items:center}
@@ -90,4 +78,27 @@ html:has(.instrument[data-mode=page]){overflow:hidden}
   .instrument:not([data-mode=off]){grid-template-columns:minmax(0,1fr) clamp(17rem,47vw,25rem)}
   .instrument:not([data-mode=off]) .player-keys{grid-template-columns:1fr 1fr;max-width:none}
   .instrument:not([data-mode=off]) .nes-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+.tools-card{margin-top:1rem}
+.tools-card .ant-tabs-nav{margin-top:-.25rem}
+.volume-summary{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:16px;border-radius:10px;background:#f1f3fa}
+.device-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:9px;font-size:21px;color:#394ecb;background:#e1e6ff}
+.volume-summary strong{font-size:16px}.volume-summary p{margin:2px 0 0;color:#565f71;font-size:13px}
+.volume-usage{display:grid;gap:2px;flex:1 1 136px;max-width:205px;margin-left:auto}
+.volume-usage .ant-typography{font-size:12px;font-variant-numeric:tabular-nums}
+.file-toolbar{margin:18px 0 10px}
+.file-manager .ant-breadcrumb{padding:5px 0 10px}
+.file-manager .ant-breadcrumb li{min-width:0;overflow-wrap:anywhere}
+.file-manager .ant-table-cell{overflow-wrap:anywhere}
+.file-manager .folder-link{height:auto;max-width:100%;padding:2px 0;white-space:normal;text-align:left}
+.file-name{display:inline-flex;align-items:baseline;gap:8px}.file-name .anticon{color:#78839a}
+.folder-label{display:block;margin:12px 0 6px}
+.settings-form .switch-row{padding:6px 0 12px;gap:12px}
+.settings-form .ant-slider{flex:1}.settings-form .ant-form-item:last-child{margin-bottom:0}
+.hardware-panels{display:grid;gap:12px}.hardware-panels code{font-family:ui-monospace,monospace}
+@media(max-width:520px){
+  .tools-card:not(.tools-shortcuts)>.ant-card-body{padding:14px}
+  .volume-usage{margin:0;max-width:none;flex-basis:100%}
+  .file-manager .ant-table-cell{padding-inline:5px}
 }

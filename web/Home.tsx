@@ -6,9 +6,9 @@ import bouncePreview from './assets/bounce-tales.png';
 const boot = [
   'cd retro-software-runtime',
   './mvnw clean install',
-  'cd ../retro-software-quickstart',
+  'cd ../retro-software-homepage',
   './mvnw clean package',
-  'java -jar target/retro-software-quickstart-0.0.1-SNAPSHOT.jar',
+  'java -jar target/retro-software-homepage-0.0.1-SNAPSHOT.jar',
 ].join('\n');
 const dependency = [
   '<dependency>',
@@ -47,7 +47,7 @@ export function Home(){
         </a>)}</div>
     </section>
     <section id="start" className="start-section"><div><div className="doc-label"><CodeOutlined/> Quick Start</div><h2>在本地启动</h2>
-      <p>准备 JDK 17+、Node.js 22.12+ 和 npm。将 runtime 与 quickstart 的源码放在同一父目录，从该目录执行命令。</p>
+      <p>准备 JDK 17+、Node.js 22.12+ 和 npm。将 runtime 与 homepage 的源码放在同一父目录，从该目录执行命令。</p>
       <p>启动后访问 <code>http://localhost:6068/</code>。当前 Maven 版本通过本机仓库分发。</p></div>
       <Tabs defaultActiveKey="run" items={[
         {key:'run',label:'运行示例站',children:<CodeSample label="终端" text={boot}/>},
