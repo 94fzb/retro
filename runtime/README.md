@@ -1,0 +1,52 @@
+# Retro Software Runtime
+
+在浏览器中运行 Java ME、MRP、NES 软件及支持的手机固件。宿主负责选择文件、显示操作界面、保存用户设置和配置网络服务。运行器接收软件字节和运行参数。各机型共用浏览器的 microSD、电量、LCD 和音频接口。
+
+## 本地 Maven 开发
+
+需要 JDK 17 或更新版本、Node.js 22.12 或更新版本及 npm。在此目录运行 `./mvnw install`（Windows 使用 `mvnw.cmd install`）。Maven 编译浏览器模块、生成 TypeScript 类型声明并运行内核测试，再将开发 JAR 安装到本机 Maven 仓库。内部坐标为 `com.hibegin:retro-software-runtime:0.0.1-SNAPSHOT`。
+
+浏览器模块位于 JAR 中的 `META-INF/retro-runtime/browser/`。将该目录完整挂载到同源静态路径，保留 Worker、Wasm 和模块的相对位置。宿主从 `runtime.js` 导入 J2ME、MRP、NES 和设备接口，从 `firmware.js` 导入机型接口。JAR 包含这些接口的 TypeScript 源码、ARM 适配源码和第三方许可，以供集成开发使用。
+
+## Nokia 5310 外壳与 LCDUI
+
+`retro-software-runtime/nokia5310` 导出 React 组件 `Nokia5310`。将 LCD 作为 children 传入，宿主通过 `button(key)` 绑定物理按键。组件提供同一份机身图、屏幕开孔、键盘背光和触控热区。Java ME 与 RM-303 共用该组件，ZrLog 从 Maven 开发 JAR 读取相同的外壳资源。直接使用编译模块的宿主同时加载 `nokia5310.css`。
+
+`retro-software-runtime/lcdui` 提供 `LcdDisplay` 与 `LcdUiCanvas`。JAR 所见的 Form、List、TextBox、Alert 状态以及命令回调由 VM 管理。LCDUI 在逻辑像素坐标绘制内容、整行焦点、标题和软键，触摸命中使用相同坐标。Java ME 与 MRP 使用浏览器本机字体执行 Canvas 测量和绘制，Java 等宽字请求使用 monospace。屏幕按实际显示密度重绘，宿主可用 `renderScale` 传入清晰绘制倍率。进入文本编辑时借用浏览器输入法。MIDlet 自绘 Canvas 的像素缓冲在切换表单后可以继续使用。
+
+## 宿主应用
+
+宿主在按钮点击时调用 `createFullscreenController(playerElement, onChange).enter()`。回调收到 `native`（浏览器全屏）、`page`（由宿主样式铺满当前页面）或 `off`。退出按钮调用同一实例的 `exit()`，卸载时调用 `dispose()`。宿主按可用空间排列屏幕和触控键，保留同一份画布与运行会话。MIDP 的 `Canvas.setFullScreenMode` 单独控制手机 LCD 内的可用区域。
+
+`createPhoneKeyMap()` 返回将 `KeyboardEvent.key` 转成手机物理键名的函数。Enter 对应中键，Q/F1 对应左软键，E/F2/Backspace 对应右软键。软键执行屏幕当时标注的命令。宿主可传入覆盖项，例如 `createPhoneKeyMap({a: 'SoftLeft', q: null})`，并自行处理输入框和浏览器快捷键。
+
+[项目主页](homepage/README.md) 以静态文件介绍运行库并链接到官方 Playground。[Playground](playground/README.md) 提供在线试玩、硬件验证和同源资源转发，用户也可自行部署同一份可执行 JAR。运行 `./mvnw -f build/pom.xml clean package` 可构建 runtime 与 Playground。Playground 和 ZrLog 插件通过 Maven 引用运行库。
+
+## 共享 microSD
+
+打开试玩页的「管理存储卡」，可以新建文件夹，导入、导出和删除文件。浏览器按站点在 IndexedDB 保存修改过的 32 KiB 块。RM-303 以 SD 扇区读写这张 256 MiB FAT16 卡，Java ME 通过 JSR-75 的 `file:///E:/` 或 `file:///MemoryCard/` 访问同一目录。容量受浏览器给该站点的可用配额约束。切换运行器或刷新管理目录可以看到其他入口保存的数据。
+
+宿主调用 `J2meCore.load` 时传入 `sharedCardId`（JAR 的 SHA-256），即可使用同一张卡。首次访问会迁移旧版 16 MiB RM-303 卡；首次打开各 JAR 的文件接口时合并该应用的旧文件。遇到同名文件，将该应用的旧目录放入卡上的 `Java-<应用标识>` 文件夹。RMS 继续按应用保存。
+
+## S40 已知缺项
+
+- **RM-303 基带网络注册与信号强度模拟（暂缓）**。09.42 固件已能从虚拟 SIM 读取运营商名称「Retro 网络」，网络服务仍报告「正在搜网」，信号强度为 0%。
+- S40 原厂浏览器访问互联网暂缓实现。
+
+## 许可
+
+本项目原创代码采用 Apache-2.0。第三方组件及此前已有的许可声明见 [NOTICE](NOTICE) 和 [THIRD_PARTY.md](THIRD_PARTY.md)。
+
+## 浏览器设置入口
+
+宿主从 `runtime.js` 导入 `createRuntimeSettings`。每个运行器使用一个设置实例，页面按钮调用 `settings.open()`。自定义面板通过 `getSnapshot()` 读取当前值，用 `update(group, patch)` 修改，用 `subscribe(listener)` 监听变更并取得取消订阅函数。偏好保存在当前站点的 localStorage。
+
+```ts
+const settings = createRuntimeSettings({
+  onOpen: (store, section) => openHostPanel(store, section),
+});
+const player = mountRuntime(container, { settings, showSettingsButton: false });
+settingsButton.onclick = () => player.settings.open('display');
+```
+
+此例中的 `mountRuntime` 来自 ZrLog 插件，`openHostPanel` 由宿主实现。省略 `onOpen` 时由默认面板响应打开请求。Java 与 MRP 在运行时应用显示和声音偏好，默认分辨率在下次启动生效。

@@ -1,4 +1,4 @@
 {
   "extends":"./tsconfig.json",
-  "include":["homepage","shared"]
+  "include":["../homepage/web","shared"]
 }

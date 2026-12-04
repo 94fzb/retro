@@ -1,69 +1,29 @@
 {
-  "name": "retro-software-runtime",
+  "name": "retro",
   "version": "0.0.1-SNAPSHOT",
+  "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "repository": "github:94fzb/retro-software-runtime",
-  "exports": {
-    ".": {
-      "types": "./src/index.ts",
-      "default": "./dist/runtime.js"
-    },
-    "./core/*": "./src/core/*",
-    "./platform/*": "./src/platform/*",
-    "./lcdui": {
-      "types": "./src/lcdui.ts",
-      "default": "./dist/lcdui.js"
-    },
-    "./nokia5310": {
-      "types": "./src/platform/handset/nokia5310.tsx",
-      "default": "./dist/nokia5310.js"
-    },
-    "./nokia5310.css": "./dist/nokia5310.css",
-    "./firmware": {
-      "types": "./src/firmware.ts",
-      "default": "./dist/firmware.js"
-    }
-  },
-  "files": [
-    "dist",
-    "src",
-    "native",
-    "licenses",
-    "LICENSE",
-    "NOTICE",
-    "THIRD_PARTY.md"
-  ],
   "scripts": {
-    "test": "node --import tsx --test test/*.test.ts",
-    "build": "tsc --declaration --emitDeclarationOnly --noEmit false --outDir target/types && vite build"
+    "build": "npm run build:homepage && npm run build:playground",
+    "dev": "vite --config web/vite.config.ts",
+    "build:homepage": "tsc -p web/tsconfig.homepage.json && vite build --config web/vite.config.ts --mode homepage",
+    "build:playground": "tsc -p web/tsconfig.json && vite build --config web/vite.config.ts"
   },
   "engines": {
     "node": ">=22.12"
   },
   "dependencies": {
-    "fatfs-wasm": "4.0.0",
-    "jsnes": "2.1.0",
-    "node-forge": "1.4.4",
-    "xbr-js": "2.0.1"
+    "@ant-design/icons": "6.3.4",
+    "antd": "6.4.3",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.0",
     "@types/node": "^22.20.5",
-    "@types/node-forge": "1.3.14",
     "@types/react": "^19.3.0",
-    "tsx": "^4.23.15",
+    "@types/react-dom": "^19.3.0",
     "typescript": "^5.9.3",
-    "vite": "^7.3.5",
-    "react": "^19.3.0"
-  },
-  "private": true,
-  "peerDependencies": {
-    "react": "^19.3.0"
-  },
-  "peerDependenciesMeta": {
-    "react": {
-      "optional": true
-    }
+    "vite": "^7.3.5"
   }
 }

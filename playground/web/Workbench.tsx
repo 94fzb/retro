@@ -3,7 +3,7 @@ import {createRuntimeSettings} from 'retro-software-runtime';
 import 'retro-software-runtime/nokia5310.css';
 import {SoftwarePlayer} from './SoftwarePlayer';
 import {WorkbenchTools} from './WorkbenchTools';
-import {environments,type Environment} from '../shared/catalog';
+import {environments,type Environment} from '../../web/shared/catalog';
 const Firmware=lazy(()=>import('./FirmwarePlayer').then(m=>({default:m.FirmwarePlayer})));
 const settings=createRuntimeSettings();
 

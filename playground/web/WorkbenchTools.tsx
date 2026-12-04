@@ -5,7 +5,7 @@ import type {RuntimeSettingsStore} from 'retro-software-runtime';
 import {CardManager} from './CardManager';
 import {DeviceLab} from './DeviceLab';
 import {PlayerSettings} from './PlayerSettings';
-import type {Environment} from '../shared/catalog';
+import type {Environment} from '../../web/shared/catalog';
 
 export function WorkbenchTools({page,section,settings}:{page:Environment|'devices';section?:string;settings:RuntimeSettingsStore}){
   const software=page==='java'||page==='mrp'||page==='nes';

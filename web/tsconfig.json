@@ -9,5 +9,5 @@
       "retro-software-runtime/firmware":["../playground/target/runtime/META-INF/retro-runtime/types/firmware.d.ts"]
     }
   },
-  "include":["playground","shared"]
+  "include":["../playground/web","shared"]
 }

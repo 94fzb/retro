@@ -1,5 +1,5 @@
 import {ToolOutlined} from '@ant-design/icons';
-import {PlatformCards} from '../shared/PlatformCards';
+import {PlatformCards} from '../../web/shared/PlatformCards';
 export function Playground(){
   return <section className="bench-page">
     <h1>Playground</h1>
