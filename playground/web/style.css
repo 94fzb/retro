@@ -83,11 +83,34 @@ html:has(.instrument[data-mode=page]){overflow:hidden}
 .instrument[data-layout=touch]{
   grid-template:"header" auto "stage" minmax(0,1fr) / minmax(0,1fr)
 }
-.instrument[data-layout=game] .game-controls{
-  --pad-size:clamp(7.5rem,34vw,9rem);
-  width:min(100%,36rem);grid-template-columns:auto auto;justify-content:space-between
+.instrument[data-layout=game]{
+  --toolbar-height:2.5rem;
+  --confirm-size:clamp(3rem,8dvh,4.75rem);
+  --min-tray:max(9rem,calc(var(--toolbar-height) + var(--confirm-size) + 3.5rem));
+  --usable-width:calc(100dvw - env(safe-area-inset-left) - env(safe-area-inset-right));
+  --usable-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  /* Once the LCD reaches full width, give the rest of the height to the controls. */
+  --tray-height:max(var(--min-tray),calc(var(--usable-height) - var(--usable-width) / var(--lcd-ratio)));
+  --pad-size:min(13rem,calc(100% - .75rem),calc(var(--tray-height) - .75rem));
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  gap:0;
+  grid-template-areas:"stage stage" "directions header" "directions actions";
+  grid-template-columns:minmax(0,1fr) minmax(max-content,1fr);
+  grid-template-rows:minmax(0,1fr) var(--toolbar-height) calc(var(--tray-height) - var(--toolbar-height))
 }
+.instrument[data-layout=game] .stage{border-radius:0}
+/* The skin's transparent side switches must not intercept the fullscreen D-pad. */
+.instrument[data-layout=game] .nokia5310 > :not(.nokia5310-lcd){display:none!important}
+.instrument[data-layout=game] header{
+  align-self:start;justify-self:center;justify-content:center;flex-wrap:wrap;
+  align-content:center;min-height:var(--toolbar-height);gap:.25rem;max-width:100%
+}
+.instrument[data-layout=game] header :is(strong,span){display:none}
+.instrument[data-layout=game] header :is(button,select){padding-inline:.35rem}
+.instrument[data-layout=game] .game-controls{display:contents}
+.instrument[data-layout=game] .game-actions button:not([data-contact=Enter]){min-height:2.5rem}
 .game-dpad{
+  grid-area:directions;place-self:center;
   width:var(--pad-size);aspect-ratio:1;display:grid;position:relative;isolation:isolate;
   grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
   grid-template-areas:". up ." "left . right" ". down .";
@@ -101,23 +124,27 @@ html:has(.instrument[data-mode=page]){overflow:hidden}
   min-height:0;padding:0;border:0;background:transparent;color:#edf6ee;font-size:1rem
 }
 .game-actions{
+  grid-area:actions;place-self:center;width:min(13rem,calc(100% - .75rem));
   display:grid;align-items:center;justify-items:stretch;gap:.4rem;
   grid-template-areas:"center center" "soft-left soft-right";grid-template-columns:repeat(2,minmax(0,1fr))
 }
 .game-actions [data-contact=Enter]{
-  justify-self:center;width:3.6rem;height:3.6rem;border-radius:50%;
+  justify-self:center;width:var(--confirm-size);height:var(--confirm-size);border-radius:50%;
   background:#934345;border-color:#ce8381;color:white;font-weight:700
 }
 .game-actions button:not([data-contact=Enter]){padding-inline:.5rem}
 .instrument[data-layout=game] .game-controls button[data-held]{background:#668778;color:white}
-@media(orientation:landscape) and (min-width:520px){
+@media(orientation:landscape){
   .instrument[data-layout=game]{
-    --wing:clamp(7.5rem,17vw,9rem);
-    grid-template:"header header header" auto "directions stage actions" minmax(0,1fr) / var(--wing) minmax(0,1fr) var(--wing)
+    --min-wing:min(7.5rem,24dvw);
+    --screen-width:min(calc(var(--usable-height) * var(--lcd-ratio)),calc(100% - 2 * var(--min-wing)));
+    --pad-size:min(14rem,calc(100% - 1rem),55dvh);
+    --confirm-size:clamp(3.5rem,18dvh,5.5rem);
+    grid-template-areas:"directions stage header" "directions stage actions";
+    grid-template-columns:minmax(0,1fr) var(--screen-width) minmax(0,1fr);
+    grid-template-rows:auto minmax(0,1fr)
   }
-  .instrument[data-layout=game] .game-controls{display:contents;--pad-size:var(--wing)}
-  .game-dpad{grid-area:directions;align-self:end}
-  .game-actions{grid-area:actions;align-self:end}
+  .instrument[data-layout=game] header{padding:.5rem .25rem}
 }
 
 .tools-card{margin-top:1rem}
