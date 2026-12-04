@@ -6,19 +6,15 @@ import {
 import type {TextInputRequest, UIInput} from 'retro-software-runtime';
 
 export const programs = {
-  java: {name: 'Java ME', format: 'JAR', demo: 'Pocket Counter', file: 'counter.jar',
-    detail: 'MIDP 表单与 RMS 存档', guide: '点屏幕下方的「+1」，再重新运行 Pocket Counter，观察 COUNT 是否保留。'},
+  java: {name: 'Java ME', format: 'JAR', demo: '蹦球传说', file: 'demos/bounce-tales.jar',
+    sha256:'c8265a2f10b3c69c7c4c835f86c40f98f44a776a2911b04b88d47b1594d8f18d',
+    detail: 'Canvas 游戏与 AI 重绘', guide: '按确定选择「新游戏」。用左右方向键移动红球，按上键跳跃。'},
   mrp: {name: 'MRP', format: 'MRP', demo: '方块采集', file: 'probe.mrp',
     detail: 'ARM 程序、触屏与声音', guide: '用方向键移动绿色方块，也可以直接点屏幕。按「确定」加分并播放提示音，按 0 清零。'},
   nes: {name: 'NES', format: 'NES', demo: '棋盘测试卡', file: 'checker.nes',
     detail: '手柄、PCM 音频与即时存档', guide: '按住 A 看棋盘变色。保存即时存档后，可以退出并重新运行同一张卡带，再读取进度。'},
 } as const;
 export type Platform = keyof typeof programs;
-export const bounceDemo = {
-  name:'蹦球传说', url:'demos/bounce-tales.jar',
-  sha256:'c8265a2f10b3c69c7c4c835f86c40f98f44a776a2911b04b88d47b1594d8f18d',
-} as const;
-export type SoftwareSource = File | typeof bounceDemo;
 interface SoftwareHost {
   width:number; height:number; settings:RuntimeSettingsStore;
   canvas: HTMLCanvasElement; signal: AbortSignal;
@@ -39,7 +35,7 @@ let writes = Promise.resolve();
 function persist(write:()=>Promise<void>, ack:(error?:unknown)=>void) {
   writes = writes.then(write).then(()=>ack(),error=>ack(error));
 }
-export async function openSoftware(platform: Platform, file: SoftwareSource | undefined, host: SoftwareHost): Promise<Player> {
+export async function openSoftware(platform: Platform, file: File | undefined, host: SoftwareHost): Promise<Player> {
   const {canvas,signal} = host;
   const audio = platform === 'nes' ? new NesAudio(host.note) : new AudioEngine();
   signal.addEventListener('abort',()=>audio.dispose(),{once:true});
@@ -51,13 +47,13 @@ export async function openSoftware(platform: Platform, file: SoftwareSource | un
   applyAudio();
   signal.addEventListener('abort',host.settings.subscribe(applyAudio),{once:true});
   void audio.unlock();
-  if (file instanceof File && file.size > 32*1024*1024) throw Error('所选文件超过 32 MiB');
+  if (file && file.size > 32*1024*1024) throw Error('所选文件超过 32 MiB');
   const demo = programs[platform];
-  const source = file instanceof File ? file : await fetch(file?.url ?? demo.file,{signal});
+  const source = file ?? await fetch(demo.file,{signal});
   if (source instanceof Response && !source.ok) throw Error('无法读取示例文件');
   const bytes = new Uint8Array(await source.arrayBuffer());
   const hash = Array.from(new Uint8Array(await sha256Digest(bytes)), b=>b.toString(16).padStart(2,'0')).join('');
-  if (file && !(file instanceof File) && file.sha256!==hash) throw Error('网络示例 JAR 的版本校验失败');
+  if (!file && 'sha256' in demo && demo.sha256!==hash) throw Error('网络示例 JAR 的版本校验失败');
   const name = file?.name ?? demo.demo;
   await writes;
   signal.throwIfAborted();

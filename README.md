@@ -17,7 +17,7 @@ Maven 解析 `com.hibegin:retro-software-runtime:0.0.1-SNAPSHOT`，应用编译�
 
 ## 体验与验证
 
-- Java ME 运行 Pocket Counter 可验证 Canvas 表单和 RMS 持久化，并可用《蹦球传说》体验按版本加载的 AI 素材。
+- Java ME 默认试玩《蹦球传说》。游戏 JAR 从同源转发地址下载并校验版本，AI 重绘入口会加载对应素材包。
 - MRP 示例支持触屏、按键、WAV 和存档。NES 提供虚拟手柄和即时存档。
 - Nokia 5310 可运行 09.42 网络镜像或用户导入的固件。原厂浏览器访问互联网、基带注册和信号强度模拟为暂缓项。
 - 在共享卡管理器导入的文件，可从 Java ME 的 E: 盘和 RM-303 的 256 MiB FAT16 卡访问。

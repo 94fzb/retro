@@ -2,7 +2,7 @@ import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {type RuntimeSettingsStore,type LcdUiCanvas,type LcdCommand,type UIScreen} from 'retro-software-runtime';
 import {LcdDisplay} from 'retro-software-runtime/lcdui';
 import {PlayerSettings} from './PlayerSettings';
-import {openSoftware, programs, bounceDemo, type SoftwareSource, type Player, type Platform} from './software';
+import {openSoftware, programs, type Player, type Platform} from './software';
 import {PhoneDisplay,Keypad,canvasTouch,phoneKeys,nesKeys} from './Controls';
 import type {TextInputRequest} from 'retro-software-runtime';
 
@@ -31,7 +31,7 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
     current.current?.abort();player.current=null;setArtStatus('');
     setActive(false);setBusy(false);setPaused(false);setScreen(null);setCommands([]);setEditor(null);setStatus(text);
   }
-  async function start(file?:SoftwareSource) {
+  async function start(file?:File) {
     stop('正在加载…');setTitle(file?.name ?? info.demo);
     const controller=current.current=new AbortController(), signal=controller.signal;
     try {
@@ -68,7 +68,7 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
       <button className="primary" onClick={()=>void start()}>运行 {info.demo}</button>
       {platform==='java'&&<button onClick={()=>{
         settings.update('display',{imageMode:'hd',sharp:true});
-        void start(bounceDemo);
+        void start();
       }}>试玩《蹦球传说》AI 重绘版</button>}
       <PlayerSettings settings={settings} platform={platform}/>
       <label className="file-label">打开本地 {info.format}<input type="file" accept={'.'+info.format.toLowerCase()} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void start(f);}}/></label>

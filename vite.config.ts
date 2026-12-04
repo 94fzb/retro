@@ -1,5 +1,5 @@
 import {defineConfig} from 'vite';
-import {cp,mkdir,readFile,readdir} from 'node:fs/promises';
+import {cp,mkdir,readFile,readdir,rm} from 'node:fs/promises';
 import {resolve,join,basename} from 'node:path';
 
 const runtime=resolve('target/runtime/META-INF/retro-runtime');
@@ -8,6 +8,7 @@ const engine=join(runtime,'browser');
 const entries:Record<string,string>={'retro-software-runtime':'../engine/runtime.js','retro-software-runtime/firmware':'../engine/firmware.js'};
 
 async function prepareAssets(){
+  await rm(assets,{recursive:true,force:true});
   await mkdir(assets,{recursive:true});
   await cp('web/public',assets,{recursive:true});
   await cp(engine,join(assets,'engine'),{recursive:true});

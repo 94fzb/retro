@@ -1,7 +1,7 @@
 import {Button, Card, Tabs, Typography} from 'antd';
 import {ArrowRightOutlined, CodeOutlined, CopyOutlined, PlayCircleOutlined, ToolOutlined} from '@ant-design/icons';
 import {environments} from './catalog';
-import counterPreview from './assets/pocket-counter.png';
+import bouncePreview from './assets/bounce-tales.png';
 
 const boot = [
   'cd retro-software-runtime',
@@ -33,10 +33,10 @@ export function Home(){
       </div>
       <figure className="device-poster"><div className="poster-ring" aria-hidden="true"/><div className="poster-ring inner" aria-hidden="true"/>
         <span className="poster-model">NOKIA <b>5310</b></span>
-        <div className="poster-handset" role="img" aria-label="Nokia 5310 外壳中显示 Pocket Counter 的实际运行画面">
-          <img className="poster-case" src="./engine/5310-case.svg" alt=""/><img className="poster-screen" src={counterPreview} alt=""/>
+        <div className="poster-handset" role="img" aria-label="Nokia 5310 外壳中显示 蹦球传说 的实际运行画面">
+          <img className="poster-case" src="./engine/5310-case.svg" alt=""/><img className="poster-screen" src={bouncePreview} alt=""/>
         </div>
-        <figcaption><span><b>Pocket Counter</b><br/>Java ME · 240 × 320</span><a href="#java" aria-label="进入 Java ME 试玩"><ArrowRightOutlined/></a></figcaption>
+        <figcaption><span><b>蹦球传说</b><br/>Java ME · AI 重绘试玩画面</span><a href="#java" aria-label="试玩《蹦球传说》"><ArrowRightOutlined/></a></figcaption>
       </figure>
     </section>
     <section id="platforms" className="platform-section"><div className="section-heading"><h2>选择运行环境</h2><a href="#devices"><ToolOutlined/> 硬件验证 <ArrowRightOutlined/></a></div>
