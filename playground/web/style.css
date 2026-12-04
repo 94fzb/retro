@@ -84,6 +84,7 @@ html:has(.instrument[data-mode=page]){overflow:hidden}
   grid-template:"header" auto "stage" minmax(0,1fr) / minmax(0,1fr)
 }
 .instrument[data-layout=game]{
+  -webkit-tap-highlight-color:transparent;
   --toolbar-height:2.5rem;
   --confirm-size:clamp(3rem,8dvh,4.75rem);
   --min-tray:max(9rem,calc(var(--toolbar-height) + var(--confirm-size) + 3.75rem));
