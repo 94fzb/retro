@@ -1,8 +1,7 @@
 import {useRef,useState,useEffect} from 'react';
 import {openHandsetDevices,createCanvasLcd,createToneOutput} from 'retro-software-runtime';
 import {parseFirmwareManifest,readFirmwarePackage,type FirmwareManifest} from 'retro-software-runtime/firmware';
-import {canvasTouch} from './Controls';
-import {PlayerInstrument} from './PlayerInstrument';
+import {canvasTouch,PlayerInstrument} from 'retro-software-runtime/player';
 import type {FirmwareControls,FirmwareNetwork} from './handsets';
 
 import {Alert,Button,Flex,Upload,type UploadFile} from 'antd';

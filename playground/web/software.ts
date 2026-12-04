@@ -5,14 +5,9 @@ import {
 } from 'retro-software-runtime';
 import type {TextInputRequest, UIInput} from 'retro-software-runtime';
 
-export interface GameActions {
-  primaryLabel:string;
-  secondary?:{key:string;label:string};
-}
 export const programs = {
   java: {name: 'Java ME', format: 'JAR', demo: '蹦球传说', file: 'demos/bounce-tales.jar',
     sha256:'c8265a2f10b3c69c7c4c835f86c40f98f44a776a2911b04b88d47b1594d8f18d',
-    gameActions:{primaryLabel:'跳跃',secondary:{key:'*',label:'变身'}},
     detail: 'Canvas 游戏与 AI 重绘', guide: '按中键选择「新游戏」。全屏游戏模式下，用左右方向键移动，「跳跃」键也能确认和开炮。解锁新形态后按「变身」切换。'},
   mrp: {name: 'MRP', format: 'MRP', demo: '方块采集', file: 'probe.mrp',
     detail: 'ARM 程序、触屏与声音', guide: '用方向键移动绿色方块，也可以直接点屏幕。按「确定」加分并播放提示音，按 0 清零。'},
@@ -23,7 +18,7 @@ export type Platform = keyof typeof programs;
 interface SoftwareHost {
   width:number; height:number; settings:RuntimeSettingsStore;
   canvas: HTMLCanvasElement; signal: AbortSignal;
-  ready(title: string,gameActions?:GameActions): void; note(text: string): void; end(text: string): void;
+  ready(title: string,jarSha256?:string): void; note(text: string): void; end(text: string): void;
   artStatus(text:string):void;
   screen(value: UIScreen | null): void; commands(value: LcdCommand[]): void;
   editor(value: TextInputRequest | null): void;
@@ -138,7 +133,7 @@ export async function openSoftware(platform: Platform, file: File | undefined, h
   const core = new J2meCore(data=>{
     if (signal.aborted) return;
     switch (data.type) {
-      case 'ready': host.ready(data.title || name,hash===programs.java.sha256?programs.java.gameActions:undefined); break;
+      case 'ready': host.ready(data.title || name,hash); break;
       case 'image': renderer.image(data.id,data.payload); break;
       case 'frame': paint=paint.then(()=>{if (!signal.aborted) return renderer.frame(data.commands || []);}).catch(e=>host.end(String(e))); break;
       case 'ui': host.screen(data.ui ?? null); break;

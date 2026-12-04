@@ -16,6 +16,10 @@
 
 ## 宿主应用
 
+全屏键盘随 Maven JAR 中的 `player.js` 和 `player.css` 交付。React 宿主可以从 `retro-software-runtime/player` 导入 `PlayerInstrument`，加载 `retro-software-runtime/nokia5310.css` 和 `retro-software-runtime/player.css`，将游戏画布作为 children 传入。组件管理全屏切换、横竖屏布局、方向键滑入和多点触控。宿主通过 `send(key, down)` 接收物理键名，通过 `playerKeyCode(platform, key)` 取得 Java ME、MRP 或 NES 键码。传入 `jarSha256` 后，组件会为已识别的《蹦球传说》版本显示「跳跃／变身」，其他 JAR 使用通用 OK 键。宿主可用 `gameActions` 覆盖动作配置，通过 `gameKeyVibration` 传入触感偏好。
+
+使用自定义界面的宿主可以单独导入 `useKeyContacts` 和 `PlayerKeys`，也可以直接使用底层全屏接口。
+
 宿主在按钮点击时调用 `createFullscreenController(playerElement, onChange).enter()`。回调收到 `native`（浏览器全屏）、`page`（由宿主样式铺满当前页面）或 `off`。退出按钮调用同一实例的 `exit()`，卸载时调用 `dispose()`。宿主按可用空间排列屏幕和触控键，保留同一份画布与运行会话。MIDP 的 `Canvas.setFullScreenMode` 单独控制手机 LCD 内的可用区域。
 
 `createPhoneKeyMap()` 返回将 `KeyboardEvent.key` 转成手机物理键名的函数。Enter 对应中键，Q/F1 对应左软键，E/F2/Backspace 对应右软键。软键执行屏幕当时标注的命令。宿主可传入覆盖项，例如 `createPhoneKeyMap({a: 'SoftLeft', q: null})`，并自行处理输入框和浏览器快捷键。

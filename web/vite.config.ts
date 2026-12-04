@@ -45,6 +45,8 @@ export default defineConfig(async({command,mode})=>{
       {find:'retro-software-runtime/nokia5310.css',replacement:join(engine,'nokia5310.css')},
       {find:'retro-software-runtime/nokia5310',replacement:join(engine,'nokia5310.js')},
       {find:'retro-software-runtime/lcdui',replacement:join(engine,'lcdui.js')},
+      {find:'retro-software-runtime/player',replacement:join(engine,'player.js')},
+      {find:'retro-software-runtime/player.css',replacement:join(engine,'player.css')},
       ...(command==='serve'?Object.entries(entries).map(([find,replacement])=>({find:new RegExp('^'+find+'$'),replacement:join(engine,basename(replacement))})):[])
     ]},
     build:{outDir:resolve('playground/site'),emptyOutDir:true,target:'es2022',rollupOptions:{

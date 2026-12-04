@@ -1,8 +1,8 @@
 import {useCallback,useEffect,useRef,type ButtonHTMLAttributes,type HTMLAttributes,type PointerEvent,type RefObject} from 'react';
-import {createPhoneKeyMap} from 'retro-software-runtime';
-import type {GameActions,Platform} from './software';
+import {createPhoneKeyMap} from '../handset/keyboard';
 
-export type KeyProfile = Platform | 'firmware';
+import type {GameActions,KeyProfile} from './profiles';
+
 type Send = (key:string,down:boolean)=>void;
 type Bind = (key:string)=>ButtonHTMLAttributes<HTMLButtonElement>;
 const phoneKey = createPhoneKeyMap();
@@ -23,7 +23,7 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
   const waitingForPad=useRef(new Set<number>());
   function emit(key:string,down:boolean) {
     if(root.current?.dataset.layout==='game'){
-      root.current.querySelector(`.player-keys [data-contact="${key}"]`)?.toggleAttribute('data-held',down);
+      root.current.querySelector(`.player-keys [data-contact="${CSS.escape(key)}"]`)?.toggleAttribute('data-held',down);
     }
     handler.current(key,down);
   }

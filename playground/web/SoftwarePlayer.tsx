@@ -3,16 +3,10 @@ import {type RuntimeSettingsStore,type LcdUiCanvas,type LcdCommand,type UIScreen
 import {LcdDisplay} from 'retro-software-runtime/lcdui';
 import {Button,Flex,Upload} from 'antd';
 import {FolderOpenOutlined,PlayCircleOutlined,SettingOutlined} from '@ant-design/icons';
-import {openSoftware, programs, type GameActions, type Player, type Platform} from './software';
-import {canvasTouch} from './Controls';
-import {PlayerInstrument} from './PlayerInstrument';
+import {openSoftware, programs, type Player, type Platform} from './software';
+import {canvasTouch,PlayerInstrument,playerKeyCode} from 'retro-software-runtime/player';
 import type {TextInputRequest} from 'retro-software-runtime';
 
-const codes: Record<Platform,Record<string,number>> = {
-  java:{ArrowUp:-1,ArrowDown:-2,ArrowLeft:-3,ArrowRight:-4,Enter:-5,SoftLeft:-6,SoftRight:-7,Call:-10,'*':42,'#':35},
-  mrp:{ArrowUp:12,ArrowDown:13,ArrowLeft:14,ArrowRight:15,Enter:20,SoftLeft:17,SoftRight:18,Call:19,'*':10,'#':11},
-  nes:{ArrowUp:4,ArrowDown:5,ArrowLeft:6,ArrowRight:7,A:0,B:1,Start:3,Select:2},
-};
 export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:RuntimeSettingsStore}) {
   const info=programs[platform];
   const preferences=useSyncExternalStore(settings.subscribe,settings.getSnapshot);
@@ -20,7 +14,7 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
   const display=useRef<LcdUiCanvas|null>(null);
   const canvas=useRef<HTMLCanvasElement>(null), player=useRef<Player|null>(null), current=useRef<AbortController|null>(null);
   const [status,setStatus]=useState('等待启动'),[title,setTitle]=useState(info.demo as string);
-  const [gameActions,setGameActions]=useState<GameActions>();
+  const [jarSha256,setJarSha256]=useState<string>();
   const [active,setActive]=useState(false),[paused,setPaused]=useState(false),[busy,setBusy]=useState(false);
   const [screen,setScreen]=useState<UIScreen|null>(null),[commands,setCommands]=useState<LcdCommand[]>([]);
   const [editor,setEditor]=useState<TextInputRequest|null>(null);
@@ -43,7 +37,7 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
       const session=await openSoftware(platform,file,{
         width,height,settings,
         canvas:canvas.current!,signal,
-        ready(name,actions){setGameActions(actions);setActive(true);setTitle(name);setStatus('运行中');canvas.current?.focus({preventScroll:true});},
+        ready(name,hash){setJarSha256(hash);setActive(true);setTitle(name);setStatus('运行中');canvas.current?.focus({preventScroll:true});},
         end(text){if(!signal.aborted)stop(text);}, note(text){if(!signal.aborted)setStatus(text);},
         screen:setScreen,commands:setCommands,editor:setEditor,artStatus:setArtStatus,
       });
@@ -51,7 +45,7 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
     } catch(error){if(!signal.aborted)stop(error instanceof Error?error.message:String(error));}
   }
   function input(key:string,down:boolean) {
-    const code=codes[platform][key] ?? (/^\d$/.test(key)?platform==='java'?key.charCodeAt(0):Number(key):undefined);
+    const code=playerKeyCode(platform,key);
     if(code===undefined)return;
     if(display.current)display.current.key(code,down);
     else player.current?.input(code,down);
@@ -84,7 +78,7 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
       </div>}
     </div>
     <PlayerInstrument profile={platform} name={info.name} title={active?title:info.format} active={active}
-      gameKeyVibration={preferences.j2me.gameKeyVibration!==false} gameActions={gameActions}
+      gameKeyVibration={preferences.j2me.gameKeyVibration!==false} jarSha256={jarSha256}
       lit={active} enabled={active&&!paused&&!editor} send={input} width={size[0]} height={size[1]}
       status={<><p className="status" role="status">{status}</p>
         {platform==='java'&&preferences.display.imageMode==='hd'&&artStatus&&<p role="status">{artStatus}</p>}</>}>

@@ -1,25 +1,24 @@
 import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
-import {createFullscreenController,type FullscreenMode} from 'retro-software-runtime';
-import {Nokia5310} from 'retro-software-runtime/nokia5310';
-import {PlayerKeys,useKeyContacts,type KeyProfile} from './Controls';
-import type {GameActions} from './software';
+import {createFullscreenController,type FullscreenMode} from '../fullscreen';
+import {Nokia5310} from '../handset/nokia5310';
+import {PlayerKeys,useKeyContacts} from './Controls';
+import {gameActionsForJar,type GameActions,type KeyProfile} from './profiles';
+import './player.css';
 
-interface Props {
+export interface PlayerInstrumentProps {
   profile:KeyProfile; name:string; title:string; active:boolean; enabled:boolean; lit:boolean;
-  width:number; height:number; status:ReactNode; children:ReactNode; gameKeyVibration?:boolean; gameActions?:GameActions;
+  width:number; height:number; status:ReactNode; children:ReactNode; send:(key:string,down:boolean)=>void; gameKeyVibration?:boolean; gameActions?:GameActions; jarSha256?:string;
 }
-export function PlayerInstrument({profile,name,title,active,enabled,lit,width,height,status,children,send,gameKeyVibration,gameActions}:Props & {
-  send:(key:string,down:boolean)=>void;
-}) {
+export function PlayerInstrument({profile,name,title,active,enabled,lit,width,height,status,children,send,gameKeyVibration=true,gameActions,jarSha256}:PlayerInstrumentProps) {
   const root=useRef<HTMLDivElement>(null);
   const fullscreen=useRef<ReturnType<typeof createFullscreenController>|null>(null);
   const [mode,setMode]=useState<FullscreenMode>('off');
   const expanded=mode!=='off';
   const shell=profile==='java'||profile==='firmware';
   const [javaLayout,setJavaLayout]=useState<'touch'|'game'|'keypad'>(()=>
-    window.matchMedia('(pointer: coarse)').matches?'touch':'keypad');
+    typeof window!=='undefined' && window.matchMedia('(pointer: coarse)').matches?'touch':'keypad');
   const layout=expanded&&profile==='java'?javaLayout:'keypad';
-  const {bind,pad,startPad,releaseAll}=useKeyContacts(root,profile,send,enabled,layout==='game'&&!!gameKeyVibration);
+  const {bind,pad,startPad,releaseAll}=useKeyContacts(root,profile,send,enabled,layout==='game'&&gameKeyVibration);
   useLayoutEffect(()=>{
     fullscreen.current=createFullscreenController(root.current!,next=>{
       releaseAll();
@@ -31,7 +30,7 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
   useEffect(()=>{if(!active)void fullscreen.current?.exit();},[active]);
 
   const lcd=<div className="device">{children}</div>;
-  return <div className="instrument" ref={root} tabIndex={-1} data-mode={mode} data-profile={profile} data-layout={layout}
+  return <div className="retro-player instrument" ref={root} tabIndex={-1} data-mode={mode} data-profile={profile} data-layout={layout}
     onPointerDownCapture={layout==='game'?startPad:undefined}
     style={{'--lcd-ratio':width/height} as CSSProperties}>
     <header><strong>{name}</strong><span>{title}</span>
@@ -51,7 +50,7 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
     </header>
     <div className="stage">{shell?<Nokia5310 lit={lit} button={k=><button type="button" data-key={k.id}
       className={k.className} aria-label={k.label} title={k.label} {...bind(k.id)}/>}>{lcd}</Nokia5310>:lcd}</div>
-    {active&&layout!=='touch'&&(!shell||expanded)&&<PlayerKeys profile={profile} bind={bind} pad={pad} gameLayout={layout==='game'} gameActions={gameActions}/>}
+    {active&&layout!=='touch'&&(!shell||expanded)&&<PlayerKeys profile={profile} bind={bind} pad={pad} gameLayout={layout==='game'} gameActions={gameActions??gameActionsForJar(jarSha256)}/>}
     <div className="player-status">{status}</div>
     <p className="keyboard-hint">{profile==='nes'?'方向键移动 · Z / X 对应 A / B · Enter 开始 · Shift 选择':
       '方向键移动 · Enter 中键 · Q / F1 左软键 · E / F2 / Backspace 右软键'}</p>

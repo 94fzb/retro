@@ -20,6 +20,11 @@
       "default": "./dist/nokia5310.js"
     },
     "./nokia5310.css": "./dist/nokia5310.css",
+    "./player": {
+      "types": "./src/player.ts",
+      "default": "./dist/player.js"
+    },
+    "./player.css": "./dist/player.css",
     "./firmware": {
       "types": "./src/firmware.ts",
       "default": "./dist/firmware.js"

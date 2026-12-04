@@ -5,6 +5,7 @@
     "paths": {
       "retro-software-runtime":["../playground/target/runtime/META-INF/retro-runtime/types/index.d.ts"],
       "retro-software-runtime/lcdui":["../playground/target/runtime/META-INF/retro-runtime/types/lcdui.d.ts"],
+      "retro-software-runtime/player":["../playground/target/runtime/META-INF/retro-runtime/types/player.d.ts"],
       "retro-software-runtime/nokia5310":["../playground/target/runtime/META-INF/retro-runtime/types/platform/handset/nokia5310.d.ts"],
       "retro-software-runtime/firmware":["../playground/target/runtime/META-INF/retro-runtime/types/firmware.d.ts"]
     }
