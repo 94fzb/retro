@@ -2,7 +2,7 @@ import {FILE_ROOT,validateFiles} from '../../core/j2me/virtual-files';
 import type {PhoneFile,PhoneFiles} from '../j2me';
 import {loadSave} from '../storage';
 import {openCardFiles} from './card-files';
-import {entries,readCardFile,setCardTime,writeCardFile} from './card-volume';
+import {freeCardBytes,entries,readCardFile,setCardTime,writeCardFile} from './card-volume';
 import type {FatFsDisk} from 'fatfs-wasm';
 
 const relative=(key:string)=>key.slice(FILE_ROOT.length);
@@ -62,7 +62,7 @@ export async function openJavaCard(id:string){
     await migrateJava(id,card);
     const files=indexFiles(card.disk);
     return {files,revision:card.storage.revision,close:card.close,
-      free(){const [clusters,volume]=card.disk.getFree();return clusters*volume.cSize*512;}};
+      free(){return freeCardBytes(card.disk,card.storage.image);}};
   }catch(error){card.close();throw error;}
 }
 

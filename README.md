@@ -20,7 +20,7 @@
 
 `createPhoneKeyMap()` 返回将 `KeyboardEvent.key` 转成手机物理键名的函数。Enter 对应中键，Q/F1 对应左软键，E/F2/Backspace 对应右软键。软键执行屏幕当时标注的命令。宿主可传入覆盖项，例如 `createPhoneKeyMap({a: 'SoftLeft', q: null})`，并自行处理输入框和浏览器快捷键。
 
-独立的 `retro-software-quickstart` 提供项目首页、在线试玩、硬件验证和同源资源转发。`retro-software-plugin` 提供 ZrLog 集成。两者通过 Maven 引用本项目。开发类型声明位于 JAR 的 `META-INF/retro-runtime/types/`。
+独立的 `retro-software-homepage` 提供项目首页、在线试玩、硬件验证和同源资源转发。`retro-software-plugin` 提供 ZrLog 集成。两者通过 Maven 引用本项目。开发类型声明位于 JAR 的 `META-INF/retro-runtime/types/`。
 
 ## 共享 microSD
 

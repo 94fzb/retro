@@ -1,5 +1,5 @@
 import {openSharedCard} from './shared-card';
-import {entries,mountVolume,readCardFile,setCardTime,writeCardFile} from './card-volume';
+import {freeCardBytes,entries,mountVolume,readCardFile,setCardTime,writeCardFile} from './card-volume';
 import {validFileName} from '../../core/j2me/virtual-files';
 
 export async function openCardFiles() {
@@ -34,8 +34,7 @@ export async function manageCard(path:string, action?:{type:'import';file:File}|
       else card.disk.unlink(dest);
       await card.storage.flush();
     }
-    const [clusters,volume]=card.disk.getFree();
-    return {capacity:card.storage.image.length,free:clusters*volume.cSize*512,
+    return {capacity:card.storage.image.length,free:freeCardBytes(card.disk,card.storage.image),
       entries:entries(card.disk,path).map(e=>({name:e.name,size:e.size,directory:e.isDirectory}))};
   }finally{card.close();}
 }

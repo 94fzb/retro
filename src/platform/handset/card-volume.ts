@@ -6,6 +6,13 @@ export async function mountVolume(image:Uint8Array) {
   return disk;
 }
 
+export function freeCardBytes(disk:FatFsDisk,image:Uint8Array) {
+  const [clusters]=disk.getFree();
+  // fatfs-wasm 4.0 reads cSize at the wrong struct offset. Use the mounted FAT boot sector.
+  const boot=new DataView(image.buffer,image.byteOffset,512);
+  return clusters*boot.getUint16(11,true)*boot.getUint8(13);
+}
+
 export function entries(disk:FatFsDisk,path:string) {
   const dir=disk.openDir(path);
   try {return Array.from(dir);} finally {dir.close();}
