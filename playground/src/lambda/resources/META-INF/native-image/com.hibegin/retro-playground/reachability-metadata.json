@@ -1,0 +1,56 @@
+{
+  "resources": [
+    {
+      "glob": "META-INF/retro-playground/**"
+    },
+    {
+      "glob": "mimetype.properties"
+    },
+    {
+      "glob": "SimpleWebServer-git.properties"
+    },
+    {
+      "bundle": "sun.util.logging.resources.logging"
+    }
+  ],
+  "reflection": [
+    {
+      "type": "com.hibegin.lambda.rest.LambdaApiGatewayRequest",
+      "allDeclaredFields": true,
+      "allPublicConstructors": true
+    },
+    {
+      "type": "com.hibegin.lambda.rest.LambdaApiGatewayResponse",
+      "allDeclaredFields": true,
+      "allPublicConstructors": true
+    },
+    {
+      "type": "com.hibegin.lambda.rest.ApiGatewayHttp",
+      "allDeclaredFields": true,
+      "allPublicConstructors": true
+    },
+    {
+      "type": "com.hibegin.lambda.rest.ApiGatewayRequestContext",
+      "allDeclaredFields": true,
+      "allPublicConstructors": true
+    },
+    {
+      "type": "com.google.gson.Gson",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.hibegin.retro.PlaygroundLambda$Handler",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ]
+}

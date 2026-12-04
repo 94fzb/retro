@@ -20,8 +20,8 @@ jobs:
         with:
           node-version: '22'
       - run: ./mvnw -B -Plambda clean package
-      - name: Run the native executable from the Lambda ZIP
-        run: python3 playground/lambda/check-native.py playground/target/*-lambda.zip
+      - name: Check Function URL streaming and embedded files from the ZIP
+        run: python3 playground/lambda/check-native.py playground/target/*-lambda.zip playground/site
       - uses: actions/upload-artifact@v4
         with:
           name: playground-lambda

@@ -2,6 +2,7 @@ import {defineConfig} from 'vite';
 import {cp,mkdir,readFile,readdir,rm} from 'node:fs/promises';
 import {resolve,join,basename} from 'node:path';
 
+const esbuild = {jsx: 'automatic' as const};
 const runtime=resolve('playground/target/runtime/META-INF/retro-runtime');
 const assets=resolve('playground/target/web-public');
 const engine=join(runtime,'browser');
@@ -35,11 +36,11 @@ export default defineConfig(async({command,mode})=>{
     const publicDir=resolve('homepage/target/public');
     await mkdir(publicDir,{recursive:true});
     await webLicenses(publicDir);
-    return {root:'homepage/web',publicDir,base:'./',build:{outDir:resolve('homepage/site'),emptyOutDir:true,target:'es2022'}};
+    return {esbuild,root:'homepage/web',publicDir,base:'./',build:{outDir:resolve('homepage/site'),emptyOutDir:true,target:'es2022'}};
   }
   await prepareAssets();
   return {
-    root:'playground/web',publicDir:assets,base:'./',
+    esbuild,root:'playground/web',publicDir:assets,base:'./',
     resolve:{alias:[
       {find:'retro-software-runtime/nokia5310.css',replacement:join(engine,'nokia5310.css')},
       {find:'retro-software-runtime/nokia5310',replacement:join(engine,'nokia5310.js')},

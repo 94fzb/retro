@@ -30,21 +30,29 @@
   <profiles>
     <profile>
       <id>lambda</id>
-      <build><plugins>
+      <dependencies>
+        <dependency><groupId>com.hibegin</groupId><artifactId>simplewebserver-lambda-function-impl</artifactId><version>4.1.6</version></dependency>
+      </dependencies>
+      <build>
+      <resources><resource><directory>src/lambda/resources</directory></resource></resources>
+      <plugins>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId><artifactId>build-helper-maven-plugin</artifactId><version>3.6.1</version>
+        <executions><execution><id>lambda-sources</id><phase>generate-sources</phase><goals><goal>add-source</goal></goals>
+          <configuration><sources><source>src/lambda/java</source></sources></configuration>
+        </execution></executions>
+      </plugin>
       <plugin>
         <groupId>org.graalvm.buildtools</groupId><artifactId>native-maven-plugin</artifactId><version>0.11.2</version>
         <executions><execution>
           <id>native-playground</id><phase>package</phase><goals><goal>compile-no-fork</goal></goals>
         </execution></executions>
         <configuration>
-          <imageName>playground</imageName><mainClass>com.hibegin.retro.PlaygroundServer</mainClass>
+          <imageName>playground</imageName><mainClass>com.hibegin.retro.PlaygroundLambda</mainClass>
           <buildArgs>
             <buildArg>--no-fallback</buildArg><buildArg>--static-nolibc</buildArg>
             <buildArg>-march=compatibility</buildArg><buildArg>-Os</buildArg>
             <buildArg>--enable-url-protocols=http,https</buildArg>
-            <buildArg>-H:+UnlockExperimentalVMOptions</buildArg>
-            <buildArg>-H:IncludeResources=META-INF/retro-playground/.*</buildArg>
-            <buildArg>-H:-UnlockExperimentalVMOptions</buildArg>
           </buildArgs>
         </configuration>
       </plugin>

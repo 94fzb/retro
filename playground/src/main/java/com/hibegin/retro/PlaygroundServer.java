@@ -3,95 +3,33 @@ package com.hibegin.retro;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.charset.StandardCharsets;
-import java.util.*;
+import java.util.Properties;
 
 /** Local development entry. Hosts can also serve the same browser modules themselves. */
 public final class PlaygroundServer {
-    private static final Map<String,String> MIME = Map.of(
-        "png", "image/png", "json", "application/json", "svg", "image/svg+xml", "html", "text/html; charset=utf-8", "js", "text/javascript; charset=utf-8",
-        "css", "text/css; charset=utf-8", "wasm", "application/wasm", "jar", "application/java-archive",
-        "txt", "text/plain; charset=utf-8", "md", "text/plain; charset=utf-8"
-    );
-
-    private final Map<String,Path> firmware = new HashMap<>();
-    private final byte[] catalog;
+    private final PlaygroundRoutes routes;
 
     PlaygroundServer(Properties library) throws IOException {
-        StringJoiner parts = new StringJoiner(",", "[", "]");
-        for (int i = 1; i <= 3; i++) {
-            String file = library.getProperty("rm303." + i);
-            if (file == null && i == 1) break;
-            if (file == null) throw new IOException("Missing firmware part for rm303");
-            Path path = Path.of(file).toRealPath();
-            String name = path.getFileName().toString();
-            if (!Files.isRegularFile(path) || !name.matches("[a-zA-Z0-9_.() -]+"))
-                throw new IOException("Invalid firmware file for rm303");
-            String url = "firmware/rm303/" + i;
-            firmware.put("/" + url, path);
-            parts.add("{\"name\":\"" + name + "\",\"url\":\"" + url + "\"}");
-        }
-        String models = parts.length() > 2 ? "{\"rm303\":" + parts + "}" : "{}";
-        catalog = models.getBytes(StandardCharsets.UTF_8);
+        routes = new PlaygroundRoutes(library);
     }
 
     private void serve(HttpExchange request) throws IOException {
-        try {
-            String method = request.getRequestMethod();
-            if (!method.equals("GET") && !method.equals("HEAD")) {
-                request.getResponseHeaders().set("Allow", "GET, HEAD");
-                request.sendResponseHeaders(405, -1);
-                return;
-            }
-            String path = request.getRequestURI().getPath();
-            if (path.contains("..") || !path.matches("/[a-zA-Z0-9._/-]*")) {
-                request.sendResponseHeaders(404, -1);
-                return;
-            }
-            if (path.startsWith("/firmware-library/")) {
-                LibraryProxy.firmware(request, path.substring("/firmware-library/".length()));
-                return;
-            }
-            if (path.startsWith("/hd-library/")) {
-                LibraryProxy.hd(request, path.substring("/hd-library/".length()));
-                return;
-            }
-            if (path.equals("/demos/bounce-tales.jar")) {
-                LibraryProxy.bounceDemo(request);
-                return;
-            }
+        try (request) {
             String host = request.getRequestHeaders().getFirst("Host");
             boolean local = request.getRemoteAddress().getAddress().isLoopbackAddress() && host != null
                 && host.matches("(?i)(localhost|127[.]0[.]0[.]1|\\[::1\\])(:[0-9]+)?")
                 && !"cross-site".equalsIgnoreCase(request.getRequestHeaders().getFirst("Sec-Fetch-Site"));
-            if (local && path.equals("/firmware-catalog.json")) {
-                request.getResponseHeaders().set("Content-Type", "application/json");
-                request.sendResponseHeaders(200, method.equals("HEAD") ? -1 : catalog.length);
-                if (method.equals("GET")) request.getResponseBody().write(catalog);
-                return;
-            }
-            Path part = local ? firmware.get(path) : null;
-            if (part != null) {
-                request.getResponseHeaders().set("Content-Type", "application/octet-stream");
-                request.sendResponseHeaders(200, method.equals("HEAD") ? -1 : Files.size(part));
-                if (method.equals("GET")) Files.copy(part, request.getResponseBody());
-                return;
-            }
-            if (path.equals("/")) path = "/index.html";
-            String resource = "/META-INF/retro-playground" + path;
-            try (InputStream input = PlaygroundServer.class.getResourceAsStream(resource)) {
-                if (input == null) { request.sendResponseHeaders(404, -1); return; }
-                request.getResponseHeaders().set("Content-Type", MIME.getOrDefault(
-                    path.substring(path.lastIndexOf('.') + 1), "application/octet-stream"));
-                request.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
-                request.sendResponseHeaders(200, method.equals("HEAD") ? -1 : 0);
-                if (method.equals("GET")) input.transferTo(request.getResponseBody());
-            }
-        } finally { request.close(); }
+            var uri = request.getRequestURI();
+            routes.serve(request.getRequestMethod(), uri.getPath(), uri.getRawQuery(), local, (status, headers, length, body) -> {
+                headers.forEach(request.getResponseHeaders()::set);
+                if (length >= 0) request.getResponseHeaders().set("Content-Length", Long.toString(length));
+                request.sendResponseHeaders(status, body == null || length == 0 ? -1 : Math.max(0, length));
+                if (body != null) body.transferTo(request.getResponseBody());
+            });
+        }
     }
 
     public static void main(String[] args) throws IOException {

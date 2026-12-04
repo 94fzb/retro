@@ -12,7 +12,7 @@ java -jar retro-software-playground-0.0.1-SNAPSHOT.jar
 
 ## AWS Lambda Function URL
 
-GitHub Actions 手动运行 `Build Playground Lambda ZIP`。它在 Amazon Linux 2023 x86_64 上用 GraalVM 25 Native Image 编译 Playground，将试玩资源嵌入原生程序，并从部署 ZIP 启动验收。下载并解开 GitHub 的 `playground-lambda` 构建产物，上传里面的 `*-lambda.zip`，该 ZIP 根目录是可执行文件 `bootstrap`。
+GitHub Actions 手动运行 `Build Playground Lambda ZIP`。它在 Amazon Linux 2023 x86_64 上用 GraalVM 25 Native Image 编译 Playground，将试玩资源嵌入原生程序，并从部署 ZIP 启动 SWS Lambda 入口，在模拟 Runtime API 上逐个比对静态文件及其内容类型。下载并解开 GitHub 的 `playground-lambda` 构建产物，上传里面的 `*-lambda.zip`，该 ZIP 根目录是可执行文件 `bootstrap`。
 
 在 Lambda 控制台创建函数，选择以下配置。公开试玩站的 Function URL 鉴权选 `NONE`。后续版本更新同一个函数的代码包。
 
@@ -20,12 +20,11 @@ GitHub Actions 手动运行 `Build Playground Lambda ZIP`。它在 Amazon Linux 
 | --- | --- |
 | 运行时与架构 | `provided.al2023`、`x86_64` |
 | Handler | `bootstrap` |
-| Lambda Layer | AWS Lambda Web Adapter，商业区域使用 `arn:aws:lambda:<region>:753240598075:layer:LambdaAdapterLayerX86:24`（v0.9.1） |
-| 环境变量 | `AWS_LWA_PORT=6068`、`AWS_LWA_INVOKE_MODE=response_stream` |
+| 环境变量 | `SWS_LAMBDA_INVOKE_MODE=RESPONSE_STREAM` |
 | Function URL 调用模式 | `RESPONSE_STREAM` |
 | 函数超时 | 可先设为 120 秒，覆盖上游读取与镜像传输 |
 
-浏览器向 Playground 同源请求固件。Playground 从 soft.pxmux.com 分块读取，Web Adapter 将二进制响应流送回浏览器。Lambda 单次流式响应上限为 200 MB，前 6 MB 之后带宽上限为 2 MB/s。网页使用清单中的 SHA-256 校验下载结果。从旧的 Java 17 配置迁移时，移除 `AWS_LAMBDA_EXEC_WRAPPER`，由自定义运行时直接启动 `bootstrap`。相关配置见 [Lambda Web Adapter](https://github.com/awslabs/aws-lambda-web-adapter/tree/v0.9.1) 和 [Lambda 响应流配额](https://docs.aws.amazon.com/lambda/latest/dg/configuration-response-streaming.html)。
+浏览器向 Playground 同源请求固件。Playground 从 soft.pxmux.com 分块读取，SWS Lambda 模块通过 Runtime API 将二进制响应流送回浏览器。Lambda 单次流式响应上限为 200 MB，前 6 MB 之后带宽上限为 2 MB/s。网页使用清单中的 SHA-256 校验下载结果。从旧部署迁移时，移除 Lambda Web Adapter Layer、`AWS_LAMBDA_EXEC_WRAPPER` 和 `AWS_LWA_*` 配置。见 [AWS Lambda 响应流配额](https://docs.aws.amazon.com/lambda/latest/dg/configuration-response-streaming.html)。
 
 ## 体验与验证
 
