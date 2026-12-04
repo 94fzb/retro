@@ -2,20 +2,26 @@
 // Standard-capacity SD card, byte addressed, with a FAT16 superfloppy volume.
 import type {HandsetSd} from './devices';
 
-const sectorSize = 512, sectors = 32768;
-export function createCardImage() {
-  const image = new Uint8Array(sectorSize * sectors);
+export const legacyCardBytes = 16 * 1024 * 1024;
+export const rm303CardBytes = 256 * 1024 * 1024;
+const sectorSize = 512;
+export function createCardImage(image = new Uint8Array(legacyCardBytes)) {
+  const large = image.length === rm303CardBytes;
+  if (!large && image.length !== legacyCardBytes) throw new RangeError("不支持的存储卡容量");
+  const sectors = image.length / sectorSize;
+  const fatSectors = large ? 128 : 64;
   const boot = new DataView(image.buffer), text = new TextEncoder();
   image.set([0xeb, 0x3c, 0x90]);
   image.set(text.encode('MSDOS5.0'), 3);
   boot.setUint16(11, sectorSize, true);
-  image[13] = 2; // Two sectors per cluster.
+  image[13] = large ? 16 : 2;
   boot.setUint16(14, 1, true);
   image[16] = 2;
   boot.setUint16(17, 512, true);
-  boot.setUint16(19, sectors, true);
+  if (large) boot.setUint32(32, sectors, true);
+  else boot.setUint16(19, sectors, true);
   image[21] = 0xf8;
-  boot.setUint16(22, 64, true);
+  boot.setUint16(22, fatSectors, true);
   boot.setUint16(24, 32, true);
   boot.setUint16(26, 16, true);
   image[36] = 0x80;
@@ -23,20 +29,24 @@ export function createCardImage() {
   boot.setUint32(39, 0x52455452, true);
   image.set(text.encode('NO NAME    FAT16   '), 43);
   image.set([0x55, 0xaa], 510);
-  for (const first of [1, 65]) image.set([0xf8, 0xff, 0xff, 0xff], first * sectorSize);
+  for (const first of [1, 1 + fatSectors]) image.set([0xf8, 0xff, 0xff, 0xff], first * sectorSize);
   return image;
 }
 
 // Controllers translate response words (most significant first) and FIFO
 // widths. Card state and sector semantics are shared by both chipsets.
 export function createSdCard(image = createCardImage(), changed: (offset: number, length: number) => void = () => {}): HandsetSd {
-  if (!(image instanceof Uint8Array) || image.length !== sectorSize * sectors) throw new RangeError('虚拟 SD 卡需要 16 MiB 镜像');
+  if (!(image instanceof Uint8Array) || ![legacyCardBytes, rm303CardBytes].includes(image.length)) throw new RangeError('虚拟 SD 卡需要 16 或 256 MiB 镜像');
   let state = 0, app = false, cursor = 0, remaining = 0, writing = false;
   let source: Uint8Array = image;
   const writeBlock = new Uint8Array(sectorSize);
   const rca = 1 << 16;
   const status = () => (state << 9) | (state === 7 ? 0 : 0x100);
-  const csd = [0x00260032, 0x5b5900ff, 0xc0018000, 0x0a4000ff];
+  // SDSC v1, READ_BL_LEN=9. C_SIZE occupies bits 73..62 and C_SIZE_MULT bits 49..47.
+  const multiplier=image.length===rm303CardBytes?5:3;
+  const sizeField=image.length/(sectorSize*(1<<(multiplier+2)))-1;
+  const csd=[0x00260032,0x5b590000|(sizeField>>>2),
+    (((sizeField&3)<<30)|(multiplier<<15))>>>0,0x0a4000ff];
   const cid = [0x03525453, 0x44303136, 0x10000000, 0x0101a1ff];
   function begin(bytes: Uint8Array, start: number, count: number, write: boolean) {
     source = bytes; cursor = start; remaining = count; writing = write;

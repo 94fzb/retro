@@ -1,7 +1,24 @@
 // SPDX-License-Identifier: MIT
 import {createCardImage, createSdCard} from '../../core/handset/sd-card';
 
+import {openSharedCard,sharedCardId} from './shared-card';
+
 export async function openSdStorage(id: string, warn: (message: string) => void) {
+  if(id===sharedCardId){
+    const storage=await openSharedCard();
+    let scheduled=false,failed=false;
+    function changed(){
+      if(scheduled||failed)return;
+      scheduled=true;
+      queueMicrotask(()=>{
+        scheduled=false;
+        void storage.flush().catch(error=>{if(!failed)warn('microSD 保存失败：'+error.message);failed=true;});
+      });
+    }
+    return {card:createSdCard(storage.image,changed),async close(){
+      try{await storage.flush();}catch(error){if(!failed)warn('microSD 保存失败：'+String(error));}finally{storage.close();}
+    }};
+  }
   const image = createCardImage();
   let db: IDBDatabase | undefined, version = 0, failed = false;
   let lastWrite = Promise.resolve();

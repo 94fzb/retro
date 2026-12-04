@@ -32,6 +32,11 @@ self.onmessage=async({data})=>{
       persistence=createSaveBridge((payload: any)=>send('store',payload));
       filePersistence=createSaveBridge(({requestId,stores}: {requestId: any; stores: any})=>send('files',{requestId,files:stores}));
       vm=new VM(jar,{
+        sharedCard:data.sharedCardId?{
+          open:async()=>(await import('../../platform/handset/java-card')).openJavaCard(data.sharedCardId),
+          write:async(...args:Parameters<typeof import('../../platform/handset/java-card').persistJavaCard>)=>
+            (await import('../../platform/handset/java-card')).persistJavaCard(...args),
+        }:undefined,
         http:(request: any)=>browserHttp(request,data.httpBridge??null),
         viewport:(viewport: unknown)=>send('viewport',{viewport}),
         rendersLCDUI:true,

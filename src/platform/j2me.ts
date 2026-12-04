@@ -14,7 +14,7 @@ export class J2meCore implements RuntimeCore {
   readonly capabilities = { persistentData: true, snapshots: false, pointer: true };
   private worker?: Worker;
   constructor(private receive: (message: RuntimeMessage) => void, private audio: AudioEngine) {}
-  async load(bytes: Uint8Array, options: { width: number; height: number; midlet?: string; jad?:string; stores?: Record<string, unknown>; files?:PhoneFiles; profile?: string; httpBridge?: HttpBridgeOption; ringtones?: RingtoneResource[] }) {
+  async load(bytes: Uint8Array, options: { width: number; height: number; midlet?: string; jad?:string; stores?: Record<string, unknown>; files?:PhoneFiles; sharedCardId?:string; profile?: string; httpBridge?: HttpBridgeOption; ringtones?: RingtoneResource[] }) {
     this.dispose();
     this.worker = new Worker(new URL('../core/j2me/worker.ts', import.meta.url), { type: 'module' });
     this.audio.beginSession((status: unknown) => this.worker?.postMessage({ type: 'audioStatus', status }));

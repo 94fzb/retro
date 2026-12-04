@@ -1,6 +1,7 @@
 import {defineConfig} from 'vite';
 
 export default defineConfig({
+  worker: {format:'es'},
   base: './', publicDir: false,
   define: {'process.env.NODE_ENV': JSON.stringify('production')},
   build: {

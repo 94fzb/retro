@@ -9,3 +9,5 @@ export {loadSave, saveData, loadPhoneFiles, savePhoneFiles} from './platform/sto
 export {openHandsetDevices} from './platform/handset/browser-devices';
 export {createCanvasLcd} from './platform/handset/lcd';
 export type {HandsetDevices, BatteryState, LcdFrame} from './core/handset/devices';
+export {manageCard,exportCardFile} from './platform/handset/card-files';
+export {sha256Digest} from './core/sha256';

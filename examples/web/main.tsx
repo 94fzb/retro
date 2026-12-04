@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {AudioEngine,J2meCore,Renderer,loadSave,saveData,loadPhoneFiles,savePhoneFiles,type RuntimeMessage,type UIScreen} from 'retro-software-runtime';
+import {AudioEngine,J2meCore,Renderer,loadSave,saveData,sha256Digest,type RuntimeMessage,type UIScreen} from 'retro-software-runtime';
+import {CardManager} from './CardManager';
 import {HighLevelScreen} from './HighLevelScreen';
 import './style.css';
 
@@ -36,9 +37,9 @@ function App() {
       const response = file || await fetch('./counter.jar');
       if (response instanceof Response && !response.ok) throw Error('示例加载失败');
       const bytes = new Uint8Array(await response.arrayBuffer());
-      const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)), b => b.toString(16).padStart(2,'0')).join('');
+      const hash = Array.from(new Uint8Array(await sha256Digest(bytes)), b => b.toString(16).padStart(2,'0')).join('');
       await saves.current;
-      const [stores,files] = await Promise.all([loadSave(hash),loadPhoneFiles(hash)]);
+      const stores = await loadSave(hash);
       if (generation.current!==current) return;
       const display = painter.current = new Renderer(canvas.current!);
       const ctx = canvas.current!.getContext('2d')!;
@@ -52,11 +53,9 @@ function App() {
           case 'frame': paint=paint.then(()=>display.frame(data.commands || [])).catch(err=>{if(current===generation.current)setStatus(String(err));}); break;
           case 'ui': setScreen(data.ui ?? null); break;
           case 'commands': setCommands(data.commands as {label:string}[]); break;
-          case 'store': case 'files': {
-            const files = data.type==='files';
-            const kind = files?'filesResult':'storeResult';
-            saves.current=saves.current.then(()=>files?savePhoneFiles(hash,data.files):saveData(hash,data.stores))
-              .then(()=>session.storeResult(data.requestId!,undefined,kind),error=>session.storeResult(data.requestId!,error,kind));
+          case 'store': {
+            saves.current=saves.current.then(()=>saveData(hash,data.stores))
+              .then(()=>session.storeResult(data.requestId!),error=>session.storeResult(data.requestId!,error));
             break;
           }
           case 'error': case 'exited':
@@ -64,7 +63,7 @@ function App() {
         }
       }
       const session = core.current = new J2meCore(receive, audio);
-      await session.load(bytes,{width:240,height:320,stores,files,httpBridge:null});
+      await session.load(bytes,{width:240,height:320,stores,sharedCardId:hash,httpBridge:null});
     } catch(error) {
       if(current===generation.current){stop();setStatus(error instanceof Error?error.message:String(error));}
     }
@@ -81,6 +80,7 @@ function App() {
       {screen && <HighLevelScreen screen={screen} scale={1} disabled={!running} send={input=>core.current?.uiInput(input)} imageSource={id=>painter.current?.images.get(id)}/>}
       {running && commands.map((command,i)=><button key={i} onClick={()=>core.current?.command(i)}>{command.label}</button>)}
     </div>
+    <CardManager/>
   </article>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);
