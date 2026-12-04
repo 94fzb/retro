@@ -12,7 +12,9 @@ java -jar retro-software-playground-0.0.1-SNAPSHOT.jar
 
 ## AWS Lambda Function URL
 
-从仓库根目录运行 `./mvnw -Plambda clean package`。将 `playground/target/retro-software-playground-0.0.1-SNAPSHOT-lambda.zip` 用作函数代码。ZIP 内的 `run.sh` 会启动同一份 Playground JAR。以下配置适用于 Java 17、x86_64 和已有的 Function URL。
+从仓库根目录运行 `./mvnw -Plambda clean package`。也可在 GitHub Actions 手动运行 `Build Playground Lambda ZIP`，下载并解开 `playground-lambda` 构建产物。
+
+首次在 Lambda 控制台选择「从头开始创建」，函数名可用 `retro-playground`，选择 Java 17、x86_64 和基本执行角色。在「代码」中上传 `retro-software-playground-0.0.1-SNAPSHOT-lambda.zip`，配置下表参数。为公开试玩站创建 Function URL 时选择 `NONE` 鉴权。后续版本更新同一个函数的代码包。ZIP 内的 `run.sh` 会启动同一份 Playground JAR。
 
 | 设置 | 值 |
 | --- | --- |
