@@ -2,22 +2,25 @@ import {defineConfig} from 'vite';
 import {cp,mkdir,readFile,readdir,rm} from 'node:fs/promises';
 import {resolve,join,basename} from 'node:path';
 
-const runtime=resolve('target/runtime/META-INF/retro-runtime');
-const assets=resolve('target/web-public');
+const runtime=resolve('../playground/target/runtime/META-INF/retro-runtime');
+const assets=resolve('../playground/target/web-public');
 const engine=join(runtime,'browser');
 const entries:Record<string,string>={'retro-software-runtime':'../engine/runtime.js','retro-software-runtime/firmware':'../engine/firmware.js'};
 
 async function prepareAssets(){
   await rm(assets,{recursive:true,force:true});
   await mkdir(assets,{recursive:true});
-  await cp('web/public',assets,{recursive:true});
+  await cp('playground/public',assets,{recursive:true});
   await cp(engine,join(assets,'engine'),{recursive:true});
   await cp(join(runtime,'licenses'),join(assets,'licenses/runtime'),{recursive:true});
   for(const file of ['NOTICE','LICENSE','THIRD_PARTY.md']){
-    await cp(file,join(assets,file));
     await cp(join(runtime,file),join(assets,'licenses/runtime',file));
   }
-  await cp('samples/mrp/LICENSE',join(assets,'licenses/mrp-example.txt'));
+  await cp('../playground/samples/mrp/LICENSE',join(assets,'licenses/mrp-example.txt'));
+  await webLicenses(assets);
+}
+async function webLicenses(assets:string){
+  for(const file of ['NOTICE','LICENSE','THIRD_PARTY.md'])await cp(file,join(assets,file));
   const lock=JSON.parse(await readFile('package-lock.json','utf8'));
   const destination=join(assets,'licenses/web');
   await mkdir(destination,{recursive:true});
@@ -27,17 +30,23 @@ async function prepareAssets(){
     for(const file of license)await cp(join(dir,file),join(destination,dir.replaceAll('node_modules/','').replaceAll('/','-')+'-'+file));
   }
 }
-export default defineConfig(async({command})=>{
+export default defineConfig(async({command,mode})=>{
+  if(mode==='homepage'){
+    const publicDir=resolve('../homepage/target/public');
+    await mkdir(publicDir,{recursive:true});
+    await webLicenses(publicDir);
+    return {root:'homepage',publicDir,base:'./',build:{outDir:resolve('../homepage/site'),emptyOutDir:true,target:'es2022'}};
+  }
   await prepareAssets();
   return {
-    root:'web',publicDir:assets,base:'./',
+    root:'playground',publicDir:assets,base:'./',
     resolve:{alias:[
       {find:'retro-software-runtime/nokia5310.css',replacement:join(engine,'nokia5310.css')},
       {find:'retro-software-runtime/nokia5310',replacement:join(engine,'nokia5310.js')},
       {find:'retro-software-runtime/lcdui',replacement:join(engine,'lcdui.js')},
       ...(command==='serve'?Object.entries(entries).map(([find,replacement])=>({find:new RegExp('^'+find+'$'),replacement:join(engine,basename(replacement))})):[])
     ]},
-    build:{outDir:resolve('site'),emptyOutDir:true,target:'es2022',rollupOptions:{
+    build:{outDir:resolve('../playground/site'),emptyOutDir:true,target:'es2022',rollupOptions:{
       external:Object.keys(entries),output:{paths:entries}
     }},
     server:{host:'0.0.0.0',proxy:{

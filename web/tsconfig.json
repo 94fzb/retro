@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "target":"ES2022","module":"ESNext","moduleResolution":"Bundler","jsx":"react-jsx","strict":true,
+    "noEmit":true,"skipLibCheck":true,"lib":["ES2022","DOM","DOM.Iterable"],"types":["vite/client"],
+    "paths": {
+      "retro-software-runtime":["../playground/target/runtime/META-INF/retro-runtime/types/index.d.ts"],
+      "retro-software-runtime/lcdui":["../playground/target/runtime/META-INF/retro-runtime/types/lcdui.d.ts"],
+      "retro-software-runtime/nokia5310":["../playground/target/runtime/META-INF/retro-runtime/types/platform/handset/nokia5310.d.ts"],
+      "retro-software-runtime/firmware":["../playground/target/runtime/META-INF/retro-runtime/types/firmware.d.ts"]
+    }
+  },
+  "include":["playground","shared"]
+}
