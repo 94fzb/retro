@@ -5,10 +5,6 @@ import {resolve} from 'node:path';
 export default defineConfig({
   root: 'examples/web', base: './',
   server: {host: '0.0.0.0', proxy: {
-    '^/font-library/(?:(?:sans|title)-[A-Za-z0-9_-]{8}[.]woff|han-(?:common|[0-9]{4})-[A-Za-z0-9_-]{8}[.]woff2)$': {
-      target:'https://soft.pxmux.com',changeOrigin:true,
-      rewrite:path=>path.replace('/font-library/','/p/retro-runtime/assets/'),
-    },
     '^/hd-library/[0-9a-f]{64}\\.bin(?:\\?epoch=[0-9]{1,12})?$': {
       target:'https://soft.pxmux.com',changeOrigin:true,
       rewrite:path=>path.replace('/hd-library/','/attached/retro-hd/v1/'),

@@ -1,3 +1,2 @@
-:root { --nokia5310-font: "Nokia Sans S40","RM303 Han Common","RM303 Han",Tahoma,"Microsoft YaHei",sans-serif; }
 .lcd-ime{position:absolute;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none;font-size:16px}
 .lcd-display{touch-action:none}

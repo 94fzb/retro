@@ -37,15 +37,6 @@ final class LibraryProxy {
               "application/java-archive", "public, max-age=3600");
     }
 
-    static void font(HttpExchange request, String name) throws IOException {
-        if (!name.matches("(?:(?:sans|title)-[A-Za-z0-9_-]{8}[.]woff|han-(?:common|[0-9]{4})-[A-Za-z0-9_-]{8}[.]woff2)")) {
-            request.sendResponseHeaders(404, -1);
-            return;
-        }
-        serve(request, "p/retro-runtime/assets/" + name, 2 * 1024 * 1024,
-              name.endsWith(".woff2") ? "font/woff2" : "font/woff", "public, max-age=31536000, immutable");
-    }
-
     private static void serve(HttpExchange request, String path, int limit, String type, String cache) throws IOException {
         boolean head = request.getRequestMethod().equals("HEAD");
         HttpURLConnection upstream = (HttpURLConnection) URI.create(ROOT + path).toURL().openConnection();

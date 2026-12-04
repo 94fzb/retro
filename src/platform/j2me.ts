@@ -1,4 +1,3 @@
-import {documentFontFaces} from './handset/font-faces';
 import type {HttpBridgeOption} from './http-bridge';
 import type { RuntimeCore } from './core';
 import type { UIScreen, UIInput } from './ui';
@@ -25,9 +24,7 @@ export class J2meCore implements RuntimeCore {
       this.receive(event.data);
     };
     this.worker.onerror = event => this.receive({ type: 'error', message: event.message || '运行内核加载失败' });
-    const worker=this.worker;
-    const fontFaces=await documentFontFaces();
-    if(this.worker===worker)worker.postMessage({type:'load',bytes,...options,fontFaces});
+    this.worker.postMessage({type:'load',bytes,...options,language:document.documentElement.lang||navigator.language});
   }
   start() { this.resume(); }
   pause() { this.audio.pause(); this.worker?.postMessage({ type: 'pause' }); }

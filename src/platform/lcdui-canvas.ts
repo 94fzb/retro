@@ -1,4 +1,4 @@
-import {midpFont,canvasFont,handsetFontFamily} from '../core/handset/font';
+import {midpFont,canvasFont,browserFontFamily} from '../core/handset/font';
 import type {UIInput, UIItem, UIScreen} from './ui';
 
 export interface LcdCommand {label:string; type?:number; priority?:number}
@@ -58,7 +58,6 @@ export class LcdUiCanvas {
   private width:number;
   private fullHeight:number;
   private scale=1;
-  private readonly fontFamily:string;
   private readonly fontsChanged=()=>{
     if(this.screen)this.layout(false);
   };
@@ -66,7 +65,6 @@ export class LcdUiCanvas {
     this.ctx=canvas.getContext('2d')!;
     this.width=canvas.width;
     this.fullHeight=commandsOnly?320:canvas.height;
-    this.fontFamily=getComputedStyle(canvas).getPropertyValue('--nokia5310-font').trim() || handsetFontFamily;
     canvas.ownerDocument.fonts.addEventListener('loadingdone',this.fontsChanged);
   }
   get height(){return this.commandsOnly && this.menu===null?theme.softbar:this.fullHeight;}
@@ -119,7 +117,7 @@ export class LcdUiCanvas {
     const append=(item:UIItem,text:string,selected:boolean,option?:number)=>{
       const draft=this.draft?.id===item.id?this.draft:undefined;
       const label=option===undefined || option===0 ? item.label:'';
-      const metrics=midpFont((option!==undefined && item.fonts?.[option])||item.font,this.fontFamily);
+      const metrics=midpFont((option!==undefined && item.fonts?.[option])||item.font,browserFontFamily);
       const style={font:metrics.css,lineHeight:metrics.height,underline:metrics.underline};
       const align:CanvasTextAlign=(item.layout!&3)===2?'right':(item.layout!&3)===3?'center':'left';
       const imageId=option!==undefined?item.images?.[option]:item.image;
@@ -229,11 +227,11 @@ export class LcdUiCanvas {
     ctx.save();ctx.textBaseline='top';ctx.textAlign='left';
     ctx.fillStyle=theme.paper;ctx.fillRect(0,0,w,h);
     if(!this.commandsOnly||this.menu!==null)this.bar(0,theme.title,theme.titleTop,theme.titleBottom);
-    ctx.fillStyle='#fff';ctx.font=canvasFont(17,this.fontFamily,1);
+    ctx.fillStyle='#fff';ctx.font=canvasFont(17,browserFontFamily,1);
     this.caption(this.menu===null?screen.title:'选项',theme.inset,4,w-theme.inset*2);
     if(this.top>theme.title){
       ctx.fillStyle='#3a3331';ctx.fillRect(0,theme.title,w,theme.ticker);
-      ctx.fillStyle=theme.ink;ctx.font=canvasFont(13,this.fontFamily,0);this.caption(screen.ticker!,theme.inset,theme.title+1,w-14);
+      ctx.fillStyle=theme.ink;ctx.font=canvasFont(13,browserFontFamily,0);this.caption(screen.ticker!,theme.inset,theme.title+1,w-14);
     }
     ctx.save();ctx.beginPath();ctx.rect(0,this.top,w,this.bottom-this.top);ctx.clip();
     for(const row of this.rows){
@@ -243,7 +241,7 @@ export class LcdUiCanvas {
       ctx.fillStyle=row.selected?theme.selectedInk:theme.ink;
       let y=top+4;
       const width=row.width;
-      if(row.label){ctx.font=canvasFont(14,this.fontFamily,1);this.caption(row.label,theme.inset,y,width,row.align);y+=theme.line;}
+      if(row.label){ctx.font=canvasFont(14,browserFontFamily,1);this.caption(row.label,theme.inset,y,width,row.align);y+=theme.line;}
       if(row.image)ctx.drawImage(row.image,row.imageX,this.top+row.imageY-this.offset);
       if(row.item.kind==='gauge' && (row.item.maxValue??0)>0){
         ctx.fillStyle=theme.divider;ctx.fillRect(theme.inset,y,width,6);
@@ -290,7 +288,7 @@ export class LcdUiCanvas {
     ctx.restore();
     this.bar(this.bottom,theme.softbar,theme.softTop,theme.softBottom);
     ctx.fillStyle=theme.divider;ctx.fillRect(0,this.bottom,w,1);
-    ctx.fillStyle=theme.ink;ctx.font=canvasFont(15,this.fontFamily,1);
+    ctx.fillStyle=theme.ink;ctx.font=canvasFont(15,browserFontFamily,1);
     const left=this.menu!==null?'选择':this.order.length>2?'选项':this.commands[this.order[0]]?.label;
     const right=this.menu!==null?'返回':this.order.length>1?this.commands[this.order.at(-1)!].label:'';
     this.caption(left??'',theme.inset,this.bottom+4,w/2-theme.inset*2);

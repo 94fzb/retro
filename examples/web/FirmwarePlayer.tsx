@@ -2,11 +2,11 @@ import {useRef,useState,useEffect} from 'react';
 import {openHandsetDevices,createCanvasLcd,createToneOutput} from 'retro-software-runtime';
 import {parseFirmwareManifest,readFirmwarePackage,type FirmwareManifest} from 'retro-software-runtime/firmware';
 import {PhoneDisplay,canvasTouch} from './Controls';
-import {StandbyNetwork,useBrowserOnline,networkDescription} from './StandbyNetwork';
 import type {FirmwareControls,FirmwareNetwork} from './handsets';
 
 const model = 'rm303';
 const info = {name:'Nokia 5310 XpressMusic',family:'Nokia S40',files:'RM-303 同一版本的 .mcusw、.ppm_*、.image_* 各一份',detail:'通过原厂引导程序开机，用方向键和软键操作 S40。'};
+const names=['已注册','漫游','漫游','无服务','正在搜网','未搜网','无 SIM 卡',undefined,'无线已关闭','无服务（省电）','无覆盖','入网被拒绝'];
 type Part={name:string;url:string};
 export function FirmwarePlayer(){
   const [library,setLibrary]=useState<{rm303?:Part[]}>({}),[catalogError,setCatalogError]=useState('');
@@ -16,7 +16,6 @@ export function FirmwarePlayer(){
   const [status,setStatus]=useState('等待启动'),[log,setLog]=useState<string[]>([]),[warning,setWarning]=useState('');
   const canvas=useRef<HTMLCanvasElement>(null),current=useRef<AbortController|null>(null),inputs=useRef<FirmwareControls>({});
   const [radio,setRadio]=useState<FirmwareNetwork|null>(null);
-  const online=useBrowserOnline();
   useEffect(()=>{
     const controller=new AbortController();
     void fetch('firmware-catalog.json',{signal:controller.signal}).then(async r=>{
@@ -107,8 +106,7 @@ export function FirmwarePlayer(){
       <canvas hidden={!painted} ref={canvas} width={240} height={320} tabIndex={0} aria-label="固件 LCD"
         onPointerDown={e=>canvasTouch(e,'pointerPressed',inputs.current.touch)} onPointerMove={e=>canvasTouch(e,'pointerDragged',inputs.current.touch)}
         onPointerUp={e=>canvasTouch(e,'pointerReleased',inputs.current.touch)} onPointerCancel={e=>canvasTouch(e,'pointerReleased',inputs.current.touch)}/>
-      {running&&radio&&<StandbyNetwork state={radio} online={online}/>}
     </PhoneDisplay></div><p className="status" role="status">{status}</p>
-    {running&&radio&&<p className="firmware-radio">{networkDescription(radio,online)}</p>}
+    {running&&radio&&<p className="firmware-radio">{'SIM · '+radio.operator}{radio.registration!==undefined && ' · 固件报告'+(names[radio.registration]??'未知注册状态')}{radio.strength!==undefined && ' · 固件信号 '+radio.strength+'%'}</p>}
   </div></div>;
 }

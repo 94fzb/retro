@@ -1,4 +1,4 @@
-import {isRm303Standby, boardFor, loadFirmware, mapFlash, createRm303Machine} from 'retro-software-runtime/firmware';
+import {boardFor, loadFirmware, mapFlash, createRm303Machine} from 'retro-software-runtime/firmware';
 import type {HandsetDevices,LcdFrame} from 'retro-software-runtime';
 
 export interface FirmwareControls {
@@ -9,7 +9,6 @@ export interface FirmwareNetwork {
   operator:string;
   registration:number|undefined;
   strength:number|undefined;
-  standby:boolean;
 }
 interface FirmwareHost {
   network(state:FirmwareNetwork):void;
@@ -53,7 +52,7 @@ export async function runFirmware(files:File[],host:FirmwareHost) {
     host.controls({key:(key,down)=>edges.push({key:softKeys[key]??key,down})});
     window.addEventListener('pagehide',flush);
     let nextYield=0,lastPaint=0,lastSync=0,civilDay:number|undefined;
-    let nextNetworkQuery=5000, standby=false, lastNetwork:FirmwareNetwork|undefined;
+    let nextNetworkQuery=5000, lastNetwork:FirmwareNetwork|undefined;
     let epoch=performance.now()-machine.elapsedMs, lastReport=0;
     while(!host.signal.aborted) {
       const now=performance.now();
@@ -77,13 +76,12 @@ export async function runFirmware(files:File[],host:FirmwareHost) {
       const state=await machine.runSlice(150000);
       const lcd=machine.display();
       if(lcd.written!==lastPaint){
-        standby=isRm303Standby(lcd.rgba);
         host.frame({width:lcd.width,height:lcd.height,pixels:lcd.rgba});
         lastPaint=lcd.written;
       }
       const registration=machine.networkRegistration, strength=machine.signalStrengthPercent;
-      if(!lastNetwork||lastNetwork.standby!==standby||lastNetwork.registration!==registration||lastNetwork.strength!==strength){
-        lastNetwork={operator:host.devices.sim.operatorName,standby,registration,strength};
+      if(!lastNetwork||lastNetwork.registration!==registration||lastNetwork.strength!==strength){
+        lastNetwork={operator:host.devices.sim.operatorName,registration,strength};
         host.network(lastNetwork);
       }
       if(now>=lastReport){

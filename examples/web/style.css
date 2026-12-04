@@ -43,5 +43,4 @@ summary{cursor:pointer}.events{font: .85rem/1.5 monospace;overflow-wrap:anywhere
 .player-settings::backdrop{background:#12231ed1}
 .player-settings fieldset{display:grid;gap:.65rem;margin:1rem 0;padding:.8rem;border:1px solid #bfd0c9;border-radius:5px}
 .player-settings label{display:flex;gap:.5rem;align-items:center}.player-settings select{width:auto;flex:1}
-.nokia5310-lcd .device canvas.standby-network{position:absolute;inset:0;height:100%;width:100%;pointer-events:none}
 .firmware-radio{font-size:.82rem;margin:.2rem 0;color:#c9ded4}

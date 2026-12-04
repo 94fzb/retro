@@ -20,11 +20,8 @@ public final class ExampleServer {
 
     private final Map<String,Path> firmware = new HashMap<>();
     private final byte[] catalog;
-    private final Path fontDir;
 
     ExampleServer(Properties library) throws IOException {
-        String fonts = library.getProperty("s40.fontDir");
-        fontDir = fonts == null ? null : Path.of(fonts).toRealPath();
         StringJoiner parts = new StringJoiner(",", "[", "]");
         for (int i = 1; i <= 3; i++) {
             String file = library.getProperty("rm303." + i);
@@ -59,10 +56,6 @@ public final class ExampleServer {
                 LibraryProxy.firmware(request, path.substring("/firmware-library/".length()));
                 return;
             }
-            if (path.startsWith("/font-library/")) {
-                LibraryProxy.font(request, path.substring("/font-library/".length()));
-                return;
-            }
             if (path.startsWith("/hd-library/")) {
                 LibraryProxy.hd(request, path.substring("/hd-library/".length()));
                 return;
@@ -86,29 +79,6 @@ public final class ExampleServer {
                 request.getResponseHeaders().set("Content-Type", "application/octet-stream");
                 request.sendResponseHeaders(200, method.equals("HEAD") ? -1 : Files.size(part));
                 if (method.equals("GET")) Files.copy(part, request.getResponseBody());
-                return;
-            }
-            if (local && fontDir != null && path.equals("/s40-fonts.css")) {
-                request.getResponseHeaders().set("Cache-Control", "private, no-store");
-                request.getResponseHeaders().set("Location", "/local-typography/s40.css");
-                request.sendResponseHeaders(302, -1);
-                return;
-            }
-            if (path.startsWith("/local-typography/")) {
-                String file = path.substring("/local-typography/".length());
-                if (!local || fontDir == null || !file.matches("s40[.]css|han[.]css|fonts/(sans|title)[.]woff|fonts/han-(common|[0-9]{4})[.]woff2")) {
-                    request.sendResponseHeaders(404, -1);
-                    return;
-                }
-                Path source = fontDir.resolve(file);
-                if (!Files.isRegularFile(source) || !source.toRealPath().startsWith(fontDir)) {
-                    request.sendResponseHeaders(404, -1);
-                    return;
-                }
-                request.getResponseHeaders().set("Cache-Control", "private, no-store");
-                request.getResponseHeaders().set("Content-Type", MIME.get(file.substring(file.lastIndexOf('.') + 1)));
-                request.sendResponseHeaders(200, method.equals("HEAD") ? -1 : Files.size(source));
-                if (method.equals("GET")) Files.copy(source, request.getResponseBody());
                 return;
             }
             if (path.equals("/")) path = "/index.html";

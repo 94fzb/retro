@@ -12,7 +12,7 @@
 
 `retro-software-runtime/nokia5310` 导出 React 组件 `Nokia5310`。将 LCD 作为 children 传入，宿主通过 `button(key)` 绑定物理按键。组件提供同一份机身图、屏幕开孔、键盘背光和触控热区。Java ME 与 RM-303 共用该组件，ZrLog 从 Maven 开发 JAR 读取相同的外壳资源。直接使用编译模块的宿主同时加载 `nokia5310.css`。
 
-`retro-software-runtime/lcdui` 提供 `LcdDisplay` 与 `LcdUiCanvas`。JAR 所见的 Form、List、TextBox、Alert 状态以及命令回调由 VM 管理。LCDUI 在逻辑像素坐标绘制内容、整行焦点、标题和软键，触摸命中使用相同坐标。宿主可加载自己的字体样式表。5310 优先使用 Nokia Sans S40 和 RM-303 中文字形，开发试玩页通过同源的 `font-library/` 读取 soft.pxmux.com 上的公开字库，缺失时使用设备字体。开发服务也可通过本地 properties 的 `s40.fontDir` 指向插件的 `src/runtime/s40`，仅回环试玩页读取其中的字库。字库就绪后重新测量换行。屏幕按实际显示密度重绘，宿主可用 `renderScale` 传入清晰绘制倍率。进入文本编辑时借用浏览器输入法。MIDlet 自绘 Canvas 的像素缓冲在切换表单后可以继续使用。
+`retro-software-runtime/lcdui` 提供 `LcdDisplay` 与 `LcdUiCanvas`。JAR 所见的 Form、List、TextBox、Alert 状态以及命令回调由 VM 管理。LCDUI 在逻辑像素坐标绘制内容、整行焦点、标题和软键，触摸命中使用相同坐标。Java ME 与 MRP 使用浏览器本机字体执行 Canvas 测量和绘制，Java 等宽字请求使用 monospace。屏幕按实际显示密度重绘，宿主可用 `renderScale` 传入清晰绘制倍率。进入文本编辑时借用浏览器输入法。MIDlet 自绘 Canvas 的像素缓冲在切换表单后可以继续使用。
 
 ## 网页示例
 
@@ -29,7 +29,7 @@ Maven 构建完成后运行 `java -jar target/retro-software-runtime-0.0.1-SNAPS
 
 开发 JAR 和 Vite 将 `hd-library/<sha256>.bin` 转发到 `https://soft.pxmux.com/attached/retro-hd/v1/`，并通过 `demos/bounce-tales.jar` 转发试玩用的游戏。静态托管试玩页时需配置这两个同源路径。
 
-手机固件页还支持按机型导入文件。Nokia S40 支持 RM-303 的 MCU、PPM 和 IMAGE 三件套，可在局域网 HTTP、localhost 和 HTTPS 下启动。固件签名校验与虚拟芯片优先使用 Web Crypto，普通 HTTP 下按需加载软件实现。09.42 待机屏在原厂搜网或无服务时显示虚拟 SIM 的运营商，信号格跟随浏览器在线状态。屏幕下方标明模拟来源和固件测量值。浏览器硬件区可单独读取模拟 SIM、检查电量来源、试听提示音。
+手机固件页还支持按机型导入文件。Nokia S40 支持 RM-303 的 MCU、PPM 和 IMAGE 三件套，可在局域网 HTTP、localhost 和 HTTPS 下启动。固件签名校验与虚拟芯片优先使用 Web Crypto，普通 HTTP 下按需加载软件实现。待机屏显示固件输出的原始 LCD。屏幕外的诊断信息列出虚拟 SIM 名称和固件报告的注册状态、信号强度。浏览器硬件区可单独读取模拟 SIM、检查电量来源、试听提示音。
 
 需要在开发电脑上一键启动已有原厂包时，可以在端口后传入一个 UTF-8 properties 文件。以 `rm303.1`、`rm303.2`、`rm303.3` 指向 MCU、PPM、IMAGE 的绝对路径。使用本机回环地址打开页面即可选择这些预设。本机预设和手动导入均可与网络镜像一起使用。
 

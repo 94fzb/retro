@@ -1,4 +1,4 @@
-import {workerFontFaces} from '../../platform/handset/font-faces';
+import {createTextCanvas} from '../handset/font';
 import { parseManifest, readJar } from './jar.js';
 import { VM } from './vm.js';
 import { installLibrary } from './library.js';
@@ -28,8 +28,7 @@ self.onmessage=async({data})=>{
   try{
     if(data.type==='load'){
       clearInterval(timer);
-      await workerFontFaces((self as unknown as DedicatedWorkerGlobalScope).fonts,data.fontFaces);
-      const jar=await readJar(data.bytes), measure=new OffscreenCanvas(1,1).getContext('2d')!;
+      const jar=await readJar(data.bytes), measure=createTextCanvas(1,1,data.language).getContext('2d')!;
       if(data.jad)Object.assign(jar.properties,parseManifest(data.jad));
       persistence=createSaveBridge((payload: any)=>send('store',payload));
       filePersistence=createSaveBridge(({requestId,stores}: {requestId: any; stores: any})=>send('files',{requestId,files:stores}));
@@ -47,7 +46,7 @@ self.onmessage=async({data})=>{
         commands:(commands: any[])=>send('commands',{commands}),
         image:(id: number,payload: unknown)=>send('image',{id,payload}),
         audio:(payload: any)=>send('audio',{audio:payload}),
-        createCanvas:(w: number,h: number)=>new OffscreenCanvas(w,h),
+        createCanvas:(w: number,h: number)=>createTextCanvas(w,h,data.language),
         decodeImage:(bytes: Uint8Array<ArrayBuffer>)=>createImageBitmap(new Blob([bytes])),
         store:(stores: any)=>persistence.write(stores),
         files:(files: any)=>filePersistence.write(files),
