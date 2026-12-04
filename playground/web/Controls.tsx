@@ -7,12 +7,19 @@ type Send = (key:string,down:boolean)=>void;
 type Bind = (key:string)=>ButtonHTMLAttributes<HTMLButtonElement>;
 const phoneKey = createPhoneKeyMap();
 const nesKeys = new Map(Object.entries({ArrowUp:'ArrowUp',ArrowDown:'ArrowDown',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight',z:'A',x:'B',Enter:'Start',Shift:'Select'}));
+// Clockwise from right in screen coordinates, with one key per active axis.
+const padDirections = [
+  ['ArrowRight', undefined], ['ArrowRight', 'ArrowDown'],
+  [undefined, 'ArrowDown'], ['ArrowLeft', 'ArrowDown'],
+  ['ArrowLeft', undefined], ['ArrowLeft', 'ArrowUp'],
+  [undefined, 'ArrowUp'], ['ArrowRight', 'ArrowUp'],
+] as const;
 
 export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyProfile,send:Send,enabled:boolean) {
   const handler=useRef(send);
   handler.current=send;
   const contacts=useRef(new Map<string,string>());
-  const padPointers=useRef(new Set<number>());
+  const padPointer=useRef<number|null>(null);
   function emit(key:string,down:boolean) {
     if(root.current?.dataset.layout==='game'){
       root.current.querySelector(`.player-keys [data-contact="${key}"]`)?.toggleAttribute('data-held',down);
@@ -31,7 +38,7 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
     if (key && ![...contacts.current.values()].includes(key)) emit(key,false);
   }
   const releaseAll=useCallback(()=>{
-    padPointers.current.clear();
+    padPointer.current=null;
     for(const source of contacts.current.keys()) release(source);
   },[]);
   useEffect(()=>{
@@ -81,29 +88,33 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
     if(key)press(source,key);
   }
   function movePad(event:PointerEvent<HTMLDivElement>) {
-    if(!padPointers.current.has(event.pointerId))return;
+    if(event.pointerId!==padPointer.current)return;
     const rect=event.currentTarget.getBoundingClientRect();
-    const x=(event.clientX-rect.left)/rect.width*2-1;
-    const y=(event.clientY-rect.top)/rect.height*2-1;
-    const ax=Math.abs(x), ay=Math.abs(y);
-    // A captured thumb keeps steering beyond the pad edge until it lifts or returns to centre.
-    const engaged=Math.max(ax,ay)>0.32;
-    const source='pad:'+event.pointerId;
-    updateAxis(source+':x',engaged&&ax>=ay*0.5?(x<0?'ArrowLeft':'ArrowRight'):undefined);
-    updateAxis(source+':y',engaged&&ay>=ax*0.5?(y<0?'ArrowUp':'ArrowDown'):undefined);
+    const x=event.clientX-(rect.left+rect.width/2);
+    const y=event.clientY-(rect.top+rect.height/2);
+    if(x===0 && y===0)return; // There is no new direction at the exact centre.
+
+    // PPSSPP Sticky D-Pad: four directions within 20% of the pad width, eight beyond.
+    const sectors=Math.hypot(x,y)<rect.width*0.2 ? 4 : 8;
+    const sector=Math.round(Math.atan2(y,x)*sectors/(2*Math.PI));
+    const octant=(sector*(8/sectors)+8)%8;
+    const [horizontal,vertical]=padDirections[octant];
+    updateAxis('pad:x',horizontal);
+    updateAxis('pad:y',vertical);
   }
   function releasePad(event:PointerEvent<HTMLDivElement>) {
-    padPointers.current.delete(event.pointerId);
-    release('pad:'+event.pointerId+':x');
-    release('pad:'+event.pointerId+':y');
+    if(event.pointerId!==padPointer.current)return;
+    padPointer.current=null;
+    release('pad:x');
+    release('pad:y');
   }
   const pad:HTMLAttributes<HTMLDivElement>={
     onPointerDown:event=>{
-      if(!enabled||event.button!==0)return;
+      if(!enabled||event.button!==0||padPointer.current!==null)return;
       event.preventDefault();
       root.current?.focus({preventScroll:true});
       event.currentTarget.setPointerCapture(event.pointerId);
-      padPointers.current.add(event.pointerId);
+      padPointer.current=event.pointerId;
       movePad(event);
     },
     onPointerMove:movePad,onPointerUp:releasePad,onPointerCancel:releasePad,onLostPointerCapture:releasePad,
