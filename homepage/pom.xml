@@ -1,0 +1,30 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.hibegin</groupId><artifactId>retro-software-homepage</artifactId><version>0.0.1-SNAPSHOT</version>
+  <name>Retro Software Homepage</name>
+  <licenses><license><name>Apache License, Version 2.0</name><url>https://www.apache.org/licenses/LICENSE-2.0</url></license></licenses>
+  <properties>
+    <retro.runtime.version>0.0.1-SNAPSHOT</retro.runtime.version>
+    <maven.compiler.release>17</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+  <dependencies>
+    <dependency><groupId>com.hibegin</groupId><artifactId>retro-software-runtime</artifactId><version>${retro.runtime.version}</version></dependency>
+  </dependencies>
+  <build>
+    <resources><resource><directory>site</directory><targetPath>META-INF/retro-homepage</targetPath></resource></resources>
+    <plugins>
+      <plugin><artifactId>maven-dependency-plugin</artifactId><version>3.7.0</version><executions><execution>
+        <id>unpack-runtime</id><phase>initialize</phase><goals><goal>unpack-dependencies</goal></goals>
+        <configuration><includeArtifactIds>retro-software-runtime</includeArtifactIds><includes>META-INF/retro-runtime/**</includes>
+          <overWriteSnapshots>true</overWriteSnapshots><outputDirectory>${project.build.directory}/runtime</outputDirectory></configuration>
+      </execution></executions></plugin>
+      <plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.6.3</version><executions>
+        <execution><id>install-ui</id><phase>generate-resources</phase><goals><goal>exec</goal></goals>
+          <configuration><executable>npm</executable><arguments><argument>ci</argument><argument>--no-audit</argument><argument>--no-fund</argument></arguments></configuration></execution>
+        <execution><id>build-ui</id><phase>generate-resources</phase><goals><goal>exec</goal></goals>
+          <configuration><executable>npm</executable><arguments><argument>run</argument><argument>build</argument></arguments></configuration></execution>
+      </executions></plugin>
+      <plugin><artifactId>maven-jar-plugin</artifactId><version>3.4.2</version><configuration><archive><manifest><mainClass>com.hibegin.retro.HomepageServer</mainClass></manifest></archive></configuration></plugin>
+    </plugins>
+  </build>
+</project>
