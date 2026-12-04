@@ -1,10 +1,10 @@
-# Retro Software Runtime
+# Retro Runtime
 
 在浏览器中运行 Java ME、MRP、NES 软件及支持的手机固件。宿主负责选择文件、显示操作界面、保存用户设置和配置网络服务。运行器接收软件字节和运行参数。各机型共用浏览器的 microSD、电量、LCD 和音频接口。
 
 ## 本地 Maven 开发
 
-需要 JDK 17 或更新版本、Node.js 22.12 或更新版本及 npm。在此目录运行 `./mvnw install`（Windows 使用 `mvnw.cmd install`）。Maven 编译浏览器模块、生成 TypeScript 类型声明并运行内核测试，再将开发 JAR 安装到本机 Maven 仓库。内部坐标为 `com.hibegin:retro-software-runtime:0.0.1-SNAPSHOT`。
+需要 JDK 17 或更新版本、Node.js 22.12 或更新版本及 npm。在仓库根目录运行 `./mvnw -pl runtime install`（Windows 使用 `mvnw.cmd -pl runtime install`）。Maven 编译浏览器模块、生成 TypeScript 类型声明并运行内核测试，再将开发 JAR 安装到本机 Maven 仓库。内部坐标为 `com.hibegin:retro-software-runtime:0.0.1-SNAPSHOT`。
 
 浏览器模块位于 JAR 中的 `META-INF/retro-runtime/browser/`。将该目录完整挂载到同源静态路径，保留 Worker、Wasm 和模块的相对位置。宿主从 `runtime.js` 导入 J2ME、MRP、NES 和设备接口，从 `firmware.js` 导入机型接口。JAR 包含这些接口的 TypeScript 源码、ARM 适配源码和第三方许可，以供集成开发使用。
 
@@ -20,7 +20,7 @@
 
 `createPhoneKeyMap()` 返回将 `KeyboardEvent.key` 转成手机物理键名的函数。Enter 对应中键，Q/F1 对应左软键，E/F2/Backspace 对应右软键。软键执行屏幕当时标注的命令。宿主可传入覆盖项，例如 `createPhoneKeyMap({a: 'SoftLeft', q: null})`，并自行处理输入框和浏览器快捷键。
 
-[项目主页](homepage/README.md) 以静态文件介绍运行库并链接到官方 Playground。[Playground](playground/README.md) 提供在线试玩、硬件验证和同源资源转发，用户也可自行部署同一份可执行 JAR。运行 `./mvnw -f build/pom.xml clean package` 可构建 runtime 与 Playground。Playground 和 ZrLog 插件通过 Maven 引用运行库。
+[项目主页](../homepage/README.md) 以静态文件介绍运行库并链接到官方 Playground。[Playground](../playground/README.md) 提供在线试玩、硬件验证和同源资源转发，用户也可自行部署同一份可执行 JAR。运行 `./mvnw clean package` 可构建 runtime 与 Playground。Playground 和 ZrLog 插件通过 Maven 引用运行库。
 
 ## 共享 microSD
 

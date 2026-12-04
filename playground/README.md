@@ -1,4 +1,4 @@
-# Retro Software Playground
+# Retro Playground
 
 官方试玩站与私有部署使用同一个可执行 JAR。运行需要 Java 17 或更新版本。
 
@@ -8,7 +8,7 @@ java -jar retro-software-playground-0.0.1-SNAPSHOT.jar
 
 浏览器打开 http://localhost:6068/ 。服务绑定 0.0.0.0。首个参数可指定端口，第二个参数可指定含有 rm303.1、rm303.2、rm303.3 的本地固件预设文件。本机回环地址可以访问这些预设。在线试玩资源通过本服务向 soft.pxmux.com 转发请求。
 
-从源码构建时，在仓库根目录运行 `./mvnw -f build/pom.xml clean package`。可执行 JAR 位于 `playground/target/`。
+从源码构建时，在仓库根目录运行 `./mvnw clean package`。可执行 JAR 位于 `playground/target/`。
 
 ## 体验与验证
 

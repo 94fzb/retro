@@ -1,14 +1,14 @@
 import {Button} from 'antd';
 import {ArrowRightOutlined, ToolOutlined} from '@ant-design/icons';
-import {PlatformCards} from '../shared/PlatformCards';
+import {PlatformCards} from '../../web/shared/PlatformCards';
 import {playgroundUrl} from './url';
-import handsetFace from '../../src/platform/handset/5310-case.svg?url';
+import handsetFace from '../../runtime/src/platform/handset/5310-case.svg?url';
 import bouncePreview from './assets/bounce-tales.png';
 
 export function Home(){
   return <>
     <section className="hero">
-      <div className="hero-copy"><h1>Retro Software<br/><em>Runtime</em></h1>
+      <div className="hero-copy"><h1>Retro<br/><em>Runtime</em></h1>
         <p>在浏览器里运行经典手机软件与游戏的开源运行库。</p>
         <div className="hero-detail">从 Java ME 和冒泡 MRP，到 NES 卡带和 Nokia S40 原厂固件，Web 应用可以通过 Runtime 接收按键、绘制画面、播放声音和读写存储卡。</div>
         <div className="hero-actions"><Button type="primary" size="large" href={playgroundUrl} icon={<ArrowRightOutlined/>}>打开 Playground</Button></div>

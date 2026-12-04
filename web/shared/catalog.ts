@@ -7,4 +7,4 @@ export const environments = {
   firmware:{name:'手机固件', format:'RM-303', icon:ApiOutlined, description:'从网络镜像或本地文件启动 Nokia 5310 原厂固件。'},
 } as const;
 export type Environment = keyof typeof environments;
-export const repository='https://github.com/94fzb/retro-software-runtime';
+export const repository='https://github.com/94fzb/retro';
