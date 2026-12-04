@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,type ButtonHTMLAttributes,type HTMLAttributes,type PointerEvent,type RefObject} from 'react';
 import {createPhoneKeyMap} from 'retro-software-runtime';
-import type {Platform} from './software';
+import type {GameActions,Platform} from './software';
 
 export type KeyProfile = Platform | 'firmware';
 type Send = (key:string,down:boolean)=>void;
@@ -20,6 +20,7 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
   handler.current=send;
   const contacts=useRef(new Map<string,string>());
   const padPointer=useRef<number|null>(null);
+  const waitingForPad=useRef(new Set<number>());
   function emit(key:string,down:boolean) {
     if(root.current?.dataset.layout==='game'){
       root.current.querySelector(`.player-keys [data-contact="${key}"]`)?.toggleAttribute('data-held',down);
@@ -43,6 +44,7 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
   }
   const releaseAll=useCallback(()=>{
     padPointer.current=null;
+    waitingForPad.current.clear();
     for(const source of contacts.current.keys()) release(source);
   },[]);
   useEffect(()=>{
@@ -91,15 +93,22 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
     release(source);
     return key!==undefined && press(source,key);
   }
-  function movePad(event:PointerEvent<HTMLDivElement>) {
-    if(event.pointerId!==padPointer.current)return;
-    const rect=event.currentTarget.getBoundingClientRect();
+  function movePad(event:PointerEvent<HTMLDivElement>,zone:Element) {
+    const waiting=waitingForPad.current.has(event.pointerId);
+    if(!waiting && event.pointerId!==padPointer.current)return;
+    const rect=zone.querySelector('.game-dpad')!.getBoundingClientRect();
     const x=event.clientX-(rect.left+rect.width/2);
     const y=event.clientY-(rect.top+rect.height/2);
+    const distance=Math.hypot(x,y);
+    if(waiting){
+      if(distance>rect.width/2)return;
+      padPointer.current=event.pointerId;
+      waitingForPad.current.clear();
+    }
     if(x===0 && y===0)return; // There is no new direction at the exact centre.
 
     // PPSSPP Sticky D-Pad: four directions within 20% of the pad width, eight beyond.
-    const sectors=Math.hypot(x,y)<rect.width*0.2 ? 4 : 8;
+    const sectors=distance<rect.width*0.2 ? 4 : 8;
     const sector=Math.round(Math.atan2(y,x)*sectors/(2*Math.PI));
     const octant=(sector*(8/sectors)+8)%8;
     const [horizontal,vertical]=padDirections[octant];
@@ -108,26 +117,36 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
     if(pressedX||pressedY)pulse(event.pointerType);
   }
   function releasePad(event:PointerEvent<HTMLDivElement>) {
+    waitingForPad.current.delete(event.pointerId);
     if(event.pointerId!==padPointer.current)return;
     padPointer.current=null;
     release('pad:x');
     release('pad:y');
   }
+  function startPad(event:PointerEvent<HTMLDivElement>) {
+    if(!enabled || event.button!==0)return;
+    const zone=event.currentTarget.querySelector('.game-steering');
+    if(!zone)return;
+    const rect=zone.getBoundingClientRect();
+    // Touch hit testing can snap a press just outside the LCD to the canvas.
+    // Decide ownership from the initial coordinates before the canvas captures it.
+    if(event.clientX<rect.left || event.clientX>=rect.right || event.clientY<rect.top || event.clientY>=rect.bottom)return;
+    event.stopPropagation();
+    event.preventDefault();
+    root.current?.focus({preventScroll:true});
+    zone.setPointerCapture(event.pointerId);
+    if(padPointer.current!==null)return;
+    waitingForPad.current.add(event.pointerId);
+    movePad(event,zone);
+  }
   const pad:HTMLAttributes<HTMLDivElement>={
-    onPointerDown:event=>{
-      if(!enabled||event.button!==0||padPointer.current!==null)return;
-      event.preventDefault();
-      root.current?.focus({preventScroll:true});
-      event.currentTarget.setPointerCapture(event.pointerId);
-      padPointer.current=event.pointerId;
-      movePad(event);
-    },
-    onPointerMove:movePad,onPointerUp:releasePad,onPointerCancel:releasePad,onLostPointerCapture:releasePad,
+    onPointerMove:event=>movePad(event,event.currentTarget),
+    onPointerUp:releasePad,onPointerCancel:releasePad,onLostPointerCapture:releasePad,
   };
-  return {bind,pad,releaseAll};
+  return {bind,pad,startPad,releaseAll};
 }
 
-export function PlayerKeys({profile,bind,gameLayout,pad}:{profile:KeyProfile;bind:Bind;gameLayout:boolean;pad:HTMLAttributes<HTMLDivElement>}) {
+export function PlayerKeys({profile,bind,gameLayout,pad,gameActions}:{profile:KeyProfile;bind:Bind;gameLayout:boolean;pad:HTMLAttributes<HTMLDivElement>;gameActions?:GameActions}) {
   const nes=profile==='nes';
   const button=(key:string,label=key,caption=label)=><button type="button" key={key} data-contact={key} aria-label={label} {...bind(key)}>
     {gameLayout?<span className="game-key-face">{caption}</span>:caption}
@@ -138,11 +157,17 @@ export function PlayerKeys({profile,bind,gameLayout,pad}:{profile:KeyProfile;bin
       return <button type="button" data-contact={key} aria-label={label} disabled={disabled} onClick={onClick}><span className="game-key-face">{icon}</span></button>;
     };
     return <div className="player-keys game-controls" role="group" aria-label="游戏手柄">
-      <div className="game-dpad" role="group" aria-label="十字方向键" {...pad}>
-        {arrow('ArrowUp','上','▲')}{arrow('ArrowLeft','左','◀')}{arrow('ArrowRight','右','▶')}{arrow('ArrowDown','下','▼')}
+      <div className="game-steering" {...pad}>
+        <div className="game-dpad" role="group" aria-label="十字方向键">
+          {arrow('ArrowUp','上','▲')}{arrow('ArrowLeft','左','◀')}{arrow('ArrowRight','右','▶')}{arrow('ArrowDown','下','▼')}
+        </div>
       </div>
       <div className="game-actions">
-        {button('Enter','中键','OK')}{button('SoftLeft','左软键')}{button('SoftRight','右软键')}
+        {button('SoftLeft','左软键')}{button('SoftRight','右软键')}
+        <div className="game-face-buttons">
+          {gameActions?.secondary&&button(gameActions.secondary.key,gameActions.secondary.label)}
+          {button('Enter',gameActions?gameActions.primaryLabel+'（中键）':'中键',gameActions?.primaryLabel??'OK')}
+        </div>
       </div>
     </div>;
   }

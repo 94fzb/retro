@@ -3,7 +3,7 @@ import {type RuntimeSettingsStore,type LcdUiCanvas,type LcdCommand,type UIScreen
 import {LcdDisplay} from 'retro-software-runtime/lcdui';
 import {Button,Flex,Upload} from 'antd';
 import {FolderOpenOutlined,PlayCircleOutlined,SettingOutlined} from '@ant-design/icons';
-import {openSoftware, programs, type Player, type Platform} from './software';
+import {openSoftware, programs, type GameActions, type Player, type Platform} from './software';
 import {canvasTouch} from './Controls';
 import {PlayerInstrument} from './PlayerInstrument';
 import type {TextInputRequest} from 'retro-software-runtime';
@@ -20,6 +20,7 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
   const display=useRef<LcdUiCanvas|null>(null);
   const canvas=useRef<HTMLCanvasElement>(null), player=useRef<Player|null>(null), current=useRef<AbortController|null>(null);
   const [status,setStatus]=useState('等待启动'),[title,setTitle]=useState(info.demo as string);
+  const [gameActions,setGameActions]=useState<GameActions>();
   const [active,setActive]=useState(false),[paused,setPaused]=useState(false),[busy,setBusy]=useState(false);
   const [screen,setScreen]=useState<UIScreen|null>(null),[commands,setCommands]=useState<LcdCommand[]>([]);
   const [editor,setEditor]=useState<TextInputRequest|null>(null);
@@ -42,7 +43,7 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
       const session=await openSoftware(platform,file,{
         width,height,settings,
         canvas:canvas.current!,signal,
-        ready(name){setActive(true);setTitle(name);setStatus('运行中');canvas.current?.focus({preventScroll:true});},
+        ready(name,actions){setGameActions(actions);setActive(true);setTitle(name);setStatus('运行中');canvas.current?.focus({preventScroll:true});},
         end(text){if(!signal.aborted)stop(text);}, note(text){if(!signal.aborted)setStatus(text);},
         screen:setScreen,commands:setCommands,editor:setEditor,artStatus:setArtStatus,
       });
@@ -83,7 +84,7 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
       </div>}
     </div>
     <PlayerInstrument profile={platform} name={info.name} title={active?title:info.format} active={active}
-      gameKeyVibration={preferences.j2me.gameKeyVibration!==false}
+      gameKeyVibration={preferences.j2me.gameKeyVibration!==false} gameActions={gameActions}
       lit={active} enabled={active&&!paused&&!editor} send={input} width={size[0]} height={size[1]}
       status={<><p className="status" role="status">{status}</p>
         {platform==='java'&&preferences.display.imageMode==='hd'&&artStatus&&<p role="status">{artStatus}</p>}</>}>
