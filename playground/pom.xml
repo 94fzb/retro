@@ -27,4 +27,16 @@
       <plugin><artifactId>maven-jar-plugin</artifactId><version>3.4.2</version><configuration><archive><manifest><mainClass>com.hibegin.retro.PlaygroundServer</mainClass></manifest></archive></configuration></plugin>
     </plugins>
   </build>
+  <profiles>
+    <profile>
+      <id>lambda</id>
+      <build><plugins><plugin>
+        <artifactId>maven-assembly-plugin</artifactId><version>3.7.1</version>
+        <executions><execution>
+          <id>package-function</id><phase>package</phase><goals><goal>single</goal></goals>
+          <configuration><descriptors><descriptor>lambda/assembly.xml</descriptor></descriptors></configuration>
+        </execution></executions>
+      </plugin></plugins></build>
+    </profile>
+  </profiles>
 </project>
