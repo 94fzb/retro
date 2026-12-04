@@ -4,7 +4,7 @@
   <name>Retro Software Homepage</name>
   <licenses><license><name>Apache License, Version 2.0</name><url>https://www.apache.org/licenses/LICENSE-2.0</url></license></licenses>
   <properties>
-    <retro.runtime.version>0.0.1-SNAPSHOT</retro.runtime.version>
+    <retro.runtime.version>${project.version}</retro.runtime.version>
     <maven.compiler.release>17</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
   <dependencies>

@@ -4,16 +4,16 @@ Retro Software 的独立项目首页和开发验证应用。可以在线运行 J
 
 ## 本地启动
 
-准备 JDK 17+、Node.js 22.12+ 和 npm。首次使用时在 runtime 源码目录运行 `./mvnw clean install`。在本工程运行以下命令。
+准备 JDK 17+、Node.js 22.12+ 和 npm。在仓库根目录运行以下命令，一次构建运行库和主页。
 
 ```sh
-./mvnw clean package
-java -jar target/retro-software-homepage-0.0.1-SNAPSHOT.jar
+./mvnw -f build/pom.xml clean package
+java -jar homepage/target/retro-software-homepage-0.0.1-SNAPSHOT.jar
 ```
 
 访问 http://localhost:6068/ 。服务绑定 0.0.0.0。局域网设备使用服务器 IP 访问。第一个命令行参数可指定端口，第二个可指定本地固件预设 properties 文件，使用 rm303.1、rm303.2 和 rm303.3 指向 MCU、PPM 和 IMAGE。本机回环地址可以读取这些预设。
 
-Maven 解析 `com.hibegin:retro-software-runtime:0.0.1-SNAPSHOT`，应用编译时使用 JAR 中的模块和类型声明。开发前端时运行 `./mvnw initialize`、`npm ci`、`npm run dev`。开发 JAR 与 Vite 服务都对网络固件、试玩游戏和 AI 素材提供同源转发，数据来自 soft.pxmux.com。
+Maven 解析 `com.hibegin:retro-software-runtime:0.0.1-SNAPSHOT`，应用编译时使用 JAR 中的模块和类型声明。单独开发前端时，在仓库根目录运行 `./mvnw install`，然后进入 `homepage/` 运行 `../mvnw initialize`、`npm ci`、`npm run dev`。开发 JAR 与 Vite 服务都对网络固件、试玩游戏和 AI 素材提供同源转发，数据来自 soft.pxmux.com。
 
 ## 体验与验证
 
