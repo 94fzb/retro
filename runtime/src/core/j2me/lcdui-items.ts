@@ -34,7 +34,10 @@ export function installItems(vm: VM,{dirty,changed}: {dirty: any; changed: any})
   for(const [n,d]of [['setLabel','(Ljava/lang/String;)V'],['addCommand',`(L${U}Command;)V`],['setDefaultCommand',`(L${U}Command;)V`]] as const)N('Spacer',n,d,()=>vm.raise('java/lang/IllegalStateException','Spacer cannot have labels or commands'));
   for(const desc of ['(Ljava/lang/String;Ljava/lang/String;)V','(Ljava/lang/String;Ljava/lang/String;I)V'])N('StringItem','<init>',desc,(s,[label,value,mode=0])=>Object.assign(s,{label:text(label),text:text(value),appearance:appearance(mode)}));
   N('StringItem','setText','(Ljava/lang/String;)V',(s,[v])=>{s.text=text(v);dirty();});N('StringItem','getText','()Ljava/lang/String;',s=>s.text??null);
-  N('StringItem','getAppearanceMode','()I',s=>s.appearance||0);N('StringItem','setFont',`(L${U}Font;)V`,(s,[font])=>{s.font=font;dirty();});N('StringItem','getFont',`()L${U}Font;`,s=>s.font||vm.defaultFont);
+  const getFont=vm.findMethod(U+'Font','getFont',`(I)L${U}Font;`).fn;
+  const staticTextFont=getFont(null,[0]),inputTextFont=getFont(null,[1]);
+  const itemFont=(s: any)=>s.font||(instance(s,'StringItem')?staticTextFont:inputTextFont);
+  N('StringItem','getAppearanceMode','()I',s=>s.appearance||0);N('StringItem','setFont',`(L${U}Font;)V`,(s,[font])=>{s.font=font;dirty();});N('StringItem','getFont',`()L${U}Font;`,itemFont);
 
   const mode=(n: number)=>{if(![1,2,3].includes(n))illegal('Invalid date input mode');return n;};
   const parts=(s: any)=>{const d=new Date(s.time+(s.zone.offset==null?0:s.zone.offset*60000)),p=s.zone.offset==null?'get':'getUTC';return (['FullYear','Month','Date','Hours','Minutes'] as const).map(k=>d[`${p}${k}`]() );};
@@ -64,9 +67,9 @@ export function installItems(vm: VM,{dirty,changed}: {dirty: any; changed: any})
     }
     if(time!==s.time){s.time=time;changed(s);}return true;
   };
-  const fontModel=(f: any)=>({face:f.face,style:f.style,size:f.size});
-  const fontHeight=(s: any)=>vm.findMethod(U+'Font','getHeight','()I').fn(s.font||vm.defaultFont,[]);
-  const measure=(s: any,value: any)=>vm.findMethod(U+'Font','stringWidth','(Ljava/lang/String;)I').fn(s.font||vm.defaultFont,[value||'']);
+  const fontModel=(s: any)=>{const {face,style,size}=itemFont(s);return {face,style,size};};
+  const fontHeight=(s: any)=>vm.findMethod(U+'Font','getHeight','()I').fn(itemFont(s),[]);
+  const measure=(s: any,value: any)=>vm.findMethod(U+'Font','stringWidth','(Ljava/lang/String;)I').fn(itemFont(s),[value||'']);
   const size=(s: any)=>{
     if(s.minimumSize)return {minimum:s.minimumSize,preferred:s.minimumSize.map((v: any,i: number)=>Math.max(v,s.preferredSize?.[i]??v))};
     const line=fontHeight(s),max=Math.max(1,vm.width-12),label=s.label?line+3:0;
@@ -86,5 +89,5 @@ export function installItems(vm: VM,{dirty,changed}: {dirty: any; changed: any})
     if(instance(s,'DateField'))return {kind:'date',text:dateText(s),mode:s.mode};
     return null;
   };
-  return {snapshot,model,dateInput,size,fontModel};
+  return {snapshot,model,dateInput,size,fontModel,itemFont};
 }

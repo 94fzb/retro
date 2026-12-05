@@ -1,6 +1,7 @@
 import {lazy,Suspense} from 'react';
 import {createRuntimeSettings} from 'retro-software-runtime';
 import 'retro-software-runtime/nokia5310.css';
+import 'retro-software-runtime/lcdui.css';
 import 'retro-software-runtime/player.css';
 import {SoftwarePlayer} from './SoftwarePlayer';
 import {WorkbenchTools} from './WorkbenchTools';

@@ -1,2 +1,20 @@
 .lcd-ime{position:absolute;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none;font-size:16px}
 .lcd-display{touch-action:none}
+
+/* System LCDUI colours follow the 5310 handset. Canvas text uses browser fonts. */
+.lcd-display{
+  --midp-paper:var(--dialog-paper,#171717);
+  --midp-ink:var(--dialog-ink,#ededed);
+  --midp-accent:var(--s40-accent,#ff4343);
+  --midp-softkey:var(--s40-softkey-ink,var(--midp-accent));
+  --midp-selection-ink:var(--s40-selection-ink,#fff)
+}
+[data-theme="Nokia"] .lcd-display{
+  --midp-paper:var(--dialog-paper,#edf4fa);
+  --midp-ink:var(--dialog-ink,#132545);
+  --midp-accent:#fff;--midp-softkey:var(--s40-softkey-ink,#17243f);
+  --midp-bar-top:#2076ad;--midp-bar-bottom:#12436e;--midp-divider:#7895af;
+  --midp-softbar-top:#edf4fa;--midp-softbar-bottom:#bed6e8;
+  --midp-selection:#c1ddf0;--midp-selection-ink:#132545;
+  --midp-field:#fff;--midp-focus:#235d8d
+}

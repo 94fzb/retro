@@ -75,7 +75,7 @@ export function installLCDUI(vm: VM,{gameAction}: {gameAction: any}) {
     N(c,'append',`(Ljava/lang/String;L${U}Image;)I`,(s,[v,image])=>appendChoice(s,v,image));
     N(c,'insert',`(ILjava/lang/String;L${U}Image;)V`,(s,[i,value,image])=>{range(s,i,true);vm.nonnull(value);s.items.splice(i,0,string(value));s.images.splice(i,0,image);s.fonts.splice(i,0,null);s.flags.splice(i,0,false);if(s.type!==2){if(s.selected<0)choose(s,0,true);else if(i<=s.selected)s.selected++;}dirty();});
     N(c,'getImage',`(I)L${U}Image;`,(s,[i])=>{range(s,i);return s.images[i]||null;});
-    N(c,'getFont',`(I)L${U}Font;`,(s,[i])=>{range(s,i);return s.fonts[i]||vm.defaultFont;});
+    N(c,'getFont',`(I)L${U}Font;`,(s,[i])=>{range(s,i);return s.fonts[i]||extras.itemFont(s);});
     N(c,'setFont',`(IL${U}Font;)V`,(s,[i,font])=>{range(s,i);s.fonts[i]=font;dirty();});
     N(c,'setFitPolicy','(I)V',(s,[policy])=>{if(![0,1,2].includes(policy))vm.raise('java/lang/IllegalArgumentException');s.fitPolicy=policy;dirty();});N(c,'getFitPolicy','()I',s=>s.fitPolicy);
     N(c,'size','()I',s=>s.items.length);N(c,'getString','(I)Ljava/lang/String;',(s,[i])=>{range(s,i);return s.items[i];});
@@ -105,7 +105,7 @@ export function installLCDUI(vm: VM,{gameAction}: {gameAction: any}) {
     if(vm.instance(item,U+'Gauge'))return {...common,id:item.id,kind:'gauge',label:item.label||'',value:item.value,maxValue:item.maxValue,interactive:item.interactive,text:item.maxValue===-1?(item.value<2?'等待中…':'处理中…'):`${item.value} / ${item.maxValue}`};
     if(vm.instance(item,U+'TextField')||vm.instance(item,U+'TextBox'))return {...common,id:item.id,kind:'text',label:item.label||'',text:item.text,maxSize:item.maxSize,constraints:item.constraints,caret:item.caret};
     if(vm.instance(item,U+'ChoiceGroup')||vm.instance(item,U+'List'))return {...common,id:item.id,kind:'choice',label:item.label||'',options:item.items,flags:item.flags,type:item.type,selected:item.selected,images:item.images.map((i: any)=>i?.id||null),fonts:item.fonts.map((f: any)=>f?{size:f.size,style:f.style,face:f.face}:null),fitPolicy:item.fitPolicy};
-    return {...common,kind:'string',text:item.text||'',appearance:item.appearance||0,font:extras.fontModel(item.font||vm.defaultFont)};
+    return {...common,kind:'string',text:item.text||'',appearance:item.appearance||0,font:extras.fontModel(item)};
   };
   vm.uiModel=()=>{
     const s=vm.screen;if(!s||vm.instance(s,U+'Canvas'))return null;

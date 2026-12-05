@@ -124,9 +124,11 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   vm.pointer=(name: string,x,y)=>{if(vm.screen&&vm.instance(vm.screen,canvas))vm.event(vm.screen,name,'(II)V',[x,y]);};
   const font=U+'Font';
   vm.defaultFont={className:font,face:32,style:0,size:8};
+  const staticTextFont={...vm.defaultFont,face:0};
+  const inputTextFont={...staticTextFont,size:0};
   N(font,'getDefaultFont',`()L${font};`,()=>vm.defaultFont,true);
   N(font,'getFont',`(III)L${font};`,(_,[face,style,size])=>{if(![0,32,64].includes(face)||(style&~7)||![0,8,16].includes(size))vm.raise('java/lang/IllegalArgumentException');return {className:font,face,style,size};},true);
-  N(font,'getFont',`(I)L${font};`,(_,[specifier])=>{if(![0,1].includes(specifier))vm.raise('java/lang/IllegalArgumentException');return vm.defaultFont;},true);
+  N(font,'getFont',`(I)L${font};`,(_,[specifier])=>{if(![0,1].includes(specifier))vm.raise('java/lang/IllegalArgumentException');return specifier===0?staticTextFont:inputTextFont;},true);
   for(const [name,mask]of [['isPlain',0],['isBold',1],['isItalic',2],['isUnderlined',4]] as const)N(font,name,'()Z',s=>(mask?!!(s.style&mask):s.style===0)?1:0);
   const measure=(f: any,s: any)=>vm.host.measureText?vm.host.measureText(fontSpec(f).css,s):Math.ceil([...s].reduce((n,c)=>n+(c.charCodeAt(0)>255?1:.6),0)*fontSpec(f).size);
   N(font,'stringWidth','(Ljava/lang/String;)I',(s,[v])=>Math.ceil(measure(s,string(vm.nonnull(v)))));

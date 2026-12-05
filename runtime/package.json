@@ -15,6 +15,7 @@
       "types": "./src/lcdui.ts",
       "default": "./dist/lcdui.js"
     },
+    "./lcdui.css": "./dist/lcdui.css",
     "./nokia5310": {
       "types": "./src/platform/handset/nokia5310.tsx",
       "default": "./dist/nokia5310.js"
