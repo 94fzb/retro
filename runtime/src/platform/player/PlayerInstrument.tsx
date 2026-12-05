@@ -48,7 +48,7 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
         {expanded?'退出全屏':'全屏'}
       </button>
     </header>
-    <div className="stage">{shell?<Nokia5310 lit={lit} button={k=><button type="button" data-key={k.id}
+    <div className="stage">{shell?<Nokia5310 lit={lit} button={k=><button type="button" data-key={k.id} data-contact={k.id}
       className={k.className} aria-label={k.label} title={k.label} {...bind(k.id)}/>}>{lcd}</Nokia5310>:lcd}</div>
     {active&&layout!=='touch'&&(!shell||expanded)&&<PlayerKeys profile={profile} bind={bind} pad={pad} gameLayout={layout==='game'} gameActions={gameActions??gameActionsForJar(jarSha256)}/>}
     <div className="player-status">{status}</div>

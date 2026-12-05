@@ -1,9 +1,9 @@
-import {Fragment,type ReactNode} from 'react';
+import {Fragment,useId,useMemo,type ReactNode} from 'react';
 import {frontKeypad,musicKeys,volumeKeys,switches} from '../../core/handset/nokia5310-keys';
-import handsetFace from './5310-case.svg?url&no-inline';
+import {handsetFace, handsetKeyLegendMarkup, handsetKeypadLightMarkup} from './nokia5310-artwork';
 import './5310-keys.css';
 import './nokia5310.css';
-export {handsetFace,switches,musicKeys,volumeKeys};
+export {handsetFace,handsetKeypadLightMarkup,switches,musicKeys,volumeKeys};
 
 // Nokia's 2007 data sheet: 103.8 × 44.7 × 9.9 mm, 2.0-inch QVGA LCD.
 // https://www.manualslib.com/manual/409519/Nokia-5310-White.html
@@ -19,12 +19,13 @@ export function handsetAperture(containerWidth: number, homepage = false) {
 
 type PhysicalKey = typeof switches[number];
 export function HandsetControls({button, children}: {button: (key: PhysicalKey) => ReactNode; children?: ReactNode}) {
+  const lightId = useId();
+  const light = useMemo(() => ({__html: handsetKeypadLightMarkup(lightId)}), [lightId]);
   return <div className="phone-controls">{frontKeypad<ReactNode>(
     (name, keys) => <div key={name} className={name}>{keys}</div>,
     key => <Fragment key={key.id}>{button(key)}</Fragment>,
-  )}<svg className="keypad-light" viewBox="5.25 61 34.2 38.05" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-    <use href={handsetFace+'#keypad-light'}/>
-  </svg>{children}</div>;
+  )}<svg className="keypad-light" viewBox="5.25 61 34.2 38.05" preserveAspectRatio="none" aria-hidden="true" focusable="false"
+    dangerouslySetInnerHTML={light}/>{children}</div>;
 }
 
 // Widths of the printed groups in 5310-case.svg, on the common 76-unit line.
@@ -37,9 +38,8 @@ export function KeyLegend({ value }: { value: string }) {
   if (!width) return <span className="key-number">{value}</span>;
   const id = value === '*' ? 'star' : value === '#' ? 'hash' : value === '0' ? 'zero' : value;
   return <span className="key-number key-print"><span>{value}</span>
-    <svg aria-hidden="true" focusable="false" viewBox={'0 0 ' + width + ' 76'} fill="currentColor">
-      <use href={handsetFace + '#print-' + id}/>
-    </svg>
+    <svg aria-hidden="true" focusable="false" viewBox={'0 0 ' + width + ' 76'} fill="currentColor"
+      dangerouslySetInnerHTML={{__html: handsetKeyLegendMarkup(id)}}/>
   </span>;
 }
 

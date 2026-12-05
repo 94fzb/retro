@@ -4,5 +4,5 @@
 .nokia5310[data-lit=true]{--keypad-light:1}
 .nokia5310 .phone-controls .keypad{width:100%;max-width:none;margin:0}
 .nokia5310 :is(.phone-controls,.music-side-keys,.volume-side-keys) button{border:0;border-radius:3px;background:transparent;color:transparent;padding:0;margin:0;min-width:0;min-height:0;cursor:pointer;touch-action:none;user-select:none}
-.nokia5310 :is(.phone-controls,.music-side-keys,.volume-side-keys) button:active{background:var(--key-pressed-fill);box-shadow:var(--key-pressed-shadow)}
+.nokia5310 :is(.phone-controls,.music-side-keys,.volume-side-keys) button:is(:active,[data-pressed]){background:var(--key-pressed-fill);box-shadow:var(--key-pressed-shadow)}
 .nokia5310 button:focus-visible{outline:2px solid #ffc483;outline-offset:-2px}

@@ -2,7 +2,7 @@ import {Button} from 'antd';
 import {ArrowRightOutlined, ToolOutlined} from '@ant-design/icons';
 import {PlatformCards} from '../../web/shared/PlatformCards';
 import {playgroundUrl} from './url';
-import handsetFace from '../../runtime/src/platform/handset/5310-case.svg?url';
+import {handsetFace} from '../../runtime/src/platform/handset/nokia5310-artwork';
 import bouncePreview from './assets/bounce-tales.png';
 
 export function Home(){

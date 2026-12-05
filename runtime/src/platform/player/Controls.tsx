@@ -1,7 +1,6 @@
 import {useCallback,useEffect,useRef,type ButtonHTMLAttributes,type HTMLAttributes,type PointerEvent,type RefObject} from 'react';
 import {createPhoneKeyMap} from '../handset/keyboard';
-
-import type {GameActions,KeyProfile} from './profiles';
+import {playerKeyCode,type GameActions,type KeyProfile} from './profiles';
 
 type Send = (key:string,down:boolean)=>void;
 type Bind = (key:string)=>ButtonHTMLAttributes<HTMLButtonElement>;
@@ -22,9 +21,9 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
   const padPointer=useRef<number|null>(null);
   const waitingForPad=useRef(new Set<number>());
   function emit(key:string,down:boolean) {
-    if(root.current?.dataset.layout==='game'){
-      root.current.querySelector(`.player-keys [data-contact="${CSS.escape(key)}"]`)?.toggleAttribute('data-held',down);
-    }
+    root.current?.querySelectorAll(`[data-contact="${CSS.escape(key)}"]`).forEach(button=>{
+      button.toggleAttribute('data-pressed',down);
+    });
     handler.current(key,down);
   }
   function press(source:string,key:string) {
@@ -51,8 +50,12 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
     const node=root.current!;
     if (!enabled) return;
     function keyDown(event:KeyboardEvent) {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
-        (event.target as HTMLElement).closest('input,select,textarea,button,a,summary,[contenteditable]')) return;
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+      if (event.target instanceof Element) {
+        if (event.target.closest('input,select,textarea,[contenteditable]')) return;
+        const activatesControl=event.key==='Enter'||event.key===' ';
+        if (activatesControl && event.target.closest('button,a,summary')) return;
+      }
       const key=profile==='nes'?nesKeys.get(event.key.length===1?event.key.toLowerCase():event.key):phoneKey(event.key);
       if (!key) return;
       event.preventDefault();
@@ -60,6 +63,7 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
     }
     const keyUp=(event:KeyboardEvent)=>release(event.code||event.key);
     const focusOut=(event:FocusEvent)=>{if(!node.contains(event.relatedTarget as Node|null))releaseAll();};
+    const visibilityChange=()=>{if(document.hidden)releaseAll();};
     if (keyboard) {
       node.addEventListener('keydown',keyDown);
       window.addEventListener('keyup',keyUp);
@@ -67,6 +71,7 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
     node.addEventListener('focusout',focusOut);
     window.addEventListener('blur',releaseAll);
     window.addEventListener('resize',releaseAll);
+    document.addEventListener('visibilitychange',visibilityChange);
     return ()=>{
       releaseAll();
       node.removeEventListener('keydown',keyDown);
@@ -74,6 +79,7 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
       window.removeEventListener('keyup',keyUp);
       window.removeEventListener('blur',releaseAll);
       window.removeEventListener('resize',releaseAll);
+      document.removeEventListener('visibilitychange',visibilityChange);
     };
   },[root,profile,enabled,releaseAll,keyboard]);
   const bind:Bind=key=>({
@@ -150,13 +156,14 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
 
 export function PlayerKeys({profile,bind,gameLayout,pad,gameActions}:{profile:KeyProfile;bind:Bind;gameLayout:boolean;pad:HTMLAttributes<HTMLDivElement>;gameActions?:GameActions}) {
   const nes=profile==='nes';
-  const button=(key:string,label=key,caption=label)=><button type="button" key={key} data-contact={key} aria-label={label} {...bind(key)}>
+  const keyCode=(key:string)=>profile==='firmware'?undefined:playerKeyCode(profile,key);
+  const button=(key:string,label=key,caption=label)=><button type="button" key={key} data-contact={key} data-phone-key={keyCode(key)} aria-label={label} {...bind(key)}>
     {gameLayout?<span className="game-key-face">{caption}</span>:caption}
   </button>;
   if(gameLayout){
     const arrow=(key:string,label:string,icon:string)=>{
       const {disabled,onClick}=bind(key);
-      return <button type="button" data-contact={key} aria-label={label} disabled={disabled} onClick={onClick}><span className="game-key-face">{icon}</span></button>;
+      return <button type="button" data-contact={key} data-phone-key={keyCode(key)} aria-label={label} disabled={disabled} onClick={onClick}><span className="game-key-face">{icon}</span></button>;
     };
     return <div className="player-keys game-controls" role="group" aria-label="游戏手柄">
       <div className="game-steering" {...pad}>
