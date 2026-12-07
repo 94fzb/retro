@@ -21,6 +21,6 @@ VITE_PLAYGROUND_URL=https://play.example.org/ npm run build:homepage
 | Actions variable `CLOUDFLARE_PAGES_PROJECT_NAME` | Retro 官网对应的 Pages 项目名 |
 | Actions secret `CF_ACCESS_TOKEN` | 该账户具有 Cloudflare Pages 编辑权限的令牌 |
 
-Cloudflare Account ID 固定在首页发布工作流中。
+首页发布脚本默认使用 Retro 的 Cloudflare Account ID。
 
-将 Pages 的生产分支设为 `main`，在 Actions 中选择 `main` 发布正式站点。其他分支按 Pages 项目的规则生成预览。本地发布时，构建后设置 `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_PAGES_PROJECT_NAME` 和 `CLOUDFLARE_API_TOKEN`，再运行 `bash homepage/deploy.sh`。
+将 Pages 的生产分支设为 `main`，在 Actions 中选择 `main` 发布正式站点。其他分支按 Pages 项目的规则生成预览。本地发布时，构建后设置 `CLOUDFLARE_PAGES_PROJECT_NAME` 和 `CLOUDFLARE_API_TOKEN`，再运行 `bash homepage/deploy.sh`。

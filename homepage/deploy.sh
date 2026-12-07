@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-: "${CLOUDFLARE_ACCOUNT_ID:?Set the Cloudflare account ID}"
+export CLOUDFLARE_ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-8847960d2258c84a600479efe2186da1}"
 : "${CLOUDFLARE_API_TOKEN:?Set the Cloudflare Pages API token}"
 : "${CLOUDFLARE_PAGES_PROJECT_NAME:?Set the Retro Pages project name}"
 if [[ ! -s site/index.html ]]; then
