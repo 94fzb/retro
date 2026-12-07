@@ -84,7 +84,7 @@ def check(command, directory, site, live_firmware):
 
         try:
             status, headers, html = invoke("/")
-            assert status == 200 and headers["content-type"].startswith("text/html") and b"Playground" in html
+            assert status == 200 and headers["content-type"].startswith("text/html") and "<title>在线试玩</title>" in html.decode()
             links = re.findall(r'(?:src|href)="([^"]+)"', html.decode())
             assets = {urljoin("/", link) for link in links}
             assert any(link.endswith(".js") for link in assets) and any(link.endswith(".css") for link in assets)
