@@ -38,6 +38,7 @@ interface MachineOptions {
   lcdTest?: {init: number; test: number};
 }
 const hex = (value: number) => '0x' + (value >>> 0).toString(16).padStart(8, '0');
+const cyclesPerMs = 235200;
 
 class BusStop extends Error {
   declare operation: string;
@@ -232,10 +233,12 @@ async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOpti
   let xtiControl: number, xtiSignals = 0;
   let fetched = 0, pc = entry, thumb = false, opcode = 0, stopped: any;
   let preparing = preparedSystem, configuration: number | undefined, initializationFetches = 0;
-  let sleepCycles = 0, wakeups = 0;
+  let elapsedPeripheralCycles = 0, wakeups = 0;
+  let waitingForInterrupt = false, sliceEndCycle = Infinity;
+  let hostEpoch: number | undefined;
   let observingLoop = false, batchedFetches = 0;
   const originalRam = new Map();
-  const now = () => initializationFetches + fetched + fetchState[pending] + sleepCycles;
+  const now = () => initializationFetches + fetched + fetchState[pending] + elapsedPeripheralCycles;
   function flushFetches() {
     if (!fetchState[pending]) return;
     fetched += fetchState[pending];
@@ -615,17 +618,24 @@ async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOpti
     return physical;
   }
   let enabled = false, prefetched: {address: number; word?: number; error?: unknown}[] = [];
+  function waitForIrq() {
+    // WFI can wake with the CPSR IRQ mask set. Keep the CPU asleep across
+    // browser slices so a key or RTC interrupt can wake it between deadlines.
+    while (!irqAsserted) {
+      const until = Math.min(nextDeviceCycle, sliceEndCycle);
+      if (!Number.isFinite(until)) throw sleeping;
+      elapsedPeripheralCycles += Math.max(0, until - now());
+      if (now() >= nextDeviceCycle) advanceDevices(now());
+      if (!irqAsserted && now() >= sliceEndCycle) return false;
+    }
+    wakeups++;
+    return true;
+  }
   const board = {
     wait_for_interrupt() {
       observingLoop = false;
-      // WFI can wake with the CPSR IRQ mask set. The guest restores its
-      // masks and takes the pending interrupt through its normal vector.
-      while (!irqAsserted) {
-        if (!Number.isFinite(nextDeviceCycle)) throw sleeping;
-        sleepCycles += Math.max(0, nextDeviceCycle - now());
-        advanceDevices(now());
-      }
-      wakeups++;
+      waitingForInterrupt = !waitForIrq();
+      if (waitingForInterrupt) cpu.yield_run();
     },
     configure_mmu(control: number, table: any, domains: any) {
       flushFetches();
@@ -726,9 +736,13 @@ async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOpti
   }
   let restarted = false, pendingPa: Promise<void>|undefined;
   function runCpu(limit: number) {
+    if (waitingForInterrupt) {
+      waitingForInterrupt = !waitForIrq();
+      if (waitingForInterrupt) return true;
+    }
     if (!options.virtualPa || preparing || lcdTest || limit < 256) return cpu.run(limit);
     const end = fetched + limit;
-    while (fetched < end) {
+    while (fetched < end && now() < sliceEndCycle) {
       const firstPc = cpu.register(15) >>> 0;
       const before = fetched, irq = cpu.irq_entries();
       const deadline = nextDeviceCycle;
@@ -772,6 +786,7 @@ async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOpti
           break;
         }
       } finally { observingLoop = false; }
+      if (waitingForInterrupt) break;
       const remaining = Math.min(batched ? 128 : 32768, end - fetched);
       if (remaining) {
         armFetchClock();
@@ -785,6 +800,27 @@ async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOpti
       }
     }
     return true;
+  }
+  function runBrowserCpu(limit: number) {
+    // Give RAP timers host time even when the phone executes fewer than
+    // 235.2M instructions per second. Stop at the first pending device event.
+    const host = performance.now(), current = now();
+    const epoch = host - current / cyclesPerMs;
+    hostEpoch = Math.max(hostEpoch ?? epoch, epoch - 16);
+    const target = Math.round((host - hostEpoch) * cyclesPerMs);
+    elapsedPeripheralCycles += Math.max(0, Math.min(target, nextDeviceCycle) - current);
+    // Bound WFI lookahead and return to the player's input and paint loop
+    // between CPU batches on slower devices.
+    sliceEndCycle = now() + 8 * cyclesPerMs;
+    try {
+      let remaining = limit;
+      do {
+        const batch = Math.min(remaining, 32768);
+        if (!runCpu(batch)) return false;
+        remaining -= batch;
+      } while (remaining > 0 && !waitingForInterrupt && now() < sliceEndCycle && performance.now() - host < 4);
+      return true;
+    } finally { sliceEndCycle = Infinity; }
   }
   function finishPa(call: any, result: any) {
     lastPaExecution = { address: paProgram.address, operation: call.operation, inputBytes: call.length,
@@ -803,8 +839,57 @@ async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOpti
         trace[(Math.max(fetched - trace.length, 0) + i) % trace.length]),
     };
   }
+  function run(limit = 100000, browserSlice = false) {
+    if (!Number.isInteger(limit) || limit <= 0 || limit > 1_000_000) throw new RangeError('无效的指令预算');
+    if (!stopped && !pendingPa) {
+      try {
+        cbus.advanceRtc(now() / 235200000);
+        const running = browserSlice ? runBrowserCpu(limit) : runCpu(limit);
+        if (!running) stopped = { reason: 'instruction' };
+      } catch (error) {
+        if (error === authRequest) {
+          if (requestedImage.verification === 'verified') {
+            if (requestedImage.name === 'MCUSW') romAuthenticated = true;
+            else dspAuthenticated = true;
+            cpu.return_from_service(1);
+          } else stopped = { reason: 'authentication', partition: requestedImage.name, detail: requestedImage.verification };
+        } else if (error === dispatchPa) {
+          if (paProgram.failure) stopped = { reason: 'authentication', partition: 'PA_CRYPT', detail: paProgram.failure };
+          else {
+            try {
+              const call = paCall;
+              if (root) {
+                pendingPa = runPaCryptOnDevice(arm, paProgram.unit, call, dram, root)
+                  .then(result => finishPa(call, result))
+                  .catch(error => { stopped = { reason: 'pa-service', detail: (error instanceof Error ? error.message : String(error)) }; })
+                  .finally(() => { pendingPa = undefined; });
+              } else finishPa(call, runPaCrypt(arm, paProgram.unit, call, dram));
+            } catch (error) { stopped = { reason: 'pa-service', detail: (error instanceof Error ? error.message : String(error)) }; }
+          }
+          paCall = undefined;
+        } else if (error === missingQuery) {
+          // PRIMAPP uses 2 for an unhandled selector. In this diagnostic
+          // only, exercise MCUSW's failure path without writing reply data.
+          rejectedQueries++;
+          cpu.return_from_service(2);
+        } else if (error === panelReady) {
+          testing = true;
+          // Mode 8 makes the original driver write three component ramps.
+          cpu.call_thumb(lcdTest!.test, 8, returnBreakpoint);
+        } else if (error === watchdogReset) stopped = { reason: 'watchdog' };
+        else if (error === softwareReset) stopped = { reason: 'reset', operation: 'write', address: 0x20032d14, width: 4, value: 2 };
+        else if (error === poweredOff) stopped = { reason: 'power-off' };
+        else if (error === sleeping) stopped = { reason: 'sleep' };
+        else if (error === testReturned) stopped = { reason: 'lcd-test', result: cpu.register(0) >>> 0 };
+        else if (error instanceof MmuFault) stopped = { reason: 'mmu', address: error.address, detail: (error instanceof Error ? error.message : String(error)) };
+        else if (error instanceof BusStop) stopped = { reason: 'bus', operation: error.operation, address: error.address, width: error.width, value: error.value };
+        else throw error;
+      }
+    }
+    return snapshot();
+  }
   return {
-    get elapsedMs() { return now() / 235200; },
+    get elapsedMs() { return now() / cyclesPerMs; },
     flushFlash() {
       cbus.saveRtc(now() / 235200000);
       storage?.flush();
@@ -839,58 +924,11 @@ async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOpti
       return { ...lastPaExecution, ...result };
     },
     async runSlice(limit: number|undefined) {
-      const state = this.run(limit);
+      const state = run(limit, options.browserClock);
       if (!pendingPa) return state;
       await pendingPa;
       return snapshot();
     },
-    run(limit = 100000) {
-      if (!Number.isInteger(limit) || limit <= 0 || limit > 1_000_000) throw new RangeError('无效的指令预算');
-      if (!stopped && !pendingPa) {
-        try {
-          cbus.advanceRtc(now() / 235200000);
-          if (!runCpu(limit)) stopped = { reason: 'instruction' };
-        } catch (error) {
-          if (error === authRequest) {
-            if (requestedImage.verification === 'verified') {
-              if (requestedImage.name === 'MCUSW') romAuthenticated = true;
-              else dspAuthenticated = true;
-              cpu.return_from_service(1);
-            } else stopped = { reason: 'authentication', partition: requestedImage.name, detail: requestedImage.verification };
-          } else if (error === dispatchPa) {
-            if (paProgram.failure) stopped = { reason: 'authentication', partition: 'PA_CRYPT', detail: paProgram.failure };
-            else {
-              try {
-                const call = paCall;
-                if (root) {
-                  pendingPa = runPaCryptOnDevice(arm, paProgram.unit, call, dram, root)
-                    .then(result => finishPa(call, result))
-                    .catch(error => { stopped = { reason: 'pa-service', detail: (error instanceof Error ? error.message : String(error)) }; })
-                    .finally(() => { pendingPa = undefined; });
-                } else finishPa(call, runPaCrypt(arm, paProgram.unit, call, dram));
-              } catch (error) { stopped = { reason: 'pa-service', detail: (error instanceof Error ? error.message : String(error)) }; }
-            }
-            paCall = undefined;
-          } else if (error === missingQuery) {
-            // PRIMAPP uses 2 for an unhandled selector. In this diagnostic
-            // only, exercise MCUSW's failure path without writing reply data.
-            rejectedQueries++;
-            cpu.return_from_service(2);
-          } else if (error === panelReady) {
-            testing = true;
-            // Mode 8 makes the original driver write three component ramps.
-            cpu.call_thumb(lcdTest!.test, 8, returnBreakpoint);
-          } else if (error === watchdogReset) stopped = { reason: 'watchdog' };
-          else if (error === softwareReset) stopped = { reason: 'reset', operation: 'write', address: 0x20032d14, width: 4, value: 2 };
-          else if (error === poweredOff) stopped = { reason: 'power-off' };
-          else if (error === sleeping) stopped = { reason: 'sleep' };
-          else if (error === testReturned) stopped = { reason: 'lcd-test', result: cpu.register(0) >>> 0 };
-          else if (error instanceof MmuFault) stopped = { reason: 'mmu', address: error.address, detail: (error instanceof Error ? error.message : String(error)) };
-          else if (error instanceof BusStop) stopped = { reason: 'bus', operation: error.operation, address: error.address, width: error.width, value: error.value };
-          else throw error;
-        }
-      }
-      return snapshot();
-    },
+    run(limit?: number) { return run(limit); },
   };
 }
