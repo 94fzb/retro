@@ -21,10 +21,19 @@
 .retro-player header{align-items:center}
 .retro-player header span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .retro-player header :is(button,select){border-color:#57746a;background:#264239;color:#e9f1ea;white-space:nowrap}
-.retro-player .firmware-appearance{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;margin-top:.75rem;font-size:.88rem}
-.retro-player .firmware-appearance select{max-width:100%;min-height:2.75rem;color:#e9f1ea;background:#264239;border-color:#57746a}
+.retro-player[data-mode=off]{container-type:inline-size}
+.retro-player .handset-appearance{display:flex;align-items:center;gap:.5rem;min-width:0;font:500 .86rem/1.4 system-ui,sans-serif}
+.retro-player .handset-appearance select{min-width:0;max-width:100%;min-height:2.5rem}
+@container (max-width:30rem){
+  .retro-player header:has(.handset-appearance){flex-wrap:wrap}
+  .retro-player .handset-appearance{order:1;flex-basis:100%}
+}
+.retro-player[data-mode=off] .nokia5310-lcd{display:grid;place-items:center;container-type:size}
+.retro-player[data-mode=off] .nokia5310-lcd .device{
+  width:min(100cqw,calc(100cqh * var(--lcd-ratio)));height:auto;aspect-ratio:var(--lcd-ratio)
+}
 .retro-player[data-appearance="5310-blue"] .nokia5310-face{filter:hue-rotate(215deg)}
-.retro-player[data-appearance=keypad][data-mode=off] .stage .device{width:min(240px,100%);aspect-ratio:var(--lcd-ratio);background:#1b2123}
+.retro-player[data-appearance=keypad][data-mode=off] .stage .device{display:flex;flex-direction:column;overflow:hidden;width:min(240px,100%);aspect-ratio:var(--lcd-ratio);background:#1b2123}
 .retro-player[data-appearance=keypad] .stage>[role=group],.retro-player[data-appearance=keypad] .stage>[role=group]>div{display:contents}
 :where(.retro-player) .keyboard-hint{font-size:.78rem;color:#afc6bc;margin-top:.5rem}
 :where(.retro-player) .player-keys{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:.6rem;width:min(100%,26rem);margin:.5rem auto}

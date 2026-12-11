@@ -2,7 +2,7 @@ import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {type RuntimeSettingsStore,type LcdUiCanvas,type LcdCommand,type UIScreen} from 'retro-software-runtime';
 import {LcdDisplay} from 'retro-software-runtime/lcdui';
 import {Button,Flex,Upload} from 'antd';
-import {FolderOpenOutlined,PlayCircleOutlined,SettingOutlined} from '@ant-design/icons';
+import {InboxOutlined,PlayCircleOutlined,SettingOutlined} from '@ant-design/icons';
 import {openSoftware, programs, type Player, type Platform} from './software';
 import {canvasTouch,PlayerInstrument,playerKeyCode} from 'retro-software-runtime/player';
 import type {TextInputRequest} from 'retro-software-runtime';
@@ -19,6 +19,7 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
   const [screen,setScreen]=useState<UIScreen|null>(null),[commands,setCommands]=useState<LcdCommand[]>([]);
   const [editor,setEditor]=useState<TextInputRequest|null>(null);
   const [artStatus,setArtStatus]=useState('');
+  const [fileError,setFileError]=useState('');
   useEffect(()=>()=>current.current?.abort(),[]);
   useEffect(()=>{
     if(active&&!screen&&!editor)canvas.current?.focus({preventScroll:true});
@@ -67,10 +68,20 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
         void start();
       }}>试玩《蹦球传说》AI 重绘版</Button>}
       <Button icon={<SettingOutlined aria-hidden="true"/>} onClick={()=>settings.open()}>运行设置</Button>
-      <Upload accept={'.'+info.format.toLowerCase()} showUploadList={false}
-        beforeUpload={file=>{void start(file);return Upload.LIST_IGNORE;}}>
-        <Button icon={<FolderOpenOutlined aria-hidden="true"/>}>打开本地 {info.format}</Button>
-      </Upload></Flex>
+      </Flex>
+      <Upload.Dragger className="package-drop" accept={'.'+info.format.toLowerCase()} showUploadList={false}
+        beforeUpload={file=>{
+          if(file.name.toLowerCase().endsWith('.'+info.format.toLowerCase())){
+            setFileError('');
+            void start(file);
+          }else setFileError('请选择 .'+info.format.toLowerCase()+' 文件');
+          return Upload.LIST_IGNORE;
+        }}>
+        <InboxOutlined aria-hidden="true"/>
+        <strong>拖入本地 {info.format}，或点击选择</strong>
+        <span>文件仅在当前浏览器中运行</span>
+      </Upload.Dragger>
+      {fileError&&<p role="alert">{fileError}</p>}
       {active && <div className="session-actions">
         <Button onClick={()=>{if(paused)player.current?.resume();else player.current?.pause();setPaused(!paused);setStatus(paused?'运行中':'已暂停');}}>{paused?'继续':'暂停'}</Button>
         <Button onClick={()=>stop('已退出')}>退出</Button>
@@ -82,8 +93,8 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
       lit={active} enabled={active&&!paused&&!editor} send={input} width={size[0]} height={size[1]}
       status={<><p className="status" role="status">{status}</p>
         {platform==='java'&&preferences.display.imageMode==='hd'&&artStatus&&<p role="status">{artStatus}</p>}</>}>
-        {!active&&platform!=='java'&&<div className="idle">等待软件画面</div>}
-        <canvas hidden={!active||!!screen} ref={canvas} style={{width:platform==='java'?'100%':size[0],maxWidth:'100%',imageRendering:platform==='nes'||!preferences.display.sharp?'pixelated':'auto'}} tabIndex={0} aria-label="软件屏幕"
+        {!active&&platform==='nes'&&<div className="idle">等待软件画面</div>}
+        <canvas hidden={!active||!!screen} ref={canvas} style={{width:platform==='nes'?size[0]:'100%',maxWidth:'100%',imageRendering:platform==='nes'||!preferences.display.sharp?'pixelated':'auto'}} tabIndex={0} aria-label="软件屏幕"
           onPointerDown={e=>canvasTouch(e,'pointerPressed',touch)} onPointerMove={e=>canvasTouch(e,'pointerDragged',touch)}
           onPointerUp={e=>canvasTouch(e,'pointerReleased',touch)} onPointerCancel={e=>canvasTouch(e,'pointerReleased',touch)}/>
         {active&&platform==='java'&&(screen||commands.length>0)&&<LcdDisplay width={size[0]} height={size[1]} renderScale={preferences.display.sharp?undefined:1} screen={screen??{id:0,title:'',kind:'form',selected:-1,items:[]}} commandsOnly={!screen}

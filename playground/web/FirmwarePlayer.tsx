@@ -5,10 +5,10 @@ import {canvasTouch,PlayerInstrument} from 'retro-software-runtime/player';
 import type {FirmwareControls,FirmwareNetwork} from './handsets';
 
 import {Alert,Button,Flex,Upload,type UploadFile} from 'antd';
-import {FolderOpenOutlined,PlayCircleOutlined} from '@ant-design/icons';
+import {InboxOutlined,PlayCircleOutlined} from '@ant-design/icons';
 
 const model = 'rm303';
-const info = {name:'Nokia 5310 XpressMusic',family:'Nokia S40',files:'RM-303 同一版本的 .mcusw、.ppm_*、.image_* 各一份',detail:'通过原厂引导程序开机，用方向键和软键操作 S40。'};
+const info = {name:'Nokia 5310 XpressMusic',family:'Nokia S40'};
 const names=['已注册','漫游','漫游','无服务','正在搜网','未搜网','无 SIM 卡',undefined,'无线已关闭','无服务（省电）','无覆盖','入网被拒绝'];
 type Part={name:string;url:string};
 export function FirmwarePlayer(){
@@ -91,7 +91,7 @@ export function FirmwarePlayer(){
   const preset=network?.model===model?network:null;
   const local=library[model];
   return <div className="workbench"><div className="instructions">
-    <h2>{info.name}</h2><p>{info.detail}</p>
+    <h2>启动 S40 固件</h2>
     <Flex gap="small" wrap>
     {preset?<Button type="primary" icon={<PlayCircleOutlined aria-hidden="true"/>} disabled={running} onClick={()=>void start(preset)}>启动网络镜像 · {preset.version}</Button>:
       loading?<p role="status">正在读取机型清单…</p>:<p>{catalogError||'此机型暂无网络镜像。'}</p>}
@@ -99,15 +99,13 @@ export function FirmwarePlayer(){
     {!preset&&!loading&&local?.length&&<Button disabled={running} onClick={()=>void start(local)}>启动本机预设</Button>}
     {running&&<Button onClick={()=>{stop();setStatus('已停止');}}>停止固件</Button>}
     </Flex>
-    <details key={model} open={!preset&&!local?.length&&!loading||undefined}><summary>导入自己的固件</summary>
-      <p>{info.files}。文件只在当前浏览器读取。</p>
-      <Flex vertical align="start" gap="small">
-        <Upload multiple disabled={running} fileList={selected} beforeUpload={()=>false} onChange={({fileList})=>setFiles(fileList)}>
-          <Button icon={<FolderOpenOutlined aria-hidden="true"/>} disabled={running}>选择固件文件</Button>
-        </Upload>
-        <Button disabled={running||!selected.length} onClick={()=>void start()}>运行所选固件</Button>
-      </Flex>
-    </details>
+    <Upload.Dragger className="package-drop" multiple disabled={running} fileList={selected}
+      beforeUpload={()=>false} onChange={({fileList})=>setFiles(fileList)}>
+      <InboxOutlined aria-hidden="true"/>
+      <strong>拖入本地固件，或点击选择</strong>
+      <span>同一版本的 RM-303 文件各一份<br/>.mcusw、.ppm_*、.image_*</span>
+    </Upload.Dragger>
+    {!!selected.length&&<Button disabled={running} onClick={()=>void start()}>运行所选固件</Button>}
     {!!log.length&&<details><summary>查看启动日志</summary><ul className="events">{log.map((entry,i)=><li key={i}>{entry}</li>)}</ul></details>}
     {warning&&<Alert type="warning" title={warning} showIcon/>}
   </div><PlayerInstrument profile="firmware" name={info.family} title="LCD" active={running} enabled={running}

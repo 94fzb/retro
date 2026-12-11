@@ -48,7 +48,7 @@ export function Nokia5310({children,button,lit=false,showCase=true}:{
   children:ReactNode;button:(key:PhysicalKey)=>ReactNode;lit?:boolean;showCase?:boolean;
 }){
   return <div className={showCase?'nokia5310':undefined} data-handset={showCase?'5310':undefined} data-lit={lit}
-    role="group" aria-label={showCase?'Nokia 5310 XpressMusic':'固件屏幕'}>
+    role="group" aria-label={showCase?'Nokia 5310 XpressMusic':'手机屏幕'}>
     {showCase&&<img className="nokia5310-face" src={handsetFace} alt="" draggable={false}/>}
     <div className={showCase?'nokia5310-lcd':undefined}>{children}</div>
     {showCase&&<>

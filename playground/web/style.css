@@ -6,15 +6,35 @@ body{margin:0}article{max-width:1100px;margin:auto;padding:0 clamp(16px,4vw,54px
 .masthead span{font-weight:700}.masthead a{font-size:.88rem}a{color:#155a4e;text-underline-offset:.2em}
 h1,h2,p{margin:0}h1{font-size:clamp(2.4rem,6vw,4rem);letter-spacing:-.055em;line-height:1.1;margin:2.4rem 0 .6rem}
 h2{line-height:1.25;font-size:clamp(1.4rem,3vw,2.05rem);letter-spacing:-.035em}.instructions p{color:#455e57}
-.workbench{display:grid;grid-template-columns:1fr 1fr;background:#fff;border:1px solid #bfd0c9;border-radius:12px;overflow:hidden}
-.instructions{padding:clamp(1rem,3.2vw,2.2rem)}.instructions p{margin:.7rem 0 1.3rem}.instructions>button{margin:0 .5rem .75rem 0}
+.workbench{
+  display:grid;grid-template-columns:minmax(18rem,.82fr) minmax(0,1.35fr);
+  align-items:start;gap:clamp(12px,2vw,28px)
+}
+.workbench>.instructions,.workbench>.retro-player[data-mode=off]{border:1px solid #cfd6d4;border-radius:12px}
+.workbench>.instructions{min-width:0;padding:clamp(16px,2.3vw,28px);background:#fff}
+.workbench>.instructions h2{font-size:clamp(1.35rem,2vw,1.7rem);margin-bottom:1rem}
+.workbench .package-drop{display:block;margin-top:1.25rem}
+.workbench .package-drop .ant-upload-drag{background:#f6f7fc;border-color:#abb4d2}
+.workbench .package-drop .ant-upload-drag-hover,.workbench .package-drop .ant-upload-drag:focus-within{background:#eef0ff;border-color:#394ecb}
+.workbench .package-drop .ant-upload-btn{min-height:9rem;padding:1.25rem .75rem}
+.workbench .package-drop .ant-upload-drag-container>*{display:block}
+.workbench .package-drop .anticon-inbox{color:#394ecb;font-size:1.7rem;margin-bottom:.5rem}
+.workbench .package-drop strong{color:#273146;font-weight:600}
+.workbench .package-drop strong+span{margin-top:.35rem;color:#596375;font-size:.8rem}
+.workbench .package-drop+.ant-btn{margin-top:.75rem}
+.workbench .retro-player[data-mode=off] .nokia5310{width:min(100%,clamp(10rem,calc(43svh - 9.5rem),17rem))}
+@media(max-width:720px){
+  .workbench{grid-template-columns:minmax(0,1fr)}
+  .workbench .package-drop .ant-upload-btn{min-height:7rem}
+  .workbench .retro-player[data-mode=off] .nokia5310{width:min(100%,17rem,33svh)}
+}
+.instructions p{margin:.7rem 0 1.3rem}.instructions>button{margin:0 .5rem .75rem 0}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #4381c9;outline-offset:2px}
 .file-label,.model-label{display:grid;gap:.45rem;margin:.8rem 0 1.2rem;font-weight:600}.file-label input{font-size:.88rem;width:100%;font-weight:400}
 input::file-selector-button{padding:.45rem .75rem;margin-right:.5rem;border:1px solid #9db5aa;background:#f3f6f5;border-radius:5px}
 .session-actions{display:flex;flex-wrap:wrap;gap:.5rem}.session-actions,details{border-top:1px solid #d9e1dd;padding-top:1rem;margin-top:1rem}
 summary{cursor:pointer}.events{font: .85rem/1.5 monospace;overflow-wrap:anywhere;padding-left:1.4rem}
 [hidden]{display:none!important}.idle{color:#9cb3a5;font-size:.92rem}.status{font-size:.88rem;overflow-wrap:anywhere}
-@media(max-width:720px){.workbench{grid-template-columns:1fr}}
 .firmware-radio{font-size:.82rem;margin:.2rem 0;color:#c9ded4}
 
 .tools-card{margin-top:1rem}
