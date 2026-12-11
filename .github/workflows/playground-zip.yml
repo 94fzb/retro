@@ -1,9 +1,17 @@
 name: Build Playground Lambda ZIP
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy the verified ZIP to playground-retro (us-west-1)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   package:
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     container: public.ecr.aws/amazonlinux/amazonlinux:2023
     timeout-minutes: 30
@@ -23,7 +31,40 @@ jobs:
       - name: Check Function URL streaming and embedded files from the ZIP
         run: python3 playground/lambda/check-native.py playground/target/*-lambda.zip playground/site
       - uses: actions/upload-artifact@v7
+        id: upload
         with:
           path: playground/target/*-lambda.zip
           archive: false
           if-no-files-found: error
+  deploy:
+    if: ${{ inputs.deploy }}
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    concurrency:
+      group: deploy-playground-retro-us-west-1
+      cancel-in-progress: false
+    steps:
+      - name: Download the verified ZIP from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.package.outputs.artifact_id }}
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > playground.zip
+      - name: Deploy to Lambda and verify the running code
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.PLAYGROUND_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.PLAYGROUND_AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: us-west-1
+          FUNCTION_NAME: playground-retro
+        shell: bash
+        run: |
+          expected=$(openssl dgst -sha256 -binary playground.zip | base64 -w0)
+          revision=$(aws lambda get-function-configuration --function-name "$FUNCTION_NAME" --query RevisionId --output text)
+          aws lambda update-function-code --function-name "$FUNCTION_NAME" --revision-id "$revision" \
+            --zip-file fileb://playground.zip --query CodeSha256 --output text
+          aws lambda wait function-updated-v2 --function-name "$FUNCTION_NAME"
+          actual=$(aws lambda get-function-configuration --function-name "$FUNCTION_NAME" --query CodeSha256 --output text)
+          test "$actual" = "$expected"
+          echo "Verified $AWS_REGION/$FUNCTION_NAME at $actual"
