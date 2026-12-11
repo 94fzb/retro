@@ -16,12 +16,18 @@ function savedAppearance(): HandsetAppearance {
   return '5310';
 }
 
+export interface PlayerDisplayControls {
+  appearance?: ReactNode;
+  fullscreenLayout?: ReactNode;
+}
+
 export interface PlayerInstrumentProps {
+  renderSettings?: (controls: PlayerDisplayControls) => ReactNode;
   readout?:ReactNode;
   profile:KeyProfile; name:string; title:string; active:boolean; enabled:boolean; lit:boolean;
   width:number; height:number; status:ReactNode; children:ReactNode; send:(key:string,down:boolean)=>void; gameKeyVibration?:boolean; gameActions?:GameActions; jarSha256?:string;
 }
-export function PlayerInstrument({profile,name,title,active,enabled,lit,width,height,status,children,readout,send,gameKeyVibration=true,gameActions,jarSha256}:PlayerInstrumentProps) {
+export function PlayerInstrument({profile,name,title,active,enabled,lit,width,height,status,children,readout,renderSettings,send,gameKeyVibration=true,gameActions,jarSha256}:PlayerInstrumentProps) {
   const root=useRef<HTMLDivElement>(null);
   const fullscreen=useRef<ReturnType<typeof createFullscreenController>|null>(null);
   const [mode,setMode]=useState<FullscreenMode>('off');
@@ -43,32 +49,35 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
   },[releaseAll]);
   useEffect(()=>{if(!active)void fullscreen.current?.exit();},[active]);
 
+  const appearanceControl=handset&&<label className="handset-appearance">手机外观
+    <select value={appearance} onChange={event=>{
+      releaseAll();
+      const next=event.target.value as HandsetAppearance;
+      setAppearance(next);
+      try { localStorage.setItem(appearanceKey,next); } catch { /* Keep the session selection. */ }
+    }}>
+      <option value="5310">5310 XpressMusic · 红色</option>
+      <option value="5310-blue">5310 XpressMusic · 蓝色</option>
+      <option value="keypad">通用键盘</option>
+    </select>
+  </label>;
+  const layoutControl=profile==='java'&&<select aria-label="全屏操作布局" value={javaLayout} onChange={event=>{
+    releaseAll();
+    setJavaLayout(event.target.value as typeof javaLayout);
+    if(!renderSettings)root.current?.focus({preventScroll:true});
+  }}>
+    <option value="touch">触屏模式</option>
+    <option value="game">游戏模式</option>
+    <option value="keypad">完整键盘</option>
+  </select>;
   const lcd=<div className="device">{children}</div>;
   return <div className="retro-player instrument" ref={root} tabIndex={-1} data-mode={mode} data-profile={profile} data-layout={layout} data-appearance={handset?appearance:undefined}
     onPointerDownCapture={layout==='game'?startPad:undefined}
     style={{'--lcd-ratio':width/height} as CSSProperties}>
     <header><strong>{name}</strong><span>{title}</span>{readout}
-      {expanded&&profile==='java'&&<select aria-label="全屏操作布局" value={javaLayout} onChange={event=>{
-        releaseAll();
-        setJavaLayout(event.target.value as typeof javaLayout);
-        root.current?.focus({preventScroll:true});
-      }}>
-        <option value="touch">触屏模式</option>
-        <option value="game">游戏模式</option>
-        <option value="keypad">完整键盘</option>
-      </select>}
-      {handset&&!expanded&&<label className="handset-appearance">手机外观
-        <select value={appearance} onChange={event=>{
-          releaseAll();
-          const next=event.target.value as HandsetAppearance;
-          setAppearance(next);
-          try { localStorage.setItem(appearanceKey,next); } catch { /* Keep the session selection. */ }
-        }}>
-          <option value="5310">5310 XpressMusic · 红色</option>
-          <option value="5310-blue">5310 XpressMusic · 蓝色</option>
-          <option value="keypad">通用键盘</option>
-        </select>
-      </label>}
+      {renderSettings
+        ? renderSettings({appearance:appearanceControl,fullscreenLayout:layoutControl})
+        : (expanded ? layoutControl : appearanceControl)}
       <button type="button" disabled={!active&&!expanded} aria-pressed={expanded}
         onClick={()=>{const control=fullscreen.current;if(control)void (expanded?control.exit():control.enter());}}>
         {expanded?'退出全屏':'全屏'}

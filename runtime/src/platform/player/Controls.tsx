@@ -132,7 +132,7 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
     release('pad:y');
   }
   function startPad(event:PointerEvent<HTMLDivElement>) {
-    if(!enabled || event.button!==0)return;
+    if(!enabled || event.button!==0 || !event.currentTarget.contains(event.target as Node))return;
     const zone=event.currentTarget.querySelector('.game-steering');
     if(!zone)return;
     const rect=zone.getBoundingClientRect();

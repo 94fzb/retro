@@ -3,12 +3,12 @@ import {type RuntimeSettingsStore,type LcdUiCanvas,type LcdCommand,type UIScreen
 import {FrameRate} from './FrameRate';
 import {LcdDisplay} from 'retro-software-runtime/lcdui';
 import {Button,Flex,Upload} from 'antd';
-import {InboxOutlined,PlayCircleOutlined,SettingOutlined} from '@ant-design/icons';
+import {InboxOutlined,PlayCircleOutlined} from '@ant-design/icons';
 import {openSoftware, programs, type Player, type Platform} from './software';
-import {canvasTouch,PlayerInstrument,playerKeyCode} from 'retro-software-runtime/player';
+import {canvasTouch,PlayerInstrument,playerKeyCode,type PlayerInstrumentProps} from 'retro-software-runtime/player';
 import type {TextInputRequest} from 'retro-software-runtime';
 
-export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:RuntimeSettingsStore}) {
+export function SoftwarePlayer({platform,settings,renderSettings}:{platform:Platform;settings:RuntimeSettingsStore}&Pick<PlayerInstrumentProps,'renderSettings'>) {
   const info=programs[platform];
   const frameListener=useRef<(() => void) | null>(null);
   const screenPainted=useCallback(()=>frameListener.current?.(),[]);
@@ -70,7 +70,6 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
         settings.update('display',{imageMode:'hd',sharp:true});
         void start();
       }}>试玩《蹦球传说》AI 重绘版</Button>}
-      <Button icon={<SettingOutlined aria-hidden="true"/>} onClick={()=>settings.open()}>运行设置</Button>
       </Flex>
       <Upload.Dragger className="package-drop" accept={'.'+info.format.toLowerCase()} showUploadList={false}
         beforeUpload={file=>{
@@ -91,7 +90,7 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
         {platform==='nes'&&<><Button disabled={busy} onClick={()=>void snapshot(true)}>保存即时存档</Button><Button disabled={busy} onClick={()=>void snapshot(false)}>读取即时存档</Button></>}
       </div>}
     </div>
-    <PlayerInstrument profile={platform} name={info.name} title={active?title:info.format} active={active}
+    <PlayerInstrument renderSettings={renderSettings} profile={platform} name={info.name} title={active?title:info.format} active={active}
       readout={active&&platform==='java'?<FrameRate listener={frameListener} paused={paused}/>:undefined}
       gameKeyVibration={preferences.j2me.gameKeyVibration!==false} jarSha256={jarSha256}
       lit={active} enabled={active&&!paused&&!editor} send={input} width={size[0]} height={size[1]}

@@ -55,8 +55,22 @@ summary{cursor:pointer}.events{font: .85rem/1.5 monospace;overflow-wrap:anywhere
 .settings-form .ant-slider{flex:1}.settings-form .ant-form-item:last-child{margin-bottom:0}
 .hardware-panels{display:grid;gap:12px}.hardware-panels code{font-family:ui-monospace,monospace}
 @media(max-width:520px){
-  .tools-card:not(.tools-shortcuts)>.ant-card-body{padding:14px}
+  .tools-card>.ant-card-body{padding:14px}
   .volume-usage{margin:0;max-width:none;flex-basis:100%}
   .file-manager .ant-table-cell{padding-inline:5px}
 }
 .game-fps{white-space:nowrap;font-size:.8rem;font-variant-numeric:tabular-nums}
+
+.workbench-settings{
+  position:fixed;inset:0 0 0 auto;width:min(30rem,100%);height:100dvh;max-width:none;max-height:none;
+  margin:0;border:0;padding:0;background:white;color:#1b2332;box-shadow:-8px 0 32px #19223820
+}
+.workbench-settings::backdrop{background:#10182366}
+.settings-panel{min-height:100%;padding:1.25rem clamp(16px,4vw,28px)}
+.settings-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:.5rem}
+.settings-heading h2{font-size:1.35rem}
+.player-preference{margin-bottom:1.25rem}
+.player-preference label{display:grid;gap:.5rem;font-size:.875rem}
+.player-preference select{font:inherit;width:100%;min-height:2.25rem;padding:0 .625rem;background:white;color:inherit;border:1px solid #c6cbd3;border-radius:6px}
+
+.site-header .header-links>a:first-child{display:inline-flex}

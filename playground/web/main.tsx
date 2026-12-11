@@ -20,7 +20,7 @@ function App(){
     document.title=bench?(route==='devices'?'硬件验证':environments[route as Environment].name)+' · 在线试玩':'在线试玩';
   },[route,bench]);
   return <ConfigProvider locale={zhCN} theme={{token:{colorPrimary:'#394ecb',borderRadius:8,fontFamily:'Inter, system-ui, sans-serif',colorText:'#1b2332'}}}>
-    <div className="site-wrap"><header className="site-header"><Logo/><div className="header-links"><a href="#devices">硬件验证</a>
+    <div className="site-wrap"><header className="site-header"><Logo/><div className="header-links">{!bench&&<a href="#devices">硬件验证</a>}
       <a className="source-link" href={repository}><GithubOutlined/><span>GitHub</span></a></div></header>
     <main>{bench?<Suspense fallback={<p role="status">正在打开试玩台…</p>}><Workbench page={route as Environment|'devices'} section={section}/></Suspense>:<Playground/>}</main>
     <footer className="site-footer"><span>怀旧运行库</span><div><a href="./LICENSE">Apache-2.0</a><a href="./THIRD_PARTY.md">第三方许可</a><a href="./NOTICE">NOTICE</a></div></footer></div>
