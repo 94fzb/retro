@@ -21,6 +21,11 @@
 .retro-player header{align-items:center}
 .retro-player header span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .retro-player header :is(button,select){border-color:#57746a;background:#264239;color:#e9f1ea;white-space:nowrap}
+.retro-player .firmware-appearance{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;margin-top:.75rem;font-size:.88rem}
+.retro-player .firmware-appearance select{max-width:100%;min-height:2.75rem;color:#e9f1ea;background:#264239;border-color:#57746a}
+.retro-player[data-appearance="5310-blue"] .nokia5310-face{filter:hue-rotate(215deg)}
+.retro-player[data-appearance=keypad][data-mode=off] .stage .device{width:min(240px,100%);aspect-ratio:var(--lcd-ratio);background:#1b2123}
+.retro-player[data-appearance=keypad] .stage>[role=group],.retro-player[data-appearance=keypad] .stage>[role=group]>div{display:contents}
 :where(.retro-player) .keyboard-hint{font-size:.78rem;color:#afc6bc;margin-top:.5rem}
 :where(.retro-player) .player-keys{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:.6rem;width:min(100%,26rem);margin:.5rem auto}
 :where(.retro-player) .navigation-keys,:where(.retro-player) .number-keys,:where(.retro-player) .nes-actions,:where(.retro-player) .side-keys{display:grid;gap:.25rem;grid-template-columns:repeat(3,minmax(0,1fr))}
