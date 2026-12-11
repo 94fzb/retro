@@ -19,7 +19,7 @@
 :where(.retro-player) .nokia5310-lcd canvas:focus{outline:0}
 @media(max-width:720px){:where(.retro-player) .stage{min-height:160px}}
 .retro-player header{align-items:center}
-.retro-player header span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.retro-player header>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .retro-player header :is(button,select){border-color:#57746a;background:#264239;color:#e9f1ea;white-space:nowrap}
 .retro-player[data-mode=off]{container-type:inline-size}
 .retro-player .handset-appearance{display:flex;align-items:center;gap:.5rem;min-width:0;font:500 .86rem/1.4 system-ui,sans-serif}
@@ -36,7 +36,16 @@
 .retro-player[data-appearance=keypad][data-mode=off] .stage .device{display:flex;flex-direction:column;overflow:hidden;width:min(240px,100%);aspect-ratio:var(--lcd-ratio);background:#1b2123}
 .retro-player[data-appearance=keypad] .stage>[role=group],.retro-player[data-appearance=keypad] .stage>[role=group]>div{display:contents}
 .retro-player .player-summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem 1rem;margin-top:.4rem;overflow-wrap:anywhere}
-:where(.retro-player) .keyboard-hint{font-size:.78rem;color:#afc6bc}
+.retro-player[data-mode=off] header{flex-wrap:wrap;justify-content:flex-end}
+.retro-player .control-help{flex:1 1 16rem;min-width:0}
+.retro-player .keyboard-hint{display:flex;flex-wrap:wrap;gap:.15rem .9rem}
+.retro-player .touch-hint{display:none}
+@media (hover:none) and (pointer:coarse){
+  .retro-player .touch-hint{display:block}
+  .retro-player .keyboard-hint{display:none}
+}
+.retro-player .keyboard-hint span{white-space:nowrap}
+.retro-player .session-title{min-width:0;font-size:.88rem}
 :where(.retro-player) .player-keys{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:.6rem;width:min(100%,26rem);margin:.5rem auto}
 :where(.retro-player) .navigation-keys,:where(.retro-player) .number-keys,:where(.retro-player) .nes-actions,:where(.retro-player) .side-keys{display:grid;gap:.25rem;grid-template-columns:repeat(3,minmax(0,1fr))}
 :where(.retro-player) .navigation-keys{grid-template-areas:"soft-left up soft-right" "left center right" "call down end"}

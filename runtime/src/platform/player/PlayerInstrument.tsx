@@ -24,7 +24,7 @@ export interface PlayerDisplayControls {
 export interface PlayerInstrumentProps {
   renderSettings?: (controls: PlayerDisplayControls) => ReactNode;
   readout?:ReactNode;
-  profile:KeyProfile; name:string; title:string; active:boolean; enabled:boolean; lit:boolean;
+  profile:KeyProfile; name:string; title?:string; active:boolean; enabled:boolean; lit:boolean;
   width:number; height:number; status:ReactNode; children:ReactNode; send:(key:string,down:boolean)=>void; gameKeyVibration?:boolean; gameActions?:GameActions; jarSha256?:string;
 }
 export function PlayerInstrument({profile,name,title,active,enabled,lit,width,height,status,children,readout,renderSettings,send,gameKeyVibration=true,gameActions,jarSha256}:PlayerInstrumentProps) {
@@ -70,11 +70,20 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
     <option value="game">游戏模式</option>
     <option value="keypad">完整键盘</option>
   </select>;
+  const keyHints=profile==='nes'
+    ? ['方向键移动','Z / X 对应 A / B','Enter 开始','Shift 选择']
+    : ['方向键移动','Enter 中键','Q / F1 左软键','E / F2 / Backspace 右软键'];
   const lcd=<div className="device">{children}</div>;
-  return <div className="retro-player instrument" ref={root} tabIndex={-1} data-mode={mode} data-profile={profile} data-layout={layout} data-appearance={handset?appearance:undefined}
+  return <div className="retro-player instrument" role="region" aria-label={name} ref={root} tabIndex={-1} data-mode={mode} data-profile={profile} data-layout={layout} data-appearance={handset?appearance:undefined}
     onPointerDownCapture={layout==='game'?startPad:undefined}
     style={{'--lcd-ratio':width/height} as CSSProperties}>
-    <header><strong>{name}</strong><span>{title}</span>{readout}
+    <header>
+      {expanded?<span>{title}</span>:
+        <div className="control-help">
+          <p className="keyboard-hint">{keyHints.map(hint=><span key={hint}>{hint}</span>)}</p>
+          <p className="touch-hint">{handset?'点方向键移动，点中键确认。左右软键对应屏幕下方的选项。':'点手柄方向键移动，Start 开始，A / B 操作。'}</p>
+        </div>}
+      {readout}
       {renderSettings
         ? renderSettings({appearance:appearanceControl,fullscreenLayout:layoutControl})
         : (expanded ? layoutControl : appearanceControl)}
@@ -84,9 +93,8 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
       </button>
     </header>
     <div className="player-summary">
+      {title&&<strong className="session-title">{title}</strong>}
       <div className="player-status">{status}</div>
-      <p className="keyboard-hint">{profile==='nes'?'方向键移动 · Z / X 对应 A / B · Enter 开始 · Shift 选择':
-        '方向键移动 · Enter 中键 · Q / F1 左软键 · E / F2 / Backspace 右软键'}</p>
     </div>
     <div className="stage">{handset?<Nokia5310 lit={lit} showCase={!plainKeypad} button={k=><button type="button" data-key={k.id} data-contact={k.id}
       className={k.className} aria-label={k.label} title={k.label} {...bind(k.id)}/>}>{lcd}</Nokia5310>:lcd}</div>

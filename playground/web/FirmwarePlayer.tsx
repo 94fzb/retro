@@ -108,7 +108,7 @@ export function FirmwarePlayer({renderSettings}:Pick<PlayerInstrumentProps,'rend
     {!!selected.length&&<Button disabled={running} onClick={()=>void start()}>运行所选固件</Button>}
     {!!log.length&&<details><summary>查看启动日志</summary><ul className="events">{log.map((entry,i)=><li key={i}>{entry}</li>)}</ul></details>}
     {warning&&<Alert type="warning" title={warning} showIcon/>}
-  </div><PlayerInstrument renderSettings={renderSettings} profile="firmware" name={info.family} title="LCD" active={running} enabled={running}
+  </div><PlayerInstrument renderSettings={renderSettings} profile="firmware" name={info.family} active={running} enabled={running}
     lit={running&&painted} send={(k,d)=>inputs.current.key?.(k,d)} width={240} height={320}
     status={<><p className="status" role="status">{status}</p>
     {running&&radio&&<p className="firmware-radio">{'SIM · '+radio.operator}{radio.registration!==undefined && ' · 固件报告'+(names[radio.registration]??'未知注册状态')}{radio.strength!==undefined && ' · 固件信号 '+radio.strength+'%'}</p>}</>}>

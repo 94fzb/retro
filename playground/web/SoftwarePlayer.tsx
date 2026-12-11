@@ -90,13 +90,12 @@ export function SoftwarePlayer({platform,settings,renderSettings}:{platform:Plat
         {platform==='nes'&&<><Button disabled={busy} onClick={()=>void snapshot(true)}>保存即时存档</Button><Button disabled={busy} onClick={()=>void snapshot(false)}>读取即时存档</Button></>}
       </div>}
     </div>
-    <PlayerInstrument renderSettings={renderSettings} profile={platform} name={info.name} title={active?title:info.format} active={active}
+    <PlayerInstrument renderSettings={renderSettings} profile={platform} name={info.name} title={active?title:undefined} active={active}
       readout={active&&platform==='java'?<FrameRate listener={frameListener} paused={paused}/>:undefined}
       gameKeyVibration={preferences.j2me.gameKeyVibration!==false} jarSha256={jarSha256}
       lit={active} enabled={active&&!paused&&!editor} send={input} width={size[0]} height={size[1]}
       status={<><p className="status" role="status">{status}</p>
         {platform==='java'&&preferences.display.imageMode==='hd'&&artStatus&&<p role="status">{artStatus}</p>}</>}>
-        {!active&&platform==='nes'&&<div className="idle">等待软件画面</div>}
         <canvas hidden={!active||!!screen} ref={canvas} style={{width:platform==='nes'?size[0]:'100%',maxWidth:'100%',imageRendering:platform==='nes'||!preferences.display.sharp?'pixelated':'auto'}} tabIndex={0} aria-label="软件屏幕"
           onPointerDown={e=>canvasTouch(e,'pointerPressed',touch)} onPointerMove={e=>canvasTouch(e,'pointerDragged',touch)}
           onPointerUp={e=>canvasTouch(e,'pointerReleased',touch)} onPointerCancel={e=>canvasTouch(e,'pointerReleased',touch)}/>
