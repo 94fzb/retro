@@ -1,5 +1,7 @@
 name: Build Playground Lambda ZIP
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       deploy:
@@ -17,17 +19,32 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Install Amazon Linux build dependencies
-        run: dnf install -y git tar gzip unzip gcc gcc-c++ zlib-devel zlib-static binutils findutils python3 which
+        run: dnf install -y git tar gzip unzip zstd gcc gcc-c++ zlib-devel zlib-static binutils findutils python3 which
       - uses: actions/checkout@v4
+      - name: Identify the current Oracle GraalVM 25 archive
+        id: graalvm
+        shell: bash
+        run: |
+          archive=graalvm-jdk-25_linux-x64_bin
+          checksum=$(curl -fsSL --retry 3 "https://download.oracle.com/graalvm/25/latest/$archive.tar.gz.sha256")
+          [[ $checksum =~ ^[[:xdigit:]]{64}$ ]]
+          echo "path=$RUNNER_TOOL_CACHE/$archive" >> "$GITHUB_OUTPUT"
+          echo "checksum=$checksum" >> "$GITHUB_OUTPUT"
+      - name: Cache the GraalVM toolchain
+        uses: actions/cache@v5
+        with:
+          path: ${{ steps.graalvm.outputs.path }}
+          key: graalvm-al2023-${{ runner.arch }}-25-${{ steps.graalvm.outputs.checksum }}
       - uses: graalvm/setup-graalvm@v1
         with:
           distribution: graalvm
           java-version: '25'
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          cache: maven
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: ./mvnw -B -Plambda clean package
+      - run: ./mvnw -B "-Dmaven.repo.local=$HOME/.m2/repository" -Plambda clean package
       - name: Check Function URL streaming and embedded files from the ZIP
         run: python3 playground/lambda/check-native.py playground/target/*-lambda.zip playground/site
       - uses: actions/upload-artifact@v7
