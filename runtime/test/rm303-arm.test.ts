@@ -89,6 +89,58 @@ test('cached Thumb loads and stores match the decoder for all addressing modes a
   }
 });
 
+test('ARM halfword transfers match the decoder in cached RAM and on the board bus', async () => {
+  const wasm = await readFile(new URL('../src/core/rm303/arm.wasm', import.meta.url));
+  const program = [
+    0xe1e102b4, // strh r0,[r1,#0x24]!
+    0xe01130b2, // ldrh r3,[r1],-r2
+    0x01c130b0, // strheq r3,[r1] (condition false)
+    0xe18130b2, // strh r3,[r1,r2]
+    0xe05130b4, // ldrh r3,[r1],#-4
+  ];
+  async function execute(cached, mapped, alignment) {
+    const bus = [];
+    const { instance } = await WebAssembly.instantiate(wasm, { board: {
+      fetch: pc => program[pc / 4],
+      read(address, width) {
+        assert.equal(width, 2);
+        bus.push(['read', address]);
+        return ram.getUint16(address - 1024, true);
+      },
+      write(address, width, value) {
+        assert.equal(width, 2);
+        bus.push(['write', address, value]);
+        ram.setUint16(address - 1024, value, true);
+      },
+      configure_mmu() {}, wait_for_interrupt: assert.fail,
+    }});
+    const cpu = instance.exports, base = cpu.dram_address(), memory = cpu.memory.buffer;
+    const ram = new DataView(memory, base, 128);
+    const slots = cpu.fetch_cache_slots();
+    const header = new Uint32Array(memory, cpu.fetch_cache_address(), 38);
+    const tags = new Uint32Array(memory, header.byteOffset + header.byteLength, slots);
+    const code = new Uint32Array(memory, tags.byteOffset + tags.byteLength, slots * 256);
+    const ramTags = new Uint32Array(memory, code.byteOffset + code.byteLength, slots * 2);
+    cpu.start(0, 0x89abcdef, 1024 + alignment, 6, 0);
+    header[1] = program.length;
+    tags[0] = 2;
+    code.set(program);
+    if (mapped) ramTags[2] = ramTags[3] = 4; // Privileged read/write of the second KiB.
+    assert.equal(cached ? cpu.run_cached(program.length) : cpu.run(program.length), 1);
+    return {bus, bytes: Array.from(new Uint8Array(memory, base, 128)),
+      regs: Array.from({length: 17}, (_, i) => cpu.register(i))};
+  }
+  for (const alignment of [0, 1]) {
+    const reference = await execute(false, false, alignment);
+    for (const mapped of [false, true]) {
+      const result = await execute(true, mapped, alignment);
+      assert.deepEqual(result.regs, reference.regs);
+      assert.deepEqual(result.bytes, reference.bytes);
+      assert.deepEqual(result.bus, mapped ? [] : reference.bus);
+    }
+  }
+});
+
 test('ARMv5 STRD and LDRD transfer both registers in order and apply writeback', async () => {
   const memory = new DataView(new ArrayBuffer(256));
   const transfers = [];

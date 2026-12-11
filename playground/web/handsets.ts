@@ -47,18 +47,23 @@ export async function runFirmware(files:File[],host:FirmwareHost) {
       else {pending.delete(key);lastRelease={key,scans,deadline:machine.elapsedMs+60};}
     }
   }
+  // A queued task gives input and paint a turn without the nested timer delay
+  // while the firmware is still working on the current frame.
+  const channel=new MessageChannel();
+  let resume:()=>void;
+  channel.port1.onmessage=()=>resume();
   try {
     host.controls({key:(key,down)=>edges.push({key,down})});
     window.addEventListener('pagehide',flush);
     let nextYield=0,lastPaint=0,lastSync=0,civilDay:number|undefined;
     let nextNetworkQuery=5000, lastNetwork:FirmwareNetwork|undefined;
-    let epoch=performance.now()-machine.elapsedMs, lastReport=0;
+    let lastReport=0;
     while(!host.signal.aborted) {
       const now=performance.now();
-      epoch=Math.max(epoch,now-machine.elapsedMs-16);
-      const ahead=epoch+machine.elapsedMs-now;
-      if(now>=nextYield||ahead>=8) {
-        await sleep(Math.max(0,ahead));
+      const ahead=machine.clockLeadMs;
+      if(now>=nextYield||ahead>=4) {
+        if(ahead>=4 || document.hidden)await sleep(ahead);
+        else await new Promise<void>(resolve=>{resume=resolve;channel.port2.postMessage(0);});
         if(host.signal.aborted)break;
         nextYield=performance.now()+8;
         const wall=Date.now(),day=Math.floor((wall/60000-new Date(wall).getTimezoneOffset())/1440);
@@ -90,5 +95,8 @@ export async function runFirmware(files:File[],host:FirmwareHost) {
       }
       if(state.reason!=='budget'){host.status('固件停止 · '+state.reason);break;}
     }
-  } finally {window.removeEventListener('pagehide',flush);machine.closeFlash();}
+  } finally {
+    channel.port1.close();channel.port2.close();
+    window.removeEventListener('pagehide',flush);machine.closeFlash();
+  }
 }

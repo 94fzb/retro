@@ -60,6 +60,12 @@ test('WFI commits once and waits across browser slices until the alarm raises IR
     assert.equal(state.wakeups, 0);
     assert.equal(state.registers[3], 0);
     assert.equal(machine.elapsedMs, host + 8);
+    // A faster caller can request many slices before the next host tick.
+    for (let i = 0; i < 3; i++) {
+      assert.equal((await machine.runSlice(150000)).fetched, 7);
+      assert.equal(machine.elapsedMs, host + 8);
+      assert.equal(machine.clockLeadMs, 8);
+    }
   }
   const woke = await machine.runSlice(150000);
   assert.equal(woke.wakeups, 1);
