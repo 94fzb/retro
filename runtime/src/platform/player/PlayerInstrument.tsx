@@ -15,6 +15,9 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
   const [mode,setMode]=useState<FullscreenMode>('off');
   const expanded=mode!=='off';
   const shell=profile==='java'||profile==='firmware';
+  const [appearance,setAppearance]=useState<'5310'|'5310-blue'|'keypad'>('5310');
+  const firmwareAppearance=profile==='firmware'?appearance:undefined;
+  const plainKeypad=firmwareAppearance==='keypad';
   const [javaLayout,setJavaLayout]=useState<'touch'|'game'|'keypad'>(()=>
     typeof window!=='undefined' && window.matchMedia('(pointer: coarse)').matches?'touch':'keypad');
   const layout=expanded&&profile==='java'?javaLayout:'keypad';
@@ -30,7 +33,7 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
   useEffect(()=>{if(!active)void fullscreen.current?.exit();},[active]);
 
   const lcd=<div className="device">{children}</div>;
-  return <div className="retro-player instrument" ref={root} tabIndex={-1} data-mode={mode} data-profile={profile} data-layout={layout}
+  return <div className="retro-player instrument" ref={root} tabIndex={-1} data-mode={mode} data-profile={profile} data-layout={layout} data-appearance={firmwareAppearance}
     onPointerDownCapture={layout==='game'?startPad:undefined}
     style={{'--lcd-ratio':width/height} as CSSProperties}>
     <header><strong>{name}</strong><span>{title}</span>
@@ -48,9 +51,19 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
         {expanded?'退出全屏':'全屏'}
       </button>
     </header>
-    <div className="stage">{shell?<Nokia5310 lit={lit} button={k=><button type="button" data-key={k.id} data-contact={k.id}
+    {profile==='firmware'&&!expanded&&<label className="firmware-appearance">手机外观
+      <select value={appearance} onChange={event=>{
+        releaseAll();
+        setAppearance(event.target.value as typeof appearance);
+      }}>
+        <option value="5310">5310 XpressMusic · 红色</option>
+        <option value="5310-blue">5310 XpressMusic · 蓝色</option>
+        <option value="keypad">通用键盘</option>
+      </select>
+    </label>}
+    <div className="stage">{shell?<Nokia5310 lit={lit} showCase={!plainKeypad} button={k=><button type="button" data-key={k.id} data-contact={k.id}
       className={k.className} aria-label={k.label} title={k.label} {...bind(k.id)}/>}>{lcd}</Nokia5310>:lcd}</div>
-    {active&&layout!=='touch'&&(!shell||expanded)&&<PlayerKeys profile={profile} bind={bind} pad={pad} gameLayout={layout==='game'} gameActions={gameActions??gameActionsForJar(jarSha256)}/>}
+    {layout!=='touch'&&(plainKeypad||active&&(!shell||expanded))&&<PlayerKeys profile={profile} bind={bind} pad={pad} gameLayout={layout==='game'} gameActions={gameActions??gameActionsForJar(jarSha256)}/>}
     <div className="player-status">{status}</div>
     <p className="keyboard-hint">{profile==='nes'?'方向键移动 · Z / X 对应 A / B · Enter 开始 · Shift 选择':
       '方向键移动 · Enter 中键 · Q / F1 左软键 · E / F2 / Backspace 右软键'}</p>
