@@ -20,6 +20,7 @@ interface SoftwareHost {
   canvas: HTMLCanvasElement; signal: AbortSignal;
   ready(title: string,jarSha256?:string): void; note(text: string): void; end(text: string): void;
   artStatus(text:string):void;
+  screenPainted():void;
   screen(value: UIScreen | null): void; commands(value: LcdCommand[]): void;
   editor(value: TextInputRequest | null): void;
 }
@@ -129,13 +130,16 @@ export async function openSoftware(platform: Platform, file: File | undefined, h
   });
   const renderer = new Renderer(canvas,{imagePack});
   configure(renderer);
+  const screenPainted = () => {
+    if (!signal.aborted && !canvas.hidden) host.screenPainted();
+  };
   let paint = Promise.resolve();
   const core = new J2meCore(data=>{
     if (signal.aborted) return;
     switch (data.type) {
       case 'ready': host.ready(data.title || name,hash); break;
       case 'image': renderer.image(data.id,data.payload); break;
-      case 'frame': paint=paint.then(()=>{if (!signal.aborted) return renderer.frame(data.commands || []);}).catch(e=>host.end(String(e))); break;
+      case 'frame': paint=paint.then(()=>{if (!signal.aborted) return renderer.frame(data.commands || [],screenPainted);}).catch(e=>{if(!signal.aborted)host.end(String(e));}); break;
       case 'ui': host.screen(data.ui ?? null); break;
       case 'commands': host.commands(data.commands as LcdCommand[]); break;
       case 'store': persist(()=>saveData(hash,data.stores),error=>core.storeResult(data.requestId!,error)); break;

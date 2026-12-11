@@ -1,5 +1,6 @@
-import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {type RuntimeSettingsStore,type LcdUiCanvas,type LcdCommand,type UIScreen} from 'retro-software-runtime';
+import {FrameRate} from './FrameRate';
 import {LcdDisplay} from 'retro-software-runtime/lcdui';
 import {Button,Flex,Upload} from 'antd';
 import {InboxOutlined,PlayCircleOutlined,SettingOutlined} from '@ant-design/icons';
@@ -9,6 +10,8 @@ import type {TextInputRequest} from 'retro-software-runtime';
 
 export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:RuntimeSettingsStore}) {
   const info=programs[platform];
+  const frameListener=useRef<(() => void) | null>(null);
+  const screenPainted=useCallback(()=>frameListener.current?.(),[]);
   const preferences=useSyncExternalStore(settings.subscribe,settings.getSnapshot);
   const [size,setSize]=useState<[number,number]>(platform==='nes'?[256,240]:[240,320]);
   const display=useRef<LcdUiCanvas|null>(null);
@@ -36,7 +39,7 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
       const [width,height]=resolution.split('x').map(Number);
       setSize([width,height]);
       const session=await openSoftware(platform,file,{
-        width,height,settings,
+        width,height,settings,screenPainted,
         canvas:canvas.current!,signal,
         ready(name,hash){setJarSha256(hash);setActive(true);setTitle(name);setStatus('运行中');canvas.current?.focus({preventScroll:true});},
         end(text){if(!signal.aborted)stop(text);}, note(text){if(!signal.aborted)setStatus(text);},
@@ -89,6 +92,7 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
       </div>}
     </div>
     <PlayerInstrument profile={platform} name={info.name} title={active?title:info.format} active={active}
+      readout={active&&platform==='java'?<FrameRate listener={frameListener} paused={paused}/>:undefined}
       gameKeyVibration={preferences.j2me.gameKeyVibration!==false} jarSha256={jarSha256}
       lit={active} enabled={active&&!paused&&!editor} send={input} width={size[0]} height={size[1]}
       status={<><p className="status" role="status">{status}</p>
@@ -97,7 +101,7 @@ export function SoftwarePlayer({platform,settings}:{platform:Platform;settings:R
         <canvas hidden={!active||!!screen} ref={canvas} style={{width:platform==='nes'?size[0]:'100%',maxWidth:'100%',imageRendering:platform==='nes'||!preferences.display.sharp?'pixelated':'auto'}} tabIndex={0} aria-label="软件屏幕"
           onPointerDown={e=>canvasTouch(e,'pointerPressed',touch)} onPointerMove={e=>canvasTouch(e,'pointerDragged',touch)}
           onPointerUp={e=>canvasTouch(e,'pointerReleased',touch)} onPointerCancel={e=>canvasTouch(e,'pointerReleased',touch)}/>
-        {active&&platform==='java'&&(screen||commands.length>0)&&<LcdDisplay width={size[0]} height={size[1]} renderScale={preferences.display.sharp?undefined:1} screen={screen??{id:0,title:'',kind:'form',selected:-1,items:[]}} commandsOnly={!screen}
+        {active&&platform==='java'&&(screen||commands.length>0)&&<LcdDisplay onPaint={screenPainted} width={size[0]} height={size[1]} renderScale={preferences.display.sharp?undefined:1} screen={screen??{id:0,title:'',kind:'form',selected:-1,items:[]}} commandsOnly={!screen}
           commands={commands} disabled={paused} display={display} player={player}/>}
         {editor&&<form key={editor.id} onSubmit={e=>{e.preventDefault();player.current?.edit?.(true,String(new FormData(e.currentTarget).get('text')),editor.id);}}>
           <label>{editor.title}<input name="text" maxLength={editor.maxLength} defaultValue={editor.text} type={editor.password?'password':'text'}/></label>

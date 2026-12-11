@@ -59,3 +59,4 @@ summary{cursor:pointer}.events{font: .85rem/1.5 monospace;overflow-wrap:anywhere
   .volume-usage{margin:0;max-width:none;flex-basis:100%}
   .file-manager .ant-table-cell{padding-inline:5px}
 }
+.game-fps{white-space:nowrap;font-size:.8rem;font-variant-numeric:tabular-nums}

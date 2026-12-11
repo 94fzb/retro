@@ -17,10 +17,11 @@ function savedAppearance(): HandsetAppearance {
 }
 
 export interface PlayerInstrumentProps {
+  readout?:ReactNode;
   profile:KeyProfile; name:string; title:string; active:boolean; enabled:boolean; lit:boolean;
   width:number; height:number; status:ReactNode; children:ReactNode; send:(key:string,down:boolean)=>void; gameKeyVibration?:boolean; gameActions?:GameActions; jarSha256?:string;
 }
-export function PlayerInstrument({profile,name,title,active,enabled,lit,width,height,status,children,send,gameKeyVibration=true,gameActions,jarSha256}:PlayerInstrumentProps) {
+export function PlayerInstrument({profile,name,title,active,enabled,lit,width,height,status,children,readout,send,gameKeyVibration=true,gameActions,jarSha256}:PlayerInstrumentProps) {
   const root=useRef<HTMLDivElement>(null);
   const fullscreen=useRef<ReturnType<typeof createFullscreenController>|null>(null);
   const [mode,setMode]=useState<FullscreenMode>('off');
@@ -46,7 +47,7 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
   return <div className="retro-player instrument" ref={root} tabIndex={-1} data-mode={mode} data-profile={profile} data-layout={layout} data-appearance={handset?appearance:undefined}
     onPointerDownCapture={layout==='game'?startPad:undefined}
     style={{'--lcd-ratio':width/height} as CSSProperties}>
-    <header><strong>{name}</strong><span>{title}</span>
+    <header><strong>{name}</strong><span>{title}</span>{readout}
       {expanded&&profile==='java'&&<select aria-label="全屏操作布局" value={javaLayout} onChange={event=>{
         releaseAll();
         setJavaLayout(event.target.value as typeof javaLayout);

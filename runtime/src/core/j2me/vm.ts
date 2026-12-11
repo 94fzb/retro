@@ -282,7 +282,8 @@ export class VM {
     return this.midlet;
   }
   tick(now: number, budget = 20000) {
-    if (this.stopped || this.paused) return;
+    if (this.stopped || this.paused) return false;
+    let sliceExhausted = false;
     this.clock = now;
     this.pollTimers?.();
     this.pollMediaStops?.();
@@ -312,7 +313,7 @@ export class VM {
           const p = t.pending;
           if (this.initClass(p.owner, t)) { t.pending = null; this.push(t, this.findMethod(p.owner, p.name, p.desc), p.self, p.args); }
         }
-        this.run(t, slice);
+        if (this.run(t, slice)) sliceExhausted = true;
         if (!t.frames.length && !t.pending && !t.nativeWait) { this.threads = this.threads.filter(x => x !== t); t.onDone?.(); }
       } catch (e) {
         this.stopped = true;
@@ -320,6 +321,7 @@ export class VM {
         throw e;
       }
     }
+    return sliceExhausted;
   }
   acquire(o: any, t: VmThread) {
     this.nonnull(o);
@@ -362,7 +364,8 @@ export class VM {
     const i4 = () => { const v = cv.getInt32(f.pc); f.pc += 4; return v; };
     const pop = () => { if (!s.length) throw new Error('Java operand stack underflow'); return s.pop(); };
     const binary = (fn: (a: any, b: any) => any) => { const b = pop(), a = pop(); s.push(fn(a, b)); };
-    for (let step = 0; step < budget; step++) {
+    let step = 0;
+    for (; step < budget; step++) {
       if (refresh) {
         if (!t.frames.length || this.stopped) break;
         if (t.wakeAt > this.clock || t.waiting || t.waitClass || t.nativeWait || t.waitPaint || t.waitJoin) break;
@@ -517,7 +520,7 @@ export class VM {
           case 191: throw new JavaThrow(this.nonnull(pop()));
           case 192: {const type=m.owner.className(u2()),o=pop();if(o!=null&&!this.instance(o,type))this.raise('java/lang/ClassCastException');s.push(o);break;}
           case 193: s.push(this.instance(pop(),m.owner.className(u2()))?1:0); break;
-          case 194: {const o=s.at(-1);if(!this.acquire(o,t)){f.pc=pc;return;}pop();break;}
+          case 194: {const o=s.at(-1);if(!this.acquire(o,t)){f.pc=pc;return false;}pop();break;}
           case 195: this.release(pop(),t); break;
           case 196: {const sub=u1(),i=u2();if(sub>=21&&sub<=25)s.push(l[i]);else if(sub>=54&&sub<=58)l[i]=pop();else if(sub===132)l[i]=(l[i]+i2())|0;else if(sub===169)f.pc=l[i];else throw new Error('Invalid wide');break;}
           case 197: {const type=m.owner.className(u2()),dims=u1(),lengths=s.splice(s.length-dims,dims);const make=(d: any)=>{const a=this.array(type.slice(d+1),lengths[d]);if(d+1<dims)a.data=a.data.map(()=>make(d+1));return a;};s.push(make(0));break;}
@@ -529,5 +532,6 @@ export class VM {
         if(s.length>Math.max(m.maxStack,1))throw new Error('Java operand stack overflow');
       } catch(e) { this.handle(t,e); refresh=true; }
     }
+    return step === budget;
   }
 }

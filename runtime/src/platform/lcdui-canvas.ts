@@ -4,6 +4,7 @@ import {controlFor,drawChoiceMark,drawGauge} from './lcdui-controls';
 
 export interface LcdCommand {label:string; type?:number; priority?:number}
 interface LcdEvents {
+  painted?():void;
   command(index:number):void;
   input(value:UIInput):void;
   key(code:number,pressed:boolean):void;
@@ -374,6 +375,7 @@ export class LcdUiCanvas {
     this.caption(left??'',theme.inset,this.bottom+4,w/2-theme.inset*2);
     this.caption(right,w/2+theme.inset,this.bottom+4,w/2-theme.inset*2,'right');
     ctx.restore();
+    this.events.painted?.();
   }
 
   scroll(pixels:number){

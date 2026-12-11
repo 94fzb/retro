@@ -111,7 +111,8 @@ export class Renderer {
     }
     return {drawing,source,imageScale};
   }
-  async frame(commands: any){
+  async frame(commands: any, onScreenPaint?: () => void){
+    let screenPainted = false;
     if(this.imageMode==='hd'&&this.scale>1&&this.imagePack){
       const ids=[...new Set(commands.filter((c: any)=>c.op==='drawImage'||c.op==='drawRegion').map((c: any)=>c.args[0]))];
       await Promise.all(ids.map(id=>this.images.get(id)));
@@ -138,9 +139,11 @@ export class Renderer {
         let display=this.displayImage(command,source,scale,command.target?target.width:this.width,command.target?target.height:this.height);
         const fill=this.imageMode==='hd'&&scale>1?this.imagePack?.getFill?.(command):null;
         if(fill){const [x,y,w,h]=command.args;display={drawing:{...command,op:fill.offsetY===undefined?'drawImage':'drawTexture',args:fill.offsetY===undefined?[0,w,h,x,y,20]:[x,y,w,h,fill.offsetY,fill.mirror]},source:fill.source,imageScale:fill.factor};}
+        if(!command.target)screenPainted=true;
         paintCommand((buffer?.source||target).getContext('2d')!,display.drawing,display.source,this.createCanvas,display.imageScale,scale);
       }
     }
+    if(screenPainted)onScreenPaint?.();
   }
   dispose(){this.disposed=true;this.enhancer.dispose();this.imagePack?.dispose();this.imageKeys.clear();this.imageTokens.clear();this.clearBuffers();for(const p of this.images.values())p.then((i: any)=>i.close?.(),()=>{});this.images.clear();this.mutableImages.clear();}
 }

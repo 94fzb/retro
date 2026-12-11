@@ -10,11 +10,12 @@ interface LcdHost {
 }
 
 interface Props {
+  onPaint?:()=>void;
   width?:number; height?:number; renderScale?:number;
   screen:UIScreen; commands:LcdCommand[]; disabled:boolean; commandsOnly:boolean;
   display:RefObject<LcdUiCanvas|null>; player:RefObject<LcdHost|null>;
 }
-export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player,width=240,height=320,renderScale}:Props) {
+export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player,width=240,height=320,renderScale,onPaint}:Props) {
   const canvas=useRef<HTMLCanvasElement>(null),ime=useRef<HTMLTextAreaElement>(null);
   const editing=useRef<UIItem|null>(null),composing=useRef(false);
   const contact=useRef<{id:number;x:number;y:number;lastY:number;drag:boolean;custom?:{id:number;x:number;y:number}}|null>(null);
@@ -30,6 +31,7 @@ export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player
   }
   useLayoutEffect(()=>{
     display.current=new LcdUiCanvas(canvas.current!,{
+      painted:onPaint,
       command:index=>player.current?.command?.(index),
       key:(code,down)=>player.current?.input(code,down),
       input:value=>player.current?.uiInput?.(value),
@@ -47,7 +49,7 @@ export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player
     },commandsOnly);
     if(!commandsOnly)canvas.current!.focus({preventScroll:true});
     return ()=>{display.current?.dispose();display.current=null;editing.current=null;};
-  },[display,player,commandsOnly,screen.id]);
+  },[display,player,commandsOnly,screen.id,onPaint]);
   useLayoutEffect(()=>{
     const node=canvas.current!;
     function resize(){
