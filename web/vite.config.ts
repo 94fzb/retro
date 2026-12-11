@@ -6,7 +6,7 @@ const esbuild = {jsx: 'automatic' as const};
 const runtime=resolve('playground/target/runtime/META-INF/retro-runtime');
 const assets=resolve('playground/target/web-public');
 const engine=join(runtime,'browser');
-const entries:Record<string,string>={'retro-software-runtime':'../engine/runtime.js','retro-software-runtime/firmware':'../engine/firmware.js'};
+const entries:Record<string,string>={'retro-software-runtime':'../engine/runtime.js'};
 
 async function prepareAssets(){
   await rm(assets,{recursive:true,force:true});
@@ -42,6 +42,8 @@ export default defineConfig(async({command,mode})=>{
   return {
     esbuild,root:'playground/web',publicDir:assets,base:'./',
     resolve:{alias:[
+      // Let Vite fingerprint the firmware module and its ARM Wasm together.
+      {find:'retro-software-runtime/firmware',replacement:join(engine,'firmware.js')},
       {find:'retro-software-runtime/nokia5310.css',replacement:join(engine,'nokia5310.css')},
       {find:'retro-software-runtime/nokia5310',replacement:join(engine,'nokia5310.js')},
       {find:'retro-software-runtime/lcdui',replacement:join(engine,'lcdui.js')},
