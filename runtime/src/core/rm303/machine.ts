@@ -235,7 +235,7 @@ async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOpti
   let preparing = preparedSystem, configuration: number | undefined, initializationFetches = 0;
   let elapsedPeripheralCycles = 0, wakeups = 0;
   let waitingForInterrupt = false, sliceEndCycle = Infinity;
-  let hostEpoch: number | undefined;
+  let hostEpoch: number | undefined, lastHostSlice: number | undefined;
   let observingLoop = false, batchedFetches = 0;
   const originalRam = new Map();
   const now = () => initializationFetches + fetched + fetchState[pending] + elapsedPeripheralCycles;
@@ -811,7 +811,13 @@ async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOpti
     // 235.2M instructions per second. Stop at the first pending device event.
     const host = performance.now(), current = now();
     const epoch = host - current / cyclesPerMs;
-    hostEpoch = Math.max(hostEpoch ?? epoch, epoch - 16);
+    // Keep the same time origin across foreground slices, including a 30 Hz
+    // host. Rebase after a long scheduling gap to bound resume catch-up.
+    if (hostEpoch === undefined) hostEpoch = epoch;
+    else if (lastHostSlice !== undefined && host - lastHostSlice >= 1000) {
+      hostEpoch = Math.max(hostEpoch, epoch - 16);
+    }
+    lastHostSlice = host;
     const target = Math.round((host - hostEpoch) * cyclesPerMs);
     elapsedPeripheralCycles += Math.max(0, Math.min(target, nextDeviceCycle) - current);
     // Bound WFI lookahead and return to the player's input and paint loop
