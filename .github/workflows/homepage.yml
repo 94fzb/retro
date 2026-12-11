@@ -7,10 +7,14 @@ on:
       deploy:
         description: Publish the built site to Cloudflare Pages
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
+
+concurrency:
+  group: deploy-retro-homepage-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   homepage:
@@ -34,7 +38,7 @@ jobs:
           path: homepage/site/
           if-no-files-found: error
       - name: Publish to Cloudflare Pages
-        if: inputs.deploy
+        if: ${{ github.event_name == 'push' || inputs.deploy }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_ACCESS_TOKEN }}
           CLOUDFLARE_PAGES_PROJECT_NAME: ${{ vars.CLOUDFLARE_PAGES_PROJECT_NAME }}

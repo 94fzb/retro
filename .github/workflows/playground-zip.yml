@@ -7,7 +7,7 @@ on:
       deploy:
         description: Deploy the verified ZIP to playground-retro (us-west-1)
         type: boolean
-        default: false
+        default: true
 permissions:
   contents: read
 jobs:
@@ -54,7 +54,7 @@ jobs:
           archive: false
           if-no-files-found: error
   deploy:
-    if: ${{ inputs.deploy }}
+    if: ${{ github.event_name == 'push' || inputs.deploy }}
     needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 10

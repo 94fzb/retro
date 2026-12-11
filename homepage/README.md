@@ -13,7 +13,7 @@ VITE_PLAYGROUND_URL=https://retro-play.hibegin.com/ npm run build:homepage
 
 ## GitHub Actions 发布
 
-在 `94fzb/retro` 的 Actions 中手动运行 `Build Retro homepage`。默认生成可下载的 `retro-homepage` 静态站点。勾选 `Publish the built site to Cloudflare Pages` 后，工作流还会把同一次构建的文件上传至 Retro 的 Pages 项目。
+推送到 `main` 或在 `94fzb/retro` 的 Actions 中手动运行 `Build Retro homepage` 时，工作流会生成 `retro-homepage` 静态站点产物，并默认发布到 Retro 的 Cloudflare Pages 项目。手动触发时取消勾选 `Publish the built site to Cloudflare Pages` 可仅构建静态产物。
 
 | Retro 仓库设置 | 用途 |
 | --- | --- |
