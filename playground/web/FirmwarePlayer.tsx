@@ -1,16 +1,17 @@
 import {useRef,useState,useEffect} from 'react';
 import {openHandsetDevices,createCanvasLcd,createToneOutput} from 'retro-software-runtime';
 import {parseFirmwareManifest,readFirmwarePackage,type FirmwareManifest} from 'retro-software-runtime/firmware';
-import {canvasTouch,PlayerInstrument,type PlayerInstrumentProps} from 'retro-software-runtime/player';
+import {canvasTouch,PlayerInstrument,type PlayerInstrumentProps,type PlayerStatusTone} from 'retro-software-runtime/player';
 import type {FirmwareControls,FirmwareNetwork} from './handsets';
 
-import {Alert,Button,Flex,Upload,type UploadFile} from 'antd';
-import {InboxOutlined,PlayCircleOutlined} from '@ant-design/icons';
+import {Alert,Button,Flex,Spin,Upload,type UploadFile} from 'antd';
+import {ApiOutlined,InboxOutlined,PlayCircleOutlined,PoweroffOutlined,ReloadOutlined} from '@ant-design/icons';
 
 const model = 'rm303';
 const info = {name:'Nokia 5310 XpressMusic',family:'Nokia S40'};
 const names=['已注册','漫游','漫游','无服务','正在搜网','未搜网','无 SIM 卡',undefined,'无线已关闭','无服务（省电）','无覆盖','入网被拒绝'];
 type Part={name:string;url:string};
+
 export function FirmwarePlayer({renderSettings}:Pick<PlayerInstrumentProps,'renderSettings'>){
   const [library,setLibrary]=useState<{rm303?:Part[]}>({}),[catalogError,setCatalogError]=useState('');
   const [network,setNetwork]=useState<FirmwareManifest|null>(null);
@@ -90,25 +91,47 @@ export function FirmwarePlayer({renderSettings}:Pick<PlayerInstrumentProps,'rend
   }
   const preset=network?.model===model?network:null;
   const local=library[model];
+  const statusTone:PlayerStatusTone = running ? (painted ? 'running' : 'loading') : 'idle';
+
   return <div className="workbench"><div className="instructions">
+    <div className="panel-meta">
+      <span className="panel-tag">Nokia S40</span>
+      {preset&&<span className="panel-size">{(preset.bytes/1048576).toFixed(1)} MiB</span>}
+    </div>
     <h2>启动 S40 固件</h2>
-    <Flex gap="small" wrap>
-    {preset?<Button type="primary" icon={<PlayCircleOutlined aria-hidden="true"/>} disabled={running} onClick={()=>void start(preset)}>启动网络镜像 · {preset.version}</Button>:
-      loading?<p role="status">正在读取机型清单…</p>:<p>{catalogError||'此机型暂无网络镜像。'}</p>}
-    {catalogError&&<Button disabled={running} onClick={()=>retry(n=>n+1)}>重试网络镜像</Button>}
-    {!preset&&!loading&&local?.length&&<Button disabled={running} onClick={()=>void start(local)}>启动本机预设</Button>}
-    {running&&<Button onClick={()=>{stop();setStatus('已停止');}}>停止固件</Button>}
+    <p className="panel-guide">通过浏览器运行 Nokia 5310（RM-303）原厂固件，支持 LCD、按键、音频与共享 microSD 存储卡。</p>
+    <Flex gap="small" wrap align="center" className="launch-actions">
+      {preset
+        ?<Button type="primary" icon={<PlayCircleOutlined aria-hidden="true"/>} disabled={running} onClick={()=>void start(preset)}>启动网络镜像 · {preset.version}</Button>
+        :loading
+          ?<span className="manifest-loading" role="status"><Spin size="small"/> 正在读取机型清单…</span>
+          :!catalogError&&<span className="manifest-empty">此机型暂无网络镜像。</span>}
+      {catalogError&&<Button icon={<ReloadOutlined aria-hidden="true"/>} disabled={running} onClick={()=>retry(n=>n+1)}>重试网络镜像</Button>}
+      {!preset&&!loading&&local?.length&&<Button type="primary" ghost disabled={running} onClick={()=>void start(local)}>启动本机预设</Button>}
     </Flex>
-    <Upload.Dragger className="package-drop" multiple disabled={running} fileList={selected}
+    {catalogError&&<Alert className="panel-alert" type="warning" showIcon title={catalogError}/>}
+    {running&&<div className="session-actions" role="group" aria-label="固件运行控制">
+      <span className="session-actions-label">当前会话</span>
+      <Flex wrap gap="small">
+        <Button danger icon={<PoweroffOutlined aria-hidden="true"/>} onClick={()=>{stop();setStatus('已停止');}}>停止固件</Button>
+      </Flex>
+    </div>}
+    <Upload.Dragger className={'package-drop'+(running?' compact':'')} multiple disabled={running} fileList={selected}
       beforeUpload={()=>false} onChange={({fileList})=>setFiles(fileList)}>
       <InboxOutlined aria-hidden="true"/>
       <strong>拖入本地固件，或点击选择</strong>
       <span>同一版本的 RM-303 文件各一份<br/>.mcusw、.ppm_*、.image_*</span>
     </Upload.Dragger>
-    {!!selected.length&&<Button disabled={running} onClick={()=>void start()}>运行所选固件</Button>}
-    {!!log.length&&<details><summary>查看启动日志</summary><ul className="events">{log.map((entry,i)=><li key={i}>{entry}</li>)}</ul></details>}
-    {warning&&<Alert type="warning" title={warning} showIcon/>}
-  </div><PlayerInstrument renderSettings={renderSettings} profile="firmware" name={info.family} active={running} enabled={running}
+    {!!selected.length&&<Button className="selected-launch-btn" type="primary" ghost disabled={running} onClick={()=>void start()}>运行所选固件（{selected.length} 个文件）</Button>}
+    {!!log.length&&<details className="boot-log"><summary>查看启动日志（{log.length}）</summary><ul className="events">{log.map((entry,i)=><li key={i}>{entry}</li>)}</ul></details>}
+    {warning&&<Alert className="panel-alert" type="warning" title={warning} showIcon/>}
+  </div><PlayerInstrument renderSettings={renderSettings} profile="firmware" name={info.family} title={running?info.name:undefined} active={running} enabled={running}
+    statusTone={statusTone}
+    placeholder={<div className="standby-screen">
+      <span className="standby-icon"><ApiOutlined/></span>
+      <strong>RM-303</strong>
+      <span>{running?'正在引导 S40 固件…':'启动网络镜像或选择本地固件'}</span>
+    </div>}
     lit={running&&painted} send={(k,d)=>inputs.current.key?.(k,d)} width={240} height={320}
     status={<><p className="status" role="status">{status}</p>
     {running&&radio&&<p className="firmware-radio">{'SIM · '+radio.operator}{radio.registration!==undefined && ' · 固件报告'+(names[radio.registration]??'未知注册状态')}{radio.strength!==undefined && ' · 固件信号 '+radio.strength+'%'}</p>}</>}>

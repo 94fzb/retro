@@ -1,81 +1,198 @@
 .retro-player,.retro-player *,.retro-player *::before,.retro-player *::after{box-sizing:border-box}
 .retro-player [hidden]{display:none!important}
-.retro-player{font:16px/1.55 "Inter","Noto Sans CJK SC",system-ui,sans-serif}
-.retro-player header{font-family:"IBM Plex Mono",ui-monospace,monospace}
+.retro-player{
+  --player-bg:#121725;
+  --player-bg-elevated:#192136;
+  --player-stage:#0a0e18;
+  --player-border:#25304a;
+  --player-control-bg:#1e273e;
+  --player-control-hover:#293656;
+  --player-control-border:#364568;
+  --player-ink:#eef2ff;
+  --player-muted:#97a6c4;
+  --player-accent:#5269ec;
+  --player-key-bg:#1d263b;
+  --player-key-border:#354466;
+  --player-key-active:#3d53d0;
+  font:15px/1.55 "Inter","Noto Sans CJK SC",system-ui,sans-serif;
+  background:radial-gradient(ellipse 90% 55% at 50% 0%,#1f2a46 0%,var(--player-bg) 62%);
+  color:var(--player-ink);
+  min-width:0;
+  padding:1rem clamp(.85rem,2vw,1.35rem) 1.15rem;
+  display:flex;flex-direction:column;align-items:stretch;
+}
 .retro-player p{margin:0}
-.retro-player :is(button,select,input):focus-visible{outline:3px solid #4381c9;outline-offset:2px}
-.retro-player :is(button,input,select,textarea){font:inherit}.retro-player :is(button,select){color:inherit;background:white;border:1px solid #9db5aa;border-radius:5px;padding:.45rem .75rem}
-.retro-player button{cursor:pointer}.retro-player button:disabled{opacity:.55;cursor:default}
-.retro-player{background:#172d28;color:#e0ece5;min-width:0;padding:1rem clamp(.8rem,2vw,1.5rem);display:flex;flex-direction:column;align-items:stretch}
-.retro-player header{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem;font-size:.82rem;color:#acd5be;overflow-wrap:anywhere}
-:where(.retro-player) .stage{display:grid;place-items:center;min-height:205px;margin:1rem 0;background:#0e201b;border-radius:6px;padding:.8rem;overflow:hidden}
-:where(.retro-player) .device{max-width:100%;min-width:0;color:#222}:where(.retro-player) .device canvas{display:block;max-width:100%;height:auto;touch-action:none;image-rendering:pixelated}
-:where(.retro-player) .device{position:relative}
+.retro-player :is(button,select,input):focus-visible{outline:2.5px solid #758bff;outline-offset:2px}
+.retro-player :is(button,input,select,textarea){font:inherit}
+.retro-player :is(button,select){
+  color:var(--player-ink);
+  background:var(--player-control-bg);
+  border:1px solid var(--player-control-border);
+  border-radius:8px;
+  padding:.38rem .78rem;
+  transition:background-color .15s ease,border-color .15s ease,transform .08s ease;
+}
+.retro-player button{cursor:pointer}
+.retro-player button:not(:disabled):hover{background:var(--player-control-hover);border-color:#4b5f8e}
+.retro-player button:disabled{opacity:.48;cursor:not-allowed}
 
-:where(.retro-player) .stage:has(.nokia5310){padding:0;background:transparent}
+/* Header toolbar & key hints */
+.retro-player header{
+  display:flex;justify-content:space-between;align-items:center;
+  gap:.55rem .8rem;font-size:.8rem;color:var(--player-muted);
+  padding-bottom:.7rem;border-bottom:1px solid #222c44;
+  overflow-wrap:anywhere;
+}
+.retro-player[data-mode=off] header{flex-wrap:wrap}
+.retro-player header>.fullscreen-title{flex:1;min-width:0;color:var(--player-ink);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.retro-player .player-toolbar-actions{
+  display:inline-flex;align-items:center;gap:.45rem;
+  flex:0 0 auto;margin-left:auto;white-space:nowrap;
+}
+.retro-player header :is(button,select){
+  font-size:.8rem;line-height:1.35;min-height:2rem;white-space:nowrap;
+  display:inline-flex;align-items:center;gap:.35rem;
+}
+.retro-player .control-help{flex:1 1 18rem;min-width:0}
+.retro-player .keyboard-hint{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .7rem;line-height:1.4}
+.retro-player .hint-item{display:inline-flex;align-items:center;gap:.32rem;white-space:nowrap;font-size:.76rem;color:#9eb0cf}
+.retro-player .hint-item kbd{
+  display:inline-block;padding:.1rem .38rem;border-radius:5px;
+  background:#1d263b;border:1px solid #354465;box-shadow:inset 0 -1px 0 #0c111d;
+  font:600 .72rem/1.35 "IBM Plex Mono",ui-monospace,monospace;color:#dce5ff;
+}
+.retro-player .touch-hint{display:none;font-size:.78rem;line-height:1.45;color:#a5b4d0}
+@media (hover:none) and (pointer:coarse){
+  .retro-player .touch-hint{display:block}
+  .retro-player .keyboard-hint{display:none}
+}
+
+/* Status summary row */
+.retro-player .player-summary{
+  display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .7rem;
+  margin-top:.65rem;font-size:.82rem;color:#c7d3eb;overflow-wrap:anywhere;
+}
+.retro-player .status-indicator{
+  width:8px;height:8px;border-radius:50%;flex:none;
+  background:#64748b;box-shadow:0 0 0 3px #64748b26;
+}
+.retro-player .status-indicator[data-state=running]{
+  background:#34d399;box-shadow:0 0 0 3px #34d39930,0 0 10px #34d39988;
+}
+.retro-player .status-indicator[data-state=paused],
+.retro-player .status-indicator[data-state=loading]{
+  background:#fbbf24;box-shadow:0 0 0 3px #fbbf242e;
+}
+.retro-player .session-title{min-width:0;font-size:.85rem;font-weight:640;color:var(--player-ink)}
+.retro-player .player-status{display:flex;flex-wrap:wrap;align-items:center;gap:.2rem .75rem;color:var(--player-muted)}
+.retro-player .player-status .status{color:#b8c6e0}
+
+/* Stage & device */
+:where(.retro-player) .stage{
+  position:relative;display:grid;place-items:center;
+  min-height:260px;margin:.8rem 0 0;padding:1rem;
+  background:
+    radial-gradient(ellipse 75% 65% at 50% 48%,#1b264388 0%,transparent 72%),
+    var(--player-stage);
+  border:1px solid #1e273d;border-radius:12px;overflow:hidden;
+}
+:where(.retro-player) .stage:has(.nokia5310){
+  padding:clamp(.85rem,2vw,1.35rem);
+  background:
+    radial-gradient(circle at 50% 48%,#2b3d7244 0%,transparent 65%),
+    radial-gradient(#ffffff10 1px,transparent 1px),
+    var(--player-stage);
+  background-size:auto,20px 20px,auto;
+}
+:where(.retro-player) .device{position:relative;max-width:100%;min-width:0;color:#222}
+:where(.retro-player) .device canvas{display:block;max-width:100%;height:auto;touch-action:none;image-rendering:pixelated}
+:where(.retro-player[data-profile=nes][data-mode=off]) .stage .device{
+  width:min(100%,384px);aspect-ratio:var(--lcd-ratio);
+  background:#05070e;border-radius:8px;border:1px solid #26314a;
+  box-shadow:0 12px 30px #00000066;overflow:hidden;
+  display:grid;place-items:center;
+}
+:where(.retro-player[data-profile=nes][data-mode=off]) .stage .device canvas{width:100%!important;height:100%;object-fit:contain}
+:where(.retro-player) .player-placeholder{
+  position:absolute;inset:0;display:grid;place-items:center;padding:1rem;
+  text-align:center;pointer-events:none;
+  background:radial-gradient(circle at 50% 42%,#1c2540 0%,#0d1220 75%);
+  color:#8f9fbe;
+}
 :where(.retro-player) .nokia5310-lcd .device{width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden}
 :where(.retro-player) .nokia5310-lcd canvas{width:100%;min-height:0;object-fit:contain}
 :where(.retro-player) .nokia5310-lcd canvas:only-of-type,:where(.retro-player) .nokia5310-lcd canvas[hidden]+canvas{height:100%}
 :where(.retro-player) .nokia5310-lcd canvas:focus{outline:0}
-@media(max-width:720px){:where(.retro-player) .stage{min-height:160px}}
-.retro-player header{align-items:center}
-.retro-player header>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.retro-player header :is(button,select){border-color:#57746a;background:#264239;color:#e9f1ea;white-space:nowrap}
+@media(max-width:720px){:where(.retro-player) .stage{min-height:200px}}
+
 .retro-player[data-mode=off]{container-type:inline-size}
-.retro-player .handset-appearance{display:flex;align-items:center;gap:.5rem;min-width:0;font:500 .86rem/1.4 system-ui,sans-serif}
-.retro-player .handset-appearance select{min-width:0;max-width:100%;min-height:2.5rem}
+.retro-player .handset-appearance{display:flex;align-items:center;gap:.5rem;min-width:0;font:500 .84rem/1.4 system-ui,sans-serif;color:var(--player-ink)}
+.retro-player .handset-appearance select{min-width:0;max-width:100%;min-height:2.2rem}
 @container (max-width:30rem){
   .retro-player header:has(.handset-appearance){flex-wrap:wrap}
   .retro-player .handset-appearance{order:1;flex-basis:100%}
 }
 .retro-player[data-mode=off] .nokia5310-lcd{display:grid;place-items:center;container-type:size}
 .retro-player[data-mode=off] .nokia5310-lcd .device{
-  width:min(100cqw,calc(100cqh * var(--lcd-ratio)));height:auto;aspect-ratio:var(--lcd-ratio)
+  width:min(100cqw,calc(100cqh * var(--lcd-ratio)));height:auto;aspect-ratio:var(--lcd-ratio);
 }
 .retro-player[data-appearance="5310-blue"] .nokia5310-face{filter:hue-rotate(215deg)}
-.retro-player[data-appearance=keypad][data-mode=off] .stage .device{display:flex;flex-direction:column;overflow:hidden;width:min(240px,100%);aspect-ratio:var(--lcd-ratio);background:#1b2123}
-.retro-player[data-appearance=keypad] .stage>[role=group],.retro-player[data-appearance=keypad] .stage>[role=group]>div{display:contents}
-.retro-player .player-summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem 1rem;margin-top:.4rem;overflow-wrap:anywhere}
-.retro-player[data-mode=off] header{flex-wrap:wrap;justify-content:flex-end}
-.retro-player .control-help{flex:1 1 16rem;min-width:0}
-.retro-player .keyboard-hint{display:flex;flex-wrap:wrap;gap:.15rem .9rem}
-.retro-player .touch-hint{display:none}
-@media (hover:none) and (pointer:coarse){
-  .retro-player .touch-hint{display:block}
-  .retro-player .keyboard-hint{display:none}
+.retro-player[data-appearance=keypad][data-mode=off] .stage .device{
+  display:flex;flex-direction:column;overflow:hidden;
+  width:min(264px,100%);aspect-ratio:var(--lcd-ratio);
+  background:#121723;border-radius:8px;border:1px solid #2a3552;
+  box-shadow:0 10px 26px #00000055;
 }
-.retro-player .keyboard-hint span{white-space:nowrap}
-.retro-player .session-title{min-width:0;font-size:.88rem}
-:where(.retro-player) .player-keys{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:.6rem;width:min(100%,26rem);margin:.5rem auto}
-:where(.retro-player) .navigation-keys,:where(.retro-player) .number-keys,:where(.retro-player) .nes-actions,:where(.retro-player) .side-keys{display:grid;gap:.25rem;grid-template-columns:repeat(3,minmax(0,1fr))}
+.retro-player[data-appearance=keypad] .stage>[role=group],.retro-player[data-appearance=keypad] .stage>[role=group]>div{display:contents}
+
+/* Keypad & NES controller */
+:where(.retro-player) .player-keys{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:.75rem;width:min(100%,26rem);margin:.85rem auto 0}
+:where(.retro-player) .navigation-keys,:where(.retro-player) .number-keys,:where(.retro-player) .nes-actions,:where(.retro-player) .side-keys{display:grid;gap:.3rem;grid-template-columns:repeat(3,minmax(0,1fr))}
 :where(.retro-player) .navigation-keys{grid-template-areas:"soft-left up soft-right" "left center right" "call down end"}
 :where(.retro-player) [data-contact=SoftLeft]{grid-area:soft-left}:where(.retro-player) [data-contact=SoftRight]{grid-area:soft-right}
 :where(.retro-player) [data-contact=ArrowUp]{grid-area:up}:where(.retro-player) [data-contact=ArrowDown]{grid-area:down}:where(.retro-player) [data-contact=ArrowLeft]{grid-area:left}:where(.retro-player) [data-contact=ArrowRight]{grid-area:right}
 :where(.retro-player) [data-contact=Enter]{grid-area:center}:where(.retro-player) [data-contact=Call]{grid-area:call}:where(.retro-player) [data-contact=EndCall]{grid-area:end}
 :where(.retro-player) .nes-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
 :where(.retro-player) .side-keys{grid-column:1/-1;grid-template-columns:repeat(5,minmax(0,1fr))}
-:where(.retro-player) .player-keys button{padding:.25rem .1rem;min-height:2.5rem;background:#2a473d;border-color:#527564;color:#e3efe9;font-size:.85rem;touch-action:none;user-select:none}
-:where(.retro-player) .nes-actions :is([data-contact=A],[data-contact=B]){background:#994142;border-color:#bd6866;border-radius:2rem}
-:where(.retro-player) .player-keys:not(.game-controls) button:is(:active,[data-pressed]){background:#527564;box-shadow:inset 0 0 0 1px #cde5dc}
-:where(.retro-player) .nes-actions button:is([data-contact=A],[data-contact=B]):is(:active,[data-pressed]){background:#c76969}
+:where(.retro-player) .player-keys button{
+  padding:.25rem .15rem;min-height:2.55rem;
+  background:linear-gradient(180deg,#242f48,#1b2438);
+  border-color:var(--player-key-border);color:var(--player-ink);
+  font-size:.84rem;font-weight:560;touch-action:none;user-select:none;
+  box-shadow:inset 0 1px 0 #ffffff14,0 2px 0 #090d16;
+}
+:where(.retro-player) .nes-actions :is([data-contact=A],[data-contact=B]){
+  background:linear-gradient(180deg,#c94a4a,#9b3334);
+  border-color:#d86868;border-radius:2rem;color:#fff;font-weight:700;
+}
+:where(.retro-player) .player-keys:not(.game-controls) button:is(:active,[data-pressed]){
+  background:var(--player-key-active);border-color:#748bff;
+  box-shadow:inset 0 1px 2px #00000044;transform:translateY(1px);
+}
+:where(.retro-player) .nes-actions button:is([data-contact=A],[data-contact=B]):is(:active,[data-pressed]){
+  background:#de5c5c;border-color:#f28f8f;
+}
+
+/* Fullscreen modes */
 html:has(.retro-player[data-mode=page]){overflow:hidden}
 .retro-player[data-mode=page]{position:fixed;inset:0;z-index:1000}
 .retro-player:not([data-mode=off]){
   width:100%;height:100dvh;max-width:none;max-height:none;overflow:auto;overscroll-behavior:contain;
+  border-radius:0;border:0;
   padding:max(.5rem,env(safe-area-inset-top)) max(.65rem,env(safe-area-inset-right)) max(.5rem,env(safe-area-inset-bottom)) max(.65rem,env(safe-area-inset-left));
-  display:grid;grid-template:"header" auto "stage" minmax(0,1fr) "keys" auto / minmax(0,1fr);gap:.5rem
+  display:grid;grid-template:"header" auto "stage" minmax(0,1fr) "keys" auto / minmax(0,1fr);gap:.5rem;
 }
-.retro-player:not([data-mode=off]) header{grid-area:header}
-.retro-player:not([data-mode=off]) .stage{grid-area:stage;container-type:size;min-height:0;margin:0;padding:0;background:#0e201b}
+.retro-player:not([data-mode=off]) header{grid-area:header;padding-bottom:.45rem}
+.retro-player:not([data-mode=off]) .stage{grid-area:stage;container-type:size;min-height:0;margin:0;padding:0;border:0;border-radius:8px;background:var(--player-stage)}
 .retro-player:not([data-mode=off]) .player-summary,.retro-player:not([data-mode=off]) .stage .nokia5310 > :not(.nokia5310-lcd){display:none}
 .retro-player:not([data-mode=off]) :is(.nokia5310,.nokia5310-lcd){display:contents}
 .retro-player:not([data-mode=off]) .stage .device{
   width:min(100cqw,calc(100cqh * var(--lcd-ratio)));height:auto;aspect-ratio:var(--lcd-ratio);
-  display:block;overflow:hidden;background:#151b19
+  display:block;overflow:hidden;background:#0e121d;border:0;border-radius:0;box-shadow:none;
 }
 .retro-player:not([data-mode=off]) .device canvas{width:100%!important;height:auto;max-width:100%;display:block}
 .retro-player:not([data-mode=off]) .device canvas.lcd-display{position:absolute;bottom:0;left:0}
-.retro-player:not([data-mode=off]) .device form{position:absolute;inset:0;background:white;padding:.75rem;overflow:auto}
+.retro-player:not([data-mode=off]) .device form{position:absolute;inset:0;background:#fff;padding:.75rem;overflow:auto}
 .retro-player:not([data-mode=off]) .player-keys{grid-area:keys;align-self:center;margin:0 auto}
 .retro-player:not([data-mode=off]) .player-keys button{min-height:clamp(2.5rem,6dvh,3.25rem)}
 @media(orientation:landscape) and (min-width:520px){
@@ -90,7 +207,7 @@ html:has(.retro-player[data-mode=page]){overflow:hidden}
 }
 
 .retro-player[data-layout=touch]{
-  grid-template:"header" auto "stage" minmax(0,1fr) / minmax(0,1fr)
+  grid-template:"header" auto "stage" minmax(0,1fr) / minmax(0,1fr);
 }
 .retro-player[data-layout=game]{
   -webkit-tap-highlight-color:transparent;
@@ -106,22 +223,24 @@ html:has(.retro-player[data-mode=page]){overflow:hidden}
   gap:0;
   grid-template-areas:"stage stage" "directions header" "directions actions";
   grid-template-columns:minmax(0,1fr) minmax(max-content,1fr);
-  grid-template-rows:minmax(0,1fr) var(--toolbar-height) calc(var(--tray-height) - var(--toolbar-height))
+  grid-template-rows:minmax(0,1fr) var(--toolbar-height) calc(var(--tray-height) - var(--toolbar-height));
 }
 .retro-player[data-layout=game] .stage{border-radius:0}
 /* The skin's transparent side switches must not intercept the fullscreen D-pad. */
 .retro-player[data-layout=game] .nokia5310 > :not(.nokia5310-lcd){display:none!important}
 .retro-player[data-layout=game] header{
   align-self:start;justify-self:center;justify-content:center;flex-wrap:wrap;
-  align-content:center;min-height:var(--toolbar-height);gap:.25rem;max-width:100%
+  align-content:center;min-height:var(--toolbar-height);gap:.25rem;max-width:100%;
+  border-bottom:0;padding-bottom:0;
 }
-.retro-player[data-layout=game] header :is(strong,span){display:none}
-.retro-player[data-layout=game] header :is(button,select){padding-inline:.35rem}
+.retro-player[data-layout=game] header>:is(strong,span,.control-help){display:none}
+.retro-player[data-layout=game] .player-toolbar-actions{margin-left:0;gap:.25rem}
+.retro-player[data-layout=game] header :is(button,select){padding-inline:.45rem;min-height:1.9rem}
 .retro-player[data-layout=game] .game-controls{display:contents}
 .retro-player[data-layout=game] .game-actions button:not([data-contact=Enter]){min-height:2.5rem}
 :where(.retro-player) .game-steering{
-  grid-area:directions;display:grid;place-items:center;grid-template: minmax(0,1fr) / minmax(0,1fr);
-  min-width:0;min-height:0;touch-action:none;user-select:none
+  grid-area:directions;display:grid;place-items:center;grid-template:minmax(0,1fr) / minmax(0,1fr);
+  min-width:0;min-height:0;touch-action:none;user-select:none;
 }
 :where(.retro-player) .game-dpad{
   --pitch:0deg;--roll:0deg;
@@ -129,8 +248,8 @@ html:has(.retro-player[data-mode=page]){overflow:hidden}
   grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
   grid-template-areas:". up ." "left . right" ". down .";
   touch-action:none;user-select:none;border-radius:50%;
-  background:radial-gradient(circle,#223a32 48%,#12251f 70%);
-  box-shadow:inset 0 2px 5px #091b15,0 1px 0 #577163
+  background:radial-gradient(circle,#1e273d 48%,#111625 72%);
+  box-shadow:inset 0 2px 5px #070a12,0 1px 0 #3f4e73;
 }
 :where(.retro-player) .game-dpad:has([data-contact=ArrowUp][data-pressed]){--pitch:7deg}
 :where(.retro-player) .game-dpad:has([data-contact=ArrowDown][data-pressed]){--pitch:-7deg}
@@ -138,44 +257,44 @@ html:has(.retro-player[data-mode=page]){overflow:hidden}
 :where(.retro-player) .game-dpad:has([data-contact=ArrowRight][data-pressed]){--roll:7deg}
 :where(.retro-player) .game-dpad::before{
   content:"";position:absolute;inset:4%;z-index:-1;pointer-events:none;border-radius:12%;
-  background:radial-gradient(circle at center,#263c34 0%,#456054 10%,transparent 12%),linear-gradient(150deg,#658174,#425f52 55%,#304b3f);
+  background:radial-gradient(circle at center,#202a42 0%,#3d4e75 10%,transparent 12%),linear-gradient(150deg,#52638b,#334263 55%,#232e47);
   clip-path:polygon(33% 0,67% 0,67% 33%,100% 33%,100% 67%,67% 67%,67% 100%,33% 100%,33% 67%,0 67%,0 33%,33% 33%);
   transform:perspective(16rem) rotateX(var(--pitch)) rotateY(var(--roll));
-  transition:transform 65ms ease-out
+  transition:transform 65ms ease-out;
 }
 .retro-player[data-layout=game] .game-dpad button{
-  min-height:0;padding:0;border:0;background:transparent;color:#d7e4da;font-size:1rem
+  min-height:0;padding:0;border:0;background:transparent;color:#d6e0f5;font-size:1rem;box-shadow:none;
 }
-:where(.retro-player) .game-dpad .game-key-face{display:inline-block;text-shadow:0 1px 2px #13271d;transition:transform 65ms ease-out}
-:where(.retro-player) .game-dpad [data-pressed] .game-key-face{transform:translateY(2px) scale(.94);color:white;text-shadow:0 0 6px #d8ffdf}
+:where(.retro-player) .game-dpad .game-key-face{display:inline-block;text-shadow:0 1px 2px #090d16;transition:transform 65ms ease-out}
+:where(.retro-player) .game-dpad [data-pressed] .game-key-face{transform:translateY(2px) scale(.94);color:#fff;text-shadow:0 0 8px #99afff}
 :where(.retro-player) .game-actions{
   grid-area:actions;justify-self:center;align-self:end;width:min(13rem,calc(100% - .75rem));
   padding-bottom:.35rem;display:grid;align-items:center;gap:.4rem;
-  grid-template-areas:"soft-left soft-right" "face face";grid-template-columns:repeat(2,minmax(0,1fr))
+  grid-template-areas:"soft-left soft-right" "face face";grid-template-columns:repeat(2,minmax(0,1fr));
 }
 :where(.retro-player) .game-face-buttons{
   grid-area:face;display:flex;align-items:flex-start;justify-content:flex-end;gap:clamp(.25rem,1.5vw,.8rem);
-  padding-inline-end:4%
+  padding-inline-end:4%;
 }
 :where(.retro-player) .game-face-buttons button{
-  flex:none;width:2.75rem;height:2.75rem;border-radius:50%
+  flex:none;width:2.75rem;height:2.75rem;border-radius:50%;
 }
 :where(.retro-player) .game-actions [data-contact=Enter]{
   width:var(--confirm-size);height:var(--confirm-size);margin-top:.35rem;
-  --cap-top:#b45653;--cap-bottom:#813b3b;font-weight:700
+  --cap-top:#c85250;--cap-bottom:#8f3234;font-weight:700;
 }
 .retro-player[data-layout=game] .game-actions button{
-  display:grid;padding:0;border:0;background:#0e211a;color:#f4f8f5
+  display:grid;padding:0;border:0;background:#0a0e18;color:#f4f7ff;box-shadow:none;
 }
 :where(.retro-player) .game-actions .game-key-face{
   display:grid;place-items:center;padding:0 .5rem;border-radius:inherit;pointer-events:none;
-  background:linear-gradient(var(--cap-top,#526e60),var(--cap-bottom,#344e41));
-  box-shadow:inset 0 1px 1px #ffffff59,0 3px 0 #0d2119,0 4px 4px #0d21198c;
-  transform:translateY(-2px);transition:transform 80ms ease-out,box-shadow 80ms ease-out
+  background:linear-gradient(var(--cap-top,#46577d),var(--cap-bottom,#2b3754));
+  box-shadow:inset 0 1px 1px #ffffff52,0 3px 0 #090d16,0 4px 4px #090d168c;
+  transform:translateY(-2px);transition:transform 80ms ease-out,box-shadow 80ms ease-out;
 }
 :where(.retro-player) .game-actions [data-pressed] .game-key-face{
-  transform:translateY(1px);box-shadow:inset 0 2px 3px #0006,0 1px 0 #0d2119;
-  filter:brightness(1.12);transition-duration:0s
+  transform:translateY(1px);box-shadow:inset 0 2px 3px #0006,0 1px 0 #090d16;
+  filter:brightness(1.12);transition-duration:0s;
 }
 @media(prefers-reduced-motion:reduce){
   :where(.retro-player) .game-dpad::before,:where(.retro-player) .game-controls .game-key-face{transition:none;transform:none}
@@ -189,7 +308,7 @@ html:has(.retro-player[data-mode=page]){overflow:hidden}
     --confirm-size:clamp(3.5rem,18dvh,5.5rem);
     grid-template-areas:"directions stage header" "directions stage actions";
     grid-template-columns:minmax(0,1fr) var(--screen-width) minmax(0,1fr);
-    grid-template-rows:auto minmax(0,1fr)
+    grid-template-rows:auto minmax(0,1fr);
   }
   .retro-player[data-layout=game] header{padding:.5rem .25rem}
   :where(.retro-player) .game-actions{margin-bottom:min(9dvh,3rem);row-gap:min(5dvh,1.25rem)}
