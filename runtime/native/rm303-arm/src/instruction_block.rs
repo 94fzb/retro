@@ -293,18 +293,30 @@ fn arm(regs: &mut Registers, cache: &FetchCache, privileged: bool,
         if writeback { regs.write(rn, changed); }
         return Some(if list & (1 << reg::PC) != 0 { interwork(flags, regs.read(reg::PC)) } else { next });
     }
-    if class == 2 || class == 3 {
-        // Unprivileged transfers and register-specified shifts use the decoder.
+    let halfword = word & 0x0e00_00f0 == 0x0000_00b0; // LDRH / STRH
+    if class == 2 || class == 3 || halfword {
         let literal = rn == reg::PC && word & 0x0330_0000 == 0x0110_0000;
-        if (rd == reg::PC && word & 0x0050_0000 != 0x0010_0000) || (rn == reg::PC && !literal) || word & 0x0120_0000 == 0x0020_0000 ||
-            (class == 3 && (word & 16 != 0 || rm == reg::PC)) { return None; }
+        // Keep unprivileged transfers, PC special cases and reserved encodings in the decoder.
+        if word & 0x0120_0000 == 0x0020_0000 { return None; }
+        let offset = if halfword {
+            if rd == reg::PC || rn == reg::PC { return None; }
+            if word & (1 << 22) != 0 {
+                ((word >> 4) & 0xf0) | (word & 15)
+            } else {
+                if word & 0xf00 != 0 || rm == reg::PC { return None; }
+                regs.read(rm)
+            }
+        } else {
+            if (rd == reg::PC && word & 0x0050_0000 != 0x0010_0000) || (rn == reg::PC && !literal) ||
+                (class == 3 && (word & 16 != 0 || rm == reg::PC)) { return None; }
+            if class == 2 { word & 4095 } else { shift(regs.read(rm), word, *flags) }
+        };
         if !passes { return Some(next); }
-        let offset = if class == 2 { word & 4095 } else { shift(regs.read(rm), word, *flags) };
         let base = if literal { pc.wrapping_add(8) } else { regs.read(rn) };
         let changed = if word & (1 << 23) != 0 { base.wrapping_add(offset) } else { base.wrapping_sub(offset) };
         let pre = word & (1 << 24) != 0;
         let address = if pre { changed } else { base };
-        let width = if word & (1 << 22) != 0 { 1 } else { 4 };
+        let width = if halfword { 2 } else if word & (1 << 22) != 0 { 1 } else { 4 };
         let load = word & (1 << 20) != 0;
         if load {
             let value = ordinary_access(cache, address, width, privileged, None)?;

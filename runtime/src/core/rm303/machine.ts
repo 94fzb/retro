@@ -235,7 +235,7 @@ async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOpti
   let preparing = preparedSystem, configuration: number | undefined, initializationFetches = 0;
   let elapsedPeripheralCycles = 0, wakeups = 0;
   let waitingForInterrupt = false, sliceEndCycle = Infinity;
-  let hostEpoch: number | undefined;
+  let hostEpoch: number | undefined, lastHostSlice: number | undefined;
   let observingLoop = false, batchedFetches = 0;
   const originalRam = new Map();
   const now = () => initializationFetches + fetched + fetchState[pending] + elapsedPeripheralCycles;
@@ -735,12 +735,16 @@ async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOpti
     cpu.start(pc, 0, 0, configuration, 0);
   }
   let restarted = false, pendingPa: Promise<void>|undefined;
-  function runCpu(limit: number) {
+  function runCpu(limit: number, browserSlice = false) {
     if (waitingForInterrupt) {
       waitingForInterrupt = !waitForIrq();
       if (waitingForInterrupt) return true;
     }
     if (!options.virtualPa || preparing || lcdTest || limit < 256) return cpu.run(limit);
+    // Browser slices already advance peripheral time from the host clock.
+    // Polling guest RAM one instruction at a time to discover an idle loop
+    // wastes time during composition. The cached core still stops for IRQs.
+    if (browserSlice) return runCached(limit);
     const end = fetched + limit;
     while (fetched < end && now() < sliceEndCycle) {
       const firstPc = cpu.register(15) >>> 0;
@@ -788,35 +792,45 @@ async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOpti
       } finally { observingLoop = false; }
       if (waitingForInterrupt) break;
       const remaining = Math.min(batched ? 128 : 32768, end - fetched);
-      if (remaining) {
-        armFetchClock();
-        runningCached = true;
-        try {
-          if (!cpu.run_cached(remaining)) return false;
-        } finally {
-          runningCached = false;
-          flushFetches();
-        }
-      }
+      if (remaining && !runCached(remaining)) return false;
     }
     return true;
+  }
+  function runCached(limit: number) {
+    armFetchClock();
+    runningCached = true;
+    try {
+      return cpu.run_cached(limit);
+    } finally {
+      runningCached = false;
+      flushFetches();
+    }
   }
   function runBrowserCpu(limit: number) {
     // Give RAP timers host time even when the phone executes fewer than
     // 235.2M instructions per second. Stop at the first pending device event.
     const host = performance.now(), current = now();
     const epoch = host - current / cyclesPerMs;
-    hostEpoch = Math.max(hostEpoch ?? epoch, epoch - 16);
+    // Keep the same time origin across foreground slices, including a 30 Hz
+    // host. Rebase after a long scheduling gap to bound resume catch-up.
+    if (hostEpoch === undefined) hostEpoch = epoch;
+    else if (lastHostSlice !== undefined && host - lastHostSlice >= 1000) {
+      hostEpoch = Math.max(hostEpoch, epoch - 16);
+    }
+    lastHostSlice = host;
     const target = Math.round((host - hostEpoch) * cyclesPerMs);
     elapsedPeripheralCycles += Math.max(0, Math.min(target, nextDeviceCycle) - current);
     // Bound WFI lookahead and return to the player's input and paint loop
     // between CPU batches on slower devices.
-    sliceEndCycle = now() + 8 * cyclesPerMs;
+    // Repeated slices in the same host tick share the same WFI lookahead.
+    // Otherwise each call could advance standby timers another 8 ms.
+    sliceEndCycle = Math.min(now(), target) + 8 * cyclesPerMs;
     try {
+      if (now() >= sliceEndCycle) return true;
       let remaining = limit;
       do {
         const batch = Math.min(remaining, 32768);
-        if (!runCpu(batch)) return false;
+        if (!runCpu(batch, true)) return false;
         remaining -= batch;
       } while (remaining > 0 && !waitingForInterrupt && now() < sliceEndCycle && performance.now() - host < 4);
       return true;
@@ -890,6 +904,9 @@ async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOpti
   }
   return {
     get elapsedMs() { return now() / cyclesPerMs; },
+    get clockLeadMs() {
+      return hostEpoch === undefined ? 0 : Math.max(0, now() / cyclesPerMs + hostEpoch - performance.now());
+    },
     flushFlash() {
       cbus.saveRtc(now() / 235200000);
       storage?.flush();

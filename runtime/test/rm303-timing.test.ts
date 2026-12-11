@@ -60,6 +60,12 @@ test('WFI commits once and waits across browser slices until the alarm raises IR
     assert.equal(state.wakeups, 0);
     assert.equal(state.registers[3], 0);
     assert.equal(machine.elapsedMs, host + 8);
+    // A faster caller can request many slices before the next host tick.
+    for (let i = 0; i < 3; i++) {
+      assert.equal((await machine.runSlice(150000)).fetched, 7);
+      assert.equal(machine.elapsedMs, host + 8);
+      assert.equal(machine.clockLeadMs, 8);
+    }
   }
   const woke = await machine.runSlice(150000);
   assert.equal(woke.wakeups, 1);
@@ -69,6 +75,25 @@ test('WFI commits once and waits across browser slices until the alarm raises IR
   assert.equal(unpaced.fetched, 8);
   assert.equal(unpaced.wakeups, 1);
   assert.equal(unpaced.registers[3], 42);
+});
+
+test('running ARM code reads the same RAP time at different foreground scheduling rates', async t => {
+  let host = 0;
+  t.mock.method(performance, 'now', () => host);
+  for (const hz of [120, 90, 60, 30, 15]) {
+    host = 0;
+    const machine = await machineFor([
+      0xe59f0010, 0xe3a01001, 0xe5801004, // enable the free-running RAP counter
+      0xe5801014, 0xe5902010, 0xeafffffc, // latch, read into r2, repeat
+      0x20040480,
+    ], true);
+    await machine.runSlice(6);
+    for (let i = 1; i <= hz; i++) {
+      host = i * 1000 / hz;
+      await machine.runSlice(3);
+    }
+    assert.equal(machine.run(3).registers[2], 32768, `one second at ${hz} slices/s`);
+  }
 });
 
 test('a slow browser yields between ARM batches and resumes at the next instruction', async t => {
