@@ -83,11 +83,13 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
         {expanded?'退出全屏':'全屏'}
       </button>
     </header>
+    <div className="player-summary">
+      <div className="player-status">{status}</div>
+      <p className="keyboard-hint">{profile==='nes'?'方向键移动 · Z / X 对应 A / B · Enter 开始 · Shift 选择':
+        '方向键移动 · Enter 中键 · Q / F1 左软键 · E / F2 / Backspace 右软键'}</p>
+    </div>
     <div className="stage">{handset?<Nokia5310 lit={lit} showCase={!plainKeypad} button={k=><button type="button" data-key={k.id} data-contact={k.id}
       className={k.className} aria-label={k.label} title={k.label} {...bind(k.id)}/>}>{lcd}</Nokia5310>:lcd}</div>
     {layout!=='touch'&&(plainKeypad||active&&(!handset||expanded))&&<PlayerKeys profile={profile} bind={bind} pad={pad} gameLayout={layout==='game'} gameActions={gameActions??gameActionsForJar(jarSha256)}/>}
-    <div className="player-status">{status}</div>
-    <p className="keyboard-hint">{profile==='nes'?'方向键移动 · Z / X 对应 A / B · Enter 开始 · Shift 选择':
-      '方向键移动 · Enter 中键 · Q / F1 左软键 · E / F2 / Backspace 右软键'}</p>
   </div>;
 }

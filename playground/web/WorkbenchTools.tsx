@@ -35,7 +35,7 @@ export function WorkbenchTools({page,section,settings,controls}:Props){
   },[open]);
 
   const tabs=<Tabs activeKey={active} onChange={show} items={[
-    ...(!devicePage?[{key:'settings',label:'播放器',icon:<SettingOutlined aria-hidden="true"/>,children:<>
+    ...(!devicePage?[{key:'settings',label:'运行设置',icon:<SettingOutlined aria-hidden="true"/>,children:<>
       {controls?.appearance&&<div className="player-preference">{controls.appearance}</div>}
       {controls?.fullscreenLayout&&<div className="player-preference"><label>全屏操作布局{controls.fullscreenLayout}</label></div>}
       {page!=='firmware'&&<PlayerSettings platform={page} settings={settings}/>}

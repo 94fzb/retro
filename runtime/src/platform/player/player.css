@@ -35,7 +35,8 @@
 .retro-player[data-appearance="5310-blue"] .nokia5310-face{filter:hue-rotate(215deg)}
 .retro-player[data-appearance=keypad][data-mode=off] .stage .device{display:flex;flex-direction:column;overflow:hidden;width:min(240px,100%);aspect-ratio:var(--lcd-ratio);background:#1b2123}
 .retro-player[data-appearance=keypad] .stage>[role=group],.retro-player[data-appearance=keypad] .stage>[role=group]>div{display:contents}
-:where(.retro-player) .keyboard-hint{font-size:.78rem;color:#afc6bc;margin-top:.5rem}
+.retro-player .player-summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem 1rem;margin-top:.4rem;overflow-wrap:anywhere}
+:where(.retro-player) .keyboard-hint{font-size:.78rem;color:#afc6bc}
 :where(.retro-player) .player-keys{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:.6rem;width:min(100%,26rem);margin:.5rem auto}
 :where(.retro-player) .navigation-keys,:where(.retro-player) .number-keys,:where(.retro-player) .nes-actions,:where(.retro-player) .side-keys{display:grid;gap:.25rem;grid-template-columns:repeat(3,minmax(0,1fr))}
 :where(.retro-player) .navigation-keys{grid-template-areas:"soft-left up soft-right" "left center right" "call down end"}
@@ -57,7 +58,7 @@ html:has(.retro-player[data-mode=page]){overflow:hidden}
 }
 .retro-player:not([data-mode=off]) header{grid-area:header}
 .retro-player:not([data-mode=off]) .stage{grid-area:stage;container-type:size;min-height:0;margin:0;padding:0;background:#0e201b}
-.retro-player:not([data-mode=off]) :is(.keyboard-hint,.player-status),.retro-player:not([data-mode=off]) .stage .nokia5310 > :not(.nokia5310-lcd){display:none}
+.retro-player:not([data-mode=off]) .player-summary,.retro-player:not([data-mode=off]) .stage .nokia5310 > :not(.nokia5310-lcd){display:none}
 .retro-player:not([data-mode=off]) :is(.nokia5310,.nokia5310-lcd){display:contents}
 .retro-player:not([data-mode=off]) .stage .device{
   width:min(100cqw,calc(100cqh * var(--lcd-ratio)));height:auto;aspect-ratio:var(--lcd-ratio);
