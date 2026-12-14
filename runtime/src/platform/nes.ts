@@ -18,7 +18,15 @@ export class NesCore implements RuntimeCore {
     this.worker.onmessage=({data}:MessageEvent<NesMessage>)=>{
       if(data.type==='error'){this.fail(new Error(data.message||'NES 内核运行失败'));return;}
       if(data.type==='ready'){clearTimeout(this.timer);this.ready?.resolve();this.ready=undefined;}
-      if(data.type==='result'&&data.requestId){const request=this.requests.get(data.requestId);if(request){clearTimeout(request.timer);request.resolve(data.snapshot);this.requests.delete(data.requestId);}return;}
+      if((data.type==='result'||data.type==='requestError')&&data.requestId!==undefined){
+        const request=this.requests.get(data.requestId);
+        if(!request)return;
+        clearTimeout(request.timer);
+        this.requests.delete(data.requestId);
+        if(data.type==='requestError')request.reject(new Error(data.message||'NES 存档操作失败'));
+        else request.resolve(data.snapshot);
+        return;
+      }
       if(data.type==='frame'){if(this.paused)return;if(data.samples)this.audio.push(data.samples);}
       this.receive(data);
     };
@@ -29,17 +37,20 @@ export class NesCore implements RuntimeCore {
   }
   private fail(error:Error){this.dispose(error);this.receive({type:'error',message:error.message});}
   private request(type:string,snapshot?:NesSnapshot){
-    if(!this.worker)return Promise.reject(new Error('游戏尚未运行'));
+    const worker=this.worker;
+    if(!worker)return Promise.reject(new Error('游戏尚未运行'));
     const requestId=++this.serial;
-    const result=new Promise<NesSnapshot|undefined>((resolve,reject)=>{
+    return new Promise<NesSnapshot|undefined>((resolve,reject)=>{
       const timer=setTimeout(()=>{this.requests.delete(requestId);reject(new Error('NES 存档操作超时'));},5000);
       this.requests.set(requestId,{resolve,reject,timer});
+      try{worker.postMessage({type,requestId,snapshot});}
+      catch(error){clearTimeout(timer);this.requests.delete(requestId);reject(error);}
     });
-    this.worker.postMessage({type,requestId,snapshot});return result;
   }
   snapshot(){return this.request('snapshot') as Promise<NesSnapshot>;}
   async restore(snapshot:NesSnapshot){await this.request('restore',snapshot);this.audio.clear();}
   input(key:number,pressed:boolean){this.worker?.postMessage({type:'input',key,pressed});}
+  setFastForward(enabled:boolean){this.audio.clear();this.worker?.postMessage({type:'fastForward',enabled});}
   start(){this.resume();}
   pause(){this.paused=true;this.audio.clear();this.worker?.postMessage({type:'pause'});}
   resume(){this.paused=false;this.worker?.postMessage({type:'resume'});}

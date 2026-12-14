@@ -1,6 +1,6 @@
 import {
   AudioEngine, J2meCore, MrpCore, MrpRenderer, NesAudio, NesCore, Renderer, RemoteHdImagePack,
-  loadNesData, loadSave, saveData, saveNesData, sha256Digest,
+  loadNesData, loadSave, saveData, saveNesData, loadNesState, saveNesState, type NesSaveSlot, saveKey, sha256Hex,
   type RuntimeSettingsStore,type UIScreen, type LcdCommand,
 } from 'retro-software-runtime';
 import type {TextInputRequest, UIInput} from 'retro-software-runtime';
@@ -18,19 +18,21 @@ export type Platform = keyof typeof programs;
 interface SoftwareHost {
   width:number; height:number; settings:RuntimeSettingsStore;
   canvas: HTMLCanvasElement; signal: AbortSignal;
-  ready(title: string,jarSha256?:string): void; note(text: string): void; end(text: string): void;
+  ready(title: string,hash:string): void; note(text: string): void; end(text: string): void;
   artStatus(text:string):void;
   screenPainted():void;
   screen(value: UIScreen | null): void; commands(value: LcdCommand[]): void;
   editor(value: TextInputRequest | null): void;
 }
 export interface Player {
+  setFastForward?(enabled:boolean):void;
   input(key:number,down:boolean):void; pause():void; resume():void;
   pointer?(name:string,x:number,y:number):void;
   command?(index:number):void; uiInput?(input:UIInput):void;
   image?(id:number): Promise<HTMLCanvasElement|ImageBitmap|undefined>;
   edit?(accepted:boolean,text:string,id:number):void;
-  state?(save:boolean):Promise<void>;
+  slotInfo?(slot:NesSaveSlot):Promise<{savedAt:number|null}|undefined>;
+  state?(save:boolean,slot?:NesSaveSlot):Promise<{savedAt:number|null}>;
 }
 let writes = Promise.resolve();
 function persist(write:()=>Promise<void>, ack:(error?:unknown)=>void) {
@@ -53,7 +55,7 @@ export async function openSoftware(platform: Platform, file: File | undefined, h
   const source = file ?? await fetch(demo.file,{signal});
   if (source instanceof Response && !source.ok) throw Error('无法读取示例文件');
   const bytes = new Uint8Array(await source.arrayBuffer());
-  const hash = Array.from(new Uint8Array(await sha256Digest(bytes)), b=>b.toString(16).padStart(2,'0')).join('');
+  const hash = await sha256Hex(bytes);
   if (!file && 'sha256' in demo && demo.sha256!==hash) throw Error('网络示例 JAR 的版本校验失败');
   const name = file?.name ?? demo.demo;
   await writes;
@@ -68,24 +70,34 @@ export async function openSoftware(platform: Platform, file: File | undefined, h
     const frame = context.createImageData(width,height);
     const core = new NesCore(data=>{
       if (signal.aborted) return;
-      if (data.type === 'ready') host.ready(name);
+      if (data.type === 'ready') host.ready(name,hash);
       if (data.rgba) { frame.data.set(data.rgba); context.putImageData(frame,0,0); }
       if (data.battery) void saveNesData('battery',hash,{battery:data.battery}).catch(error=>host.note(String(error)));
       if (data.type === 'error') host.end(data.message || 'NES 执行失败');
     },audio);
     signal.addEventListener('abort',()=>core.dispose(),{once:true});
     await core.load(bytes,{width,height,battery});
-    return Object.assign(core,{async state(save:boolean) {
-      if (save) {
-        const snapshot = await core.snapshot();
-        await saveNesData('state',hash,{format:'retro-nes-state',version:1,sha256:hash,name,snapshot});
-      } else {
-        const backup = await loadNesData('state',hash);
-        if (backup.sha256 !== hash || !backup.snapshot) throw Error('这张卡带还没有即时存档');
-        await core.restore(backup.snapshot as Awaited<ReturnType<typeof core.snapshot>>);
-      }
-      host.note(save?'即时存档已保存':'即时存档已读取');
-    }});
+    return Object.assign(core,{
+      async slotInfo(slot:NesSaveSlot){
+        const saved=await loadNesState(hash,slot);
+        return saved&&{savedAt:saved.savedAt};
+      },
+      async state(save:boolean,slot:NesSaveSlot=1){
+        if(save){
+          const snapshot=await core.snapshot();
+          signal.throwIfAborted();
+          const info=await saveNesState(hash,name,snapshot,slot);
+          host.note('即时存档已保存');
+          return info;
+        }
+        const saved=await loadNesState(hash,slot);
+        signal.throwIfAborted();
+        if(!saved)throw Error('此槽位还没有即时存档');
+        await core.restore(saved.snapshot);
+        host.note('即时存档已读取');
+        return {savedAt:saved.savedAt};
+      },
+    });
   }
   function configure(renderer:Renderer|MrpRenderer){
     const resize=()=>{
@@ -104,14 +116,14 @@ export async function openSoftware(platform: Platform, file: File | undefined, h
     signal.addEventListener('abort',()=>{observer.disconnect();unsubscribe();window.removeEventListener('resize',resize);},{once:true});
   }
   if (platform === 'mrp') {
-    const id = 'mrp:'+hash, stores = await loadSave(id);
+    const id = saveKey('mrp',hash), stores = await loadSave(id);
     signal.throwIfAborted();
     const renderer = new MrpRenderer(canvas);
     configure(renderer);
     const core = new MrpCore(data=>{
       if (signal.aborted) return;
       switch (data.type) {
-        case 'ready': host.ready(data.title || name); break;
+        case 'ready': host.ready(data.title || name,hash); break;
         case 'framebuffer': if (data.payload) renderer.frame(data.payload); break;
         case 'editor': host.editor(data.editor ?? null); break;
         case 'store': persist(()=>saveData(id,data.stores),error=>core.storeResult(data.requestId!,error)); break;
@@ -123,7 +135,7 @@ export async function openSoftware(platform: Platform, file: File | undefined, h
     await core.load(bytes,{width,height,stores,httpBridge:null});
     return Object.assign(core,{edit:(accepted:boolean,value:string,id:number)=>core.editResult(id,accepted,value)});
   }
-  const stores = await loadSave(hash);
+  const id = saveKey('j2me',hash), stores = await loadSave(id);
   signal.throwIfAborted();
   const imagePack = new RemoteHdImagePack(hash,new URL('hd-library/',document.baseURI),message=>{
     if (!signal.aborted) host.artStatus(message);
@@ -142,7 +154,7 @@ export async function openSoftware(platform: Platform, file: File | undefined, h
       case 'frame': paint=paint.then(()=>{if (!signal.aborted) return renderer.frame(data.commands || [],screenPainted);}).catch(e=>{if(!signal.aborted)host.end(String(e));}); break;
       case 'ui': host.screen(data.ui ?? null); break;
       case 'commands': host.commands(data.commands as LcdCommand[]); break;
-      case 'store': persist(()=>saveData(hash,data.stores),error=>core.storeResult(data.requestId!,error)); break;
+      case 'store': persist(()=>saveData(id,data.stores),error=>core.storeResult(data.requestId!,error)); break;
       case 'error': case 'exited': host.end(data.message || '软件已退出'); break;
     }
   },audio);

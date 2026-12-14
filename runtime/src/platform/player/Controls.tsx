@@ -1,11 +1,10 @@
-import {useCallback,useEffect,useRef,type ButtonHTMLAttributes,type HTMLAttributes,type PointerEvent,type RefObject} from 'react';
-import {createPhoneKeyMap} from '../handset/keyboard';
+import {useCallback,useEffect,useLayoutEffect,useRef,type ButtonHTMLAttributes,type HTMLAttributes,type PointerEvent,type RefObject} from 'react';
+import {defaultKey,type PlayerKeyboard} from './keyboard';
+import {watchGamepads} from './gamepad';
 import {playerKeyCode,type GameActions,type KeyProfile} from './profiles';
 
 type Send = (key:string,down:boolean)=>void;
 type Bind = (key:string)=>ButtonHTMLAttributes<HTMLButtonElement>;
-const phoneKey = createPhoneKeyMap();
-const nesKeys = new Map(Object.entries({ArrowUp:'ArrowUp',ArrowDown:'ArrowDown',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight',z:'A',x:'B',Enter:'Start',Shift:'Select'}));
 // Clockwise from right in screen coordinates, with one key per active axis.
 const padDirections = [
   ['ArrowRight', undefined], ['ArrowRight', 'ArrowDown'],
@@ -14,7 +13,7 @@ const padDirections = [
   [undefined, 'ArrowUp'], ['ArrowRight', 'ArrowUp'],
 ] as const;
 
-export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyProfile,send:Send,enabled:boolean,vibrateOnTouch:boolean,keyboard=true) {
+export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyProfile,send:Send,enabled:boolean,vibrateOnTouch:boolean,keyboard:boolean|PlayerKeyboard=true,gamepad=!!keyboard,secondaryKey='*') {
   const handler=useRef(send);
   handler.current=send;
   const contacts=useRef(new Map<string,string>());
@@ -46,23 +45,31 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
     waitingForPad.current.clear();
     for(const source of contacts.current.keys()) release(source);
   },[]);
+  useLayoutEffect(()=>{
+    if(enabled&&gamepad&&root.current)return watchGamepads(root.current,profile,secondaryKey,press,release);
+  },[root,profile,enabled,gamepad,secondaryKey]);
   useEffect(()=>{
     const node=root.current!;
     if (!enabled) return;
     function keyDown(event:KeyboardEvent) {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
       if (event.target instanceof Element) {
-        if (event.target.closest('input,select,textarea,[contenteditable]')) return;
+        if (event.target.closest('input,select,textarea,[contenteditable],[role="textbox"],[role="combobox"],[role="slider"]')) return;
+        if (event.target.closest('.retro-player')!==node.closest('.retro-player'))return;
+        if (node.contains(event.target.closest('dialog,[role="dialog"]')))return;
         const activatesControl=event.key==='Enter'||event.key===' ';
         if (activatesControl && event.target.closest('button,a,summary')) return;
       }
-      const key=profile==='nes'?nesKeys.get(event.key.length===1?event.key.toLowerCase():event.key):phoneKey(event.key);
+      const key=typeof keyboard==='boolean'?defaultKey(profile,event.key):keyboard.resolve(event.key);
       if (!key) return;
       event.preventDefault();
       if (!event.repeat) press(event.code||event.key,key);
     }
     const keyUp=(event:KeyboardEvent)=>release(event.code||event.key);
-    const focusOut=(event:FocusEvent)=>{if(!node.contains(event.relatedTarget as Node|null))releaseAll();};
+    const focusOut=(event:FocusEvent)=>{
+      const target=event.relatedTarget;
+      if(!(target instanceof Element)||!node.contains(target)||target.closest('input,select,textarea,[contenteditable],dialog,[role="dialog"]'))releaseAll();
+    };
     const visibilityChange=()=>{if(document.hidden)releaseAll();};
     if (keyboard) {
       node.addEventListener('keydown',keyDown);

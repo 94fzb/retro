@@ -1,10 +1,46 @@
 let database: Promise<IDBDatabase> | undefined;
-function db(){return database ||= new Promise<IDBDatabase>((resolve,reject)=>{
-  const r=indexedDB.open('retro-software',1);
-  r.onupgradeneeded=()=>r.result.createObjectStore('saves');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
-});}
-export async function loadSave<T = Record<string,unknown>>(id: string){const d=await db();return new Promise<T>((resolve,reject)=>{const r=d.transaction('saves').objectStore('saves').get(id);r.onsuccess=()=>resolve(r.result||{});r.onerror=()=>reject(r.error);});}
-export async function saveData(id: string,stores: unknown){const d=await db();return new Promise<void>((resolve,reject)=>{const tx=d.transaction('saves','readwrite');tx.objectStore('saves').put(stores,id);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('存档未能写入'));});}
+
+function db(){
+  if(database)return database;
+  function invalidate(){
+    if(database===pending)database=undefined;
+  }
+  const pending=new Promise<IDBDatabase>((resolve,reject)=>{
+    const request=indexedDB.open('retro-software',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('saves');
+    request.onblocked=()=>reject(Error('请关闭占用存档数据库的其他页面后重试'));
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{
+      const connection=request.result;
+      // A blocked open can finish after its caller has already retried.
+      if(database!==pending){connection.close();return;}
+      connection.onversionchange=()=>{invalidate();connection.close();};
+      connection.onclose=invalidate;
+      resolve(connection);
+    };
+  });
+  database=pending;
+  pending.catch(invalidate);
+  return pending;
+}
+
+async function access(mode:'readonly'|'readwrite',operation:(store:IDBObjectStore)=>IDBRequest){
+  const connection=await db();
+  return new Promise<unknown>((resolve,reject)=>{
+    const tx=connection.transaction('saves',mode);
+    const request=operation(tx.objectStore('saves'));
+    request.onerror=()=>reject(request.error);
+    tx.onabort=tx.onerror=()=>reject(tx.error??Error(mode==='readonly'?'存档未能读取':'存档未能写入'));
+    tx.oncomplete=()=>resolve(request.result);
+  });
+}
+
+export async function loadSave<T = Record<string,unknown>>(id:string){
+  return (await access('readonly',store=>store.get(id))??{}) as T;
+}
+export async function saveData(id:string,stores:unknown){
+  await access('readwrite',store=>store.put(stores,id));
+}
 // Separate keys preserve the existing RMS format and require no schema migration.
 export const loadPhoneFiles=(id: string)=>loadSave<import('./j2me').PhoneFiles>('files:'+id);
 export const savePhoneFiles=(id: string,files: any)=>saveData('files:'+id,files);

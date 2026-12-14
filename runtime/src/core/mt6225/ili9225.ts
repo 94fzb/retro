@@ -1,27 +1,22 @@
 // SPDX-License-Identifier: MIT
-import { createIliGram } from './ili-gram.js';
+import { createIliGram, createLcdWordLatch } from './ili-gram.js';
 
 // TRULY_1P6116_ILI9225B on the H888. V1403 uses an 8-bit parallel bus
 // and sends each 16-bit register value most significant byte first.
 export function createIli9225() {
   const gram = createIliGram(176, 220);
   const registers = new Uint16Array(256);
-  let selected = 0, highByte = -1, nextReadLow = false;
-  function transfer(command: boolean, value: number, size = 1) {
+  const data = createLcdWordLatch();
+  let selected = 0, nextReadLow = false;
+  function transfer(command: boolean, raw: number, size = 1) {
     if (command) {
-      selected = value & 0xff;
-      highByte = -1;
+      selected = raw & 0xff;
+      data.reset();
       nextReadLow = false;
       return;
     }
-    if (size === 1) {
-      if (highByte < 0) {
-        highByte = value & 0xff;
-        return;
-      }
-      value = highByte << 8 | (value & 0xff);
-      highByte = -1;
-    }
+    const value = data.push(raw, size);
+    if (value === undefined) return;
     if (selected === 0x22) {
       gram.write(value);
       return;

@@ -1,4 +1,21 @@
 // SPDX-License-Identifier: MIT
+// WROICON 0x10 transmits each 16-bit value high byte first. A new
+// register selection or a full-width write discards a partial value.
+export function createLcdWordLatch() {
+  let high = -1;
+  return {
+    reset() { high = -1; },
+    push(value: number, size: number) {
+      if (size === 2) { high = -1; return value; }
+      if (size !== 1) throw new Error('不支持的 LCD 传输宽度');
+      if (high < 0) { high = value & 0xff; return; }
+      const word = high << 8 | (value & 0xff);
+      high = -1;
+      return word;
+    },
+  };
+}
+
 // ILI92xx RGB565 GRAM and its auto-incrementing address counter.
 export function createIliGram(width: number, height: number) {
   const pixels = new Uint8ClampedArray(width * height * 4);

@@ -40,3 +40,8 @@ export function sha256(value: BufferSource) {
 export async function sha256Digest(value: BufferSource) {
   return globalThis.crypto?.subtle ? crypto.subtle.digest('SHA-256', value) : sha256(value);
 }
+
+export async function sha256Hex(value: BufferSource): Promise<string> {
+  const digest = new Uint8Array(await sha256Digest(value));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+}

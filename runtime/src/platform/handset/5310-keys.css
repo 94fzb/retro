@@ -2,10 +2,10 @@
    Both the firmware preview and the runtime put real buttons over this face. */
 :is([data-handset], .handset-5310:not(.is-fullscreen):not(.device-shell[data-expanded=true] *)) .phone-controls {
   position: absolute;
-  left: calc(5.25 / 44.7 * 100%);
-  top: calc(61 / 103.8 * 100%);
-  width: calc(34.2 / 44.7 * 100%);
-  height: calc(38.05 / 103.8 * 100%);
+  left: var(--keys-left, calc(5.25 / 44.7 * 100%));
+  top: var(--keys-top, calc(61 / 103.8 * 100%));
+  width: var(--keys-width, calc(34.2 / 44.7 * 100%));
+  height: var(--keys-height, calc(38.05 / 103.8 * 100%));
   transform: none;
 }
 

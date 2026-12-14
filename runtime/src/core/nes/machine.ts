@@ -34,6 +34,8 @@ type NesHardware = NES & {
   cpu: {mem: Uint8Array};
   ppu: {buffer: Uint32Array<ArrayBuffer>};
 };
+export class NesRollbackError extends Error {}
+
 export class NesMachine {
   declare info: { mapper: number; battery: boolean; width: number; height: number; };
   declare samples: any[];
@@ -78,6 +80,10 @@ export class NesMachine {
     if(snapshot?.engine!==NES_ENGINE)throw new Error('即时存档的 NES 内核版本不匹配');
     const previous=this.snapshot().state;validateShape(snapshot.state,previous);
     try { this.nes.fromJSON(structuredClone(snapshot.state));this.release(); }
-    catch(error){this.nes.fromJSON(previous);throw error;}
+    catch(error){
+      try { this.nes.fromJSON(previous); }
+      catch(cause){throw new NesRollbackError('无法恢复读档前的 NES 运行状态',{cause});}
+      throw error;
+    }
   }
 }

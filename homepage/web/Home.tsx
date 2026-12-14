@@ -1,8 +1,6 @@
-import {Button} from 'antd';
+import {PhoneShowcase} from '../../web/shared/Site';
 import {
   ArrowRightOutlined,
-  CheckCircleOutlined,
-  ClockCircleOutlined,
   GithubOutlined,
   HddOutlined,
   LaptopOutlined,
@@ -10,17 +8,15 @@ import {
   PlayCircleOutlined,
 } from '@ant-design/icons';
 import {PlatformCards} from '../../web/shared/PlatformCards';
-import {repository} from '../../web/shared/catalog';
+import {environments,repository,type Environment} from '../../web/shared/catalog';
 import {playgroundUrl} from './url';
-import {handsetFace} from '../../runtime/src/platform/handset/nokia5310-artwork';
-import bouncePreview from './assets/bounce-tales.png';
 
 const features = [
   {
     icon: LaptopOutlined,
     tone: 'cobalt',
-    title: '纯浏览器本地运行',
-    summary: '基于 WebAssembly、Canvas 2D 与 Web Audio 直接执行经典程序。拖入本地 .jar、.mrp、.nes 或固件文件时，数据始终保留在你的设备中。',
+    title: '浏览器本地运行',
+    summary: '浏览器通过 WebAssembly、Canvas 2D 和 Web Audio 运行经典程序。本地文件保留在设备上。',
   },
   {
     icon: PictureOutlined,
@@ -32,69 +28,33 @@ const features = [
     icon: HddOutlined,
     tone: 'violet',
     title: '共享存储卡与外设交互',
-    summary: '内置 256 MiB FAT16 共享 microSD（Java ME E: 盘与 Nokia 5310 互通），提供多款机壳皮肤与移动端全屏手柄模式。',
+    summary: 'Java ME 的 E: 盘和 Nokia 5310 共用一张 256 MiB microSD 卡。试玩台可从卡内打开程序，支持触屏、键盘和标准手柄。',
   },
 ] as const;
 
+const checks:Record<Environment,{sample:string;result:string}>={
+  java:{sample:'口袋计数器',result:'软键计数、表单重绘，重新打开后读取 RMS 记录。'},
+  mrp:{sample:'方块采集',result:'方向键移动、确定键得分，重启后保留分数。'},
+  firmware:{sample:'5310 · RM-303 09.42',result:'红色版固件启动、进入事务管理器、浏览共享卡目录并返回待机。'},
+  nes:{sample:'棋盘测试卡',result:'按键变色、电池存档与三个即时存档槽位的独立读写。'},
+};
+
 export function Home(){
   return <>
-    <section className="hero">
-      <div className="hero-copy">
-        <div className="hero-eyebrow"><span className="eyebrow-dot" aria-hidden="true"/>开源浏览器运行库 · 无需安装插件</div>
-        <h1>怀旧<br/><em>运行库</em></h1>
-        <p className="hero-lead">在浏览器里运行经典手机软件与游戏。</p>
-        <p className="hero-detail">从 Java ME 和冒泡 MRP，到 NES 卡带和 Nokia S40 原厂固件，Web 应用可以通过 Runtime 接收按键、绘制画面、播放声音和读写存储卡。</p>
-        <div className="hero-actions">
-          <Button type="primary" size="large" href={playgroundUrl} icon={<PlayCircleOutlined aria-hidden="true"/>}>在线试玩</Button>
-          <Button size="large" href={repository} icon={<GithubOutlined aria-hidden="true"/>}>GitHub 源码</Button>
-        </div>
-        <ul className="hero-specs" aria-label="项目特性概览">
-          <li><strong>4</strong> 大运行环境</li>
-          <li><strong>100%</strong> 浏览器本地执行</li>
-          <li><strong>256 MiB</strong> 共享存储卡</li>
-        </ul>
+    <PhoneShowcase base={playgroundUrl}>
+      <div className="showcase-actions">
+        <a className="action-key" href={playgroundUrl}><PlayCircleOutlined aria-hidden="true"/>在线试玩</a>
+        <a className="action-key secondary" href={repository}><GithubOutlined aria-hidden="true"/>GitHub 源码</a>
       </div>
-      <figure className="device-poster">
-        <div className="poster-glow" aria-hidden="true"/>
-        <div className="poster-ring" aria-hidden="true"/>
-        <div className="poster-ring inner" aria-hidden="true"/>
-        <div className="poster-meta">
-          <span className="poster-model">NOKIA <b>5310</b> · RM-303</span>
-          <span className="poster-spec">240×320 QVGA</span>
-        </div>
-        <div className="poster-handset" role="img" aria-label="Nokia 5310 外壳中显示 蹦球传说 的实际运行画面">
-          <img className="poster-case" src={handsetFace} alt=""/>
-          <img className="poster-screen" src={bouncePreview} alt=""/>
-        </div>
-        <figcaption>
-          <div>
-            <b>蹦球传说</b>
-            <span>Java ME · AI 重绘试玩画面</span>
-          </div>
-          <a className="poster-play" href={playgroundUrl+'#java'} aria-label="试玩《蹦球传说》">
-            <ArrowRightOutlined aria-hidden="true"/>
-          </a>
-        </figcaption>
-      </figure>
-    </section>
-
+    </PhoneShowcase>
+    <div className="site-wrap">
     <section id="platforms" className="home-section">
-      <div className="section-heading">
-        <div>
-          <h2>支持的平台</h2>
-          <p className="section-sub">选择运行环境直接试玩内置示例，或打开你的本地程序包。</p>
-        </div>
-      </div>
+      <div className="library-heading"><h2>支持的平台</h2></div>
       <PlatformCards base={playgroundUrl}/>
     </section>
 
     <section id="features" className="home-section">
-      <div className="section-heading">
-        <div>
-          <h2>核心能力</h2>
-          <p className="section-sub">一套面向经典移动端与掌机软件的模块化浏览器运行库。</p>
-        </div>
-      </div>
+      <div className="library-heading"><h2>核心能力</h2></div>
       <div className="feature-grid">
         {features.map(item=><article key={item.title} className={'feature-card tone-'+item.tone}>
           <span className="feature-icon"><item.icon aria-hidden="true"/></span>
@@ -105,22 +65,23 @@ export function Home(){
     </section>
 
     <section id="compat" className="home-section compat">
-      <div className="section-heading">
-        <div>
-          <h2>兼容性说明</h2>
-          <p className="section-sub">Nokia 5310（RM-303 09.42）当前固件支持范围与暂缓项。</p>
-        </div>
+      <div className="library-heading">
+        <h2>兼容性实测</h2>
+        <a className="compat-link" href={repository+'/tree/main/playground/test'}>测试方法 <ArrowRightOutlined aria-hidden="true"/></a>
       </div>
-      <div className="compat-grid">
-        <div className="compat-item compat-ready">
-          <div className="compat-label"><CheckCircleOutlined aria-hidden="true"/> 已支持能力</div>
-          <p>RM-303 09.42 固件启动、QVGA LCD 渲染、实体与虚拟键盘、提示音与音频输出，以及与 Java ME E: 盘互通的 256 MiB 共享 microSD。</p>
-        </div>
-        <div className="compat-item compat-deferred">
-          <div className="compat-label"><ClockCircleOutlined aria-hidden="true"/> 当前暂缓</div>
-          <p>基带网络注册、真实信号强度模拟以及 S40 原厂浏览器访问互联网暂未开放。</p>
-        </div>
-      </div>
+      <ul className="compat-list">
+        {(Object.keys(checks) as Environment[]).map(id=><li key={id}>
+          <a href={playgroundUrl+'#'+id}>
+            <img width="30" height="30" src={environments[id].icon} alt=""/>
+            <strong>{environments[id].name}</strong>
+            <span>{checks[id].sample}</span>
+            <p>{checks[id].result}</p>
+            <ArrowRightOutlined aria-hidden="true"/>
+          </a>
+        </li>)}
+      </ul>
+      <p className="compat-note">以上结果仅覆盖所列样本。S40 基带注册、信号强度模拟与原厂浏览器联网暂未开放。</p>
     </section>
+    </div>
   </>;
 }

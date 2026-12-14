@@ -7,6 +7,8 @@
   "scripts": {
     "build": "npm run build:homepage && npm run build:playground",
     "dev": "vite --config web/vite.config.ts",
+    "test:compat": "node playground/test/compatibility.mjs",
+    "test:card": "node playground/test/card-launch.mjs",
     "build:homepage": "tsc -p web/tsconfig.homepage.json && vite build --config web/vite.config.ts --mode homepage",
     "build:playground": "tsc -p web/tsconfig.json && vite build --config web/vite.config.ts"
   },

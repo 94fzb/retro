@@ -2,28 +2,31 @@ import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ReactN
 import {createFullscreenController,type FullscreenMode} from '../fullscreen';
 import {Nokia5310} from '../handset/nokia5310';
 import {PlayerKeys,useKeyContacts} from './Controls';
+import {keyHints as keyboardHints,usePlayerKeyboard,type PlayerKeyboard} from './keyboard';
 import {gameActionsForJar,type GameActions,type KeyProfile} from './profiles';
 import './player.css';
 
-export type HandsetAppearance = '5310' | '5310-blue' | 'keypad';
+export type HandsetAppearance = 'mtk' | '5310' | '5310-blue' | 'keypad';
 export type FullscreenJavaLayout = 'touch' | 'game' | 'keypad';
 export type PlayerStatusTone = 'idle' | 'running' | 'paused' | 'loading';
 
 const appearanceKey = 'retro-runtime:handset-appearance';
 
-function savedAppearance(): HandsetAppearance {
+function savedAppearance(mtk:boolean): HandsetAppearance {
   try {
-    const saved = localStorage.getItem(appearanceKey);
-    if (saved === '5310-blue' || saved === 'keypad') return saved;
+    const saved = localStorage.getItem(mtk?appearanceKey+':mrp':appearanceKey);
+    if (saved === '5310' || saved === '5310-blue' || saved === 'keypad') return saved;
   } catch { /* Storage can be disabled by an embedding host. */ }
-  return '5310';
+  return mtk?'mtk':'5310';
 }
 
 export interface PlayerDisplayControls {
+  keyboard?: PlayerKeyboard;
   appearance?: ReactNode;
   fullscreenLayout?: ReactNode;
   handsetAppearance?: {
     value: HandsetAppearance;
+    mtk?:boolean;
     onChange: (value: HandsetAppearance) => void;
   };
   javaLayout?: {
@@ -33,6 +36,11 @@ export interface PlayerDisplayControls {
 }
 
 export interface PlayerInstrumentProps {
+  /** SHA-256 of this program. Enables local per-program keyboard preferences. */
+  softwareId?:string;
+  /** Read standard controllers while this player has focus. Defaults to true. */
+  gamepad?:boolean;
+  mrpFace?:string;
   renderSettings?: (controls: PlayerDisplayControls) => ReactNode;
   readout?:ReactNode;
   placeholder?:ReactNode;
@@ -41,18 +49,21 @@ export interface PlayerInstrumentProps {
   width:number; height:number; status:ReactNode; children:ReactNode; send:(key:string,down:boolean)=>void; gameKeyVibration?:boolean; gameActions?:GameActions; jarSha256?:string;
 }
 
-export function PlayerInstrument({profile,name,title,active,enabled,lit,width,height,status,statusTone,placeholder,children,readout,renderSettings,send,gameKeyVibration=true,gameActions,jarSha256}:PlayerInstrumentProps) {
+export function PlayerInstrument({profile,mrpFace,name,title,active,enabled,lit,width,height,status,statusTone,placeholder,children,readout,renderSettings,send,gamepad=true,gameKeyVibration=true,gameActions,jarSha256,softwareId}:PlayerInstrumentProps) {
   const root=useRef<HTMLDivElement>(null);
   const fullscreen=useRef<ReturnType<typeof createFullscreenController>|null>(null);
   const [mode,setMode]=useState<FullscreenMode>('off');
   const expanded=mode!=='off';
   const handset=profile!=='nes';
-  const [appearance,setAppearance]=useState<HandsetAppearance>(savedAppearance);
+  const mtk=profile==='mrp'&&!!mrpFace;
+  const [appearance,setAppearance]=useState<HandsetAppearance>(()=>savedAppearance(mtk));
   const plainKeypad=handset&&appearance==='keypad';
   const [javaLayout,setJavaLayout]=useState<FullscreenJavaLayout>(()=>
     typeof window!=='undefined' && window.matchMedia('(pointer: coarse)').matches?'touch':'keypad');
   const layout=expanded&&profile==='java'?javaLayout:'keypad';
-  const {bind,pad,startPad,releaseAll}=useKeyContacts(root,profile,send,enabled,layout==='game'&&gameKeyVibration);
+  const actions=gameActions??gameActionsForJar(jarSha256);
+  const keyboard=usePlayerKeyboard(profile,active?softwareId:undefined);
+  const {bind,pad,startPad,releaseAll}=useKeyContacts(root,profile,send,enabled,layout==='game'&&gameKeyVibration,keyboard??true,gamepad&&active,actions?.secondary?.key);
   useLayoutEffect(()=>{
     fullscreen.current=createFullscreenController(root.current!,next=>{
       releaseAll();
@@ -66,7 +77,7 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
   const changeAppearance=(next:HandsetAppearance)=>{
     releaseAll();
     setAppearance(next);
-    try { localStorage.setItem(appearanceKey,next); } catch { /* Keep the session selection. */ }
+    try { localStorage.setItem(mtk?appearanceKey+':mrp':appearanceKey,next); } catch { /* Keep the session selection. */ }
   };
   const changeJavaLayout=(next:FullscreenJavaLayout)=>{
     releaseAll();
@@ -76,6 +87,7 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
 
   const appearanceControl=handset&&<label className="handset-appearance">手机外观
     <select value={appearance} onChange={event=>changeAppearance(event.target.value as HandsetAppearance)}>
+      {mtk&&<option value="mtk">MTK 双卡触屏手机</option>}
       <option value="5310">5310 XpressMusic · 红色</option>
       <option value="5310-blue">5310 XpressMusic · 蓝色</option>
       <option value="keypad">通用键盘</option>
@@ -88,9 +100,7 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
     <option value="keypad">完整键盘</option>
   </select>;
 
-  const keyHints:readonly [string,string][]=profile==='nes'
-    ? [['方向键','移动'],['Z / X','A / B'],['Enter','开始'],['Shift','选择']]
-    : [['方向键','移动'],['Enter','中键'],['Q / F1','左软键'],['E / F2 / Backspace','右软键']];
+  const keyHints=keyboardHints(profile,keyboard);
   const tone:PlayerStatusTone = statusTone ?? (active ? (enabled ? 'running' : 'paused') : 'idle');
 
   const lcd=<div className="device">
@@ -112,9 +122,10 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
         {readout}
         {renderSettings
           ? renderSettings({
+              keyboard,
               appearance:appearanceControl,
               fullscreenLayout:layoutControl,
-              handsetAppearance:handset?{value:appearance,onChange:changeAppearance}:undefined,
+              handsetAppearance:handset?{mtk,value:appearance,onChange:changeAppearance}:undefined,
               javaLayout:profile==='java'?{value:javaLayout,onChange:changeJavaLayout}:undefined,
             })
           : (expanded ? layoutControl : appearanceControl)}
@@ -129,8 +140,8 @@ export function PlayerInstrument({profile,name,title,active,enabled,lit,width,he
       {title&&<strong className="session-title">{title}</strong>}
       <div className="player-status">{status}</div>
     </div>
-    <div className="stage">{handset?<Nokia5310 lit={lit} showCase={!plainKeypad} button={k=><button type="button" data-key={k.id} data-contact={k.id}
+    <div className="stage">{handset?<Nokia5310 mtkFace={mtk&&appearance==='mtk'?mrpFace:undefined} lit={lit} showCase={!plainKeypad} button={k=><button type="button" data-key={k.id} data-contact={k.id}
       className={k.className} aria-label={k.label} title={k.label} {...bind(k.id)}/>}>{lcd}</Nokia5310>:lcd}</div>
-    {layout!=='touch'&&(plainKeypad||active&&(!handset||expanded))&&<PlayerKeys profile={profile} bind={bind} pad={pad} gameLayout={layout==='game'} gameActions={gameActions??gameActionsForJar(jarSha256)}/>}
+    {layout!=='touch'&&(plainKeypad||active&&(!handset||expanded))&&<PlayerKeys profile={profile} bind={bind} pad={pad} gameLayout={layout==='game'} gameActions={actions}/>}
   </div>;
 }

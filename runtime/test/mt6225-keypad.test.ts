@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {createMt6225Keypad} from '../src/core/mt6225/keypad.js';
+import {a6668Keys} from '../src/core/mt6225/a6668-keys.js';
+import {h888Keys} from '../src/core/mt6225/h888-keys.js';
+
+test('A6668 direction settles while another matrix bank bounces', () => {
+  const keypad = createMt6225Keypad();
+  let now = 0, interrupts = 0;
+  keypad.connect(() => now, () => interrupts++);
+  keypad.access(0x10, 2, 10);
+  keypad.setKey(a6668Keys.up, true);
+  now = 4;
+  keypad.setKey(a6668Keys[5], true);
+  now = 7;
+  keypad.setKey(a6668Keys[5], false);
+  assert.equal(keypad.nextScan, 10);
+  assert.equal(keypad.access(0x0c, 2), 0x03ff);
+  now = 10;
+  assert.equal(keypad.access(0x0c, 2), 0x03f7);
+  assert.equal(keypad.access(0x04, 2), 0xffff);
+  assert.equal(interrupts, 1);
+  assert.equal(keypad.nextScan, Infinity);
+  keypad.setKey(a6668Keys.up, false);
+  now = 12;
+  keypad.setKey(a6668Keys[5], true);
+  now = 20;
+  assert.equal(keypad.access(0, 2), 0);
+  assert.equal(keypad.nextScan, 22);
+  now = 22;
+  assert.equal(keypad.access(4, 2), 0xfdff);
+  assert.equal(interrupts, 3);
+});
+
+test('H888 coalesces simultaneous keys and reconnects with held keys already readable', () => {
+  const keypad = createMt6225Keypad();
+  let now = 0, interrupts = 0;
+  const connect = () => keypad.connect(() => now, () => interrupts++);
+  const disconnect = connect();
+  keypad.setKey(h888Keys.left, true);
+  keypad.setKey(h888Keys[5], true);
+  now = keypad.nextScan;
+  keypad.poll();
+  assert.equal(interrupts, 1);
+  assert.equal(keypad.access(8, 2), 0x7fff);
+  assert.equal(keypad.access(12, 2), 0x03ef);
+  keypad.setKey(h888Keys.left, false);
+  disconnect();
+  connect();
+  now += 4096;
+  assert.equal(keypad.nextScan, Infinity);
+  assert.equal(keypad.access(12, 2), 0x03ff);
+  assert.equal(keypad.access(8, 2), 0x7fff);
+  assert.equal(interrupts, 1);
+});

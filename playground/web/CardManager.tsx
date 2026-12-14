@@ -2,6 +2,8 @@ import {useEffect,useRef,useState} from 'react';
 import {Alert,Breadcrumb,Button,Empty,Flex,Input,Modal,Popconfirm,Progress,Table,Typography,Upload} from 'antd';
 import {DeleteOutlined,DownloadOutlined,FileOutlined,FolderAddOutlined,FolderOutlined,HddOutlined,ReloadOutlined,UploadOutlined} from '@ant-design/icons';
 import {manageCard,exportCardFile} from 'retro-software-runtime';
+import {softwareLimit,softwarePlatform,type CardLaunch} from './launch';
+import {environments} from '../../web/shared/catalog';
 
 type Listing = Awaited<ReturnType<typeof manageCard>>;
 type Action = Parameters<typeof manageCard>[1];
@@ -11,7 +13,11 @@ const sizeText=(bytes:number)=>{
   return (bytes/(unit==='KiB'?1024:1048576)).toLocaleString('zh-CN',{maximumFractionDigits:1})+' '+unit;
 };
 
-export function CardManager(){
+export function CardManager({initialPath,onOpen,confirmSwitch}:{
+  initialPath:string;
+  onOpen:(request:CardLaunch)=>void;
+  confirmSwitch:boolean;
+}){
   const [listing,setListing]=useState<Listing>();
   const [path,setPath]=useState(''),[error,setError]=useState('');
   const [folder,setFolder]=useState<string|null>(null),[folderError,setFolderError]=useState('');
@@ -31,7 +37,30 @@ export function CardManager(){
       if(action?.type==='mkdir')setFolder(null);
     },action?.type==='mkdir'?setFolderError:setError);
   }
-  useEffect(()=>{void load('');},[]);
+  const mounted=useRef(false);
+  useEffect(()=>{
+    mounted.current=true;
+    void load(initialPath);
+    return ()=>{mounted.current=false;};
+  },[]);
+
+  function fileLink(name:string,size:number){
+    const platform=softwarePlatform(name);
+    if(!platform)return <span className="file-name"><FileOutlined aria-hidden="true"/>{name}</span>;
+    const start=()=>run(async()=>{
+      if(size>softwareLimit)throw Error('程序文件不能超过 32 MiB');
+      const bytes=await exportCardFile(path+'/'+name);
+      if(!bytes.length)throw Error('程序文件为空');
+      if(bytes.length>softwareLimit)throw Error('程序文件不能超过 32 MiB');
+      if(mounted.current)onOpen({platform,file:new File([bytes],name),cardDirectory:path});
+    });
+    const button=<Button type="link" className="folder-link" disabled={busy}
+      icon={<img width="22" height="22" src={environments[platform].icon} alt=""/>}
+      title={'运行 '+name} aria-label={'运行 '+name}
+      onClick={confirmSwitch?undefined:start}>{name}</Button>;
+    return confirmSwitch?<Popconfirm title="结束当前会话并运行此文件？" okText="运行" cancelText="取消"
+      disabled={busy} onConfirm={start}>{button}</Popconfirm>:button;
+  }
 
   function download(name:string){
     void run(async()=>{
@@ -72,7 +101,7 @@ export function CardManager(){
       columns={[
         {title:'名称',key:'name',render:(_,item)=>item.directory?
           <Button className="folder-link" type="link" icon={<FolderOutlined aria-hidden="true"/>} disabled={busy} onClick={()=>void load(path+'/'+item.name)}>{item.name}</Button>:
-          <span className="file-name"><FileOutlined aria-hidden="true"/>{item.name}</span>},
+          fileLink(item.name,item.size)},
         {title:'大小',key:'size',width:76,align:'right',render:(_,item)=>item.directory?'—':sizeText(item.size)},
         {title:'操作',key:'actions',width:76,align:'center',render:(_,item)=><Flex justify="end">
           {!item.directory&&<Button size="small" type="text" icon={<DownloadOutlined aria-hidden="true"/>} title="导出" aria-label={'导出 '+item.name} disabled={busy} onClick={()=>download(item.name)}/>}
@@ -82,7 +111,7 @@ export function CardManager(){
           </Popconfirm>
         </Flex>},
       ]}/>
-    <Modal open={folder!==null} title="新建文件夹" okText="创建" cancelText="取消" confirmLoading={busy}
+    <Modal open={folder!==null} getContainer={confirmSwitch?false:undefined} title="新建文件夹" okText="创建" cancelText="取消" confirmLoading={busy}
       okButtonProps={{disabled:!folder?.trim()}} onCancel={()=>{if(!busy)setFolder(null);}}
       onOk={()=>folder?.trim()&&void load(path,{type:'mkdir',name:folder.trim()})} focusable={{focusTriggerAfterClose:true}}>
       <label className="folder-label" htmlFor="new-folder">文件夹名</label>

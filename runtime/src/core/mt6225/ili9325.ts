@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
-import { createIliGram } from './ili-gram.js';
+import { createIliGram, createLcdWordLatch } from './ili-gram.js';
 
 // ILI9325 GRAM registers used by the OT-708 portrait fill routine.
 export function createIli9325() {
   const gram = createIliGram(240, 320);
+  const data = createLcdWordLatch();
   let selected = 0;
   // Driver, waveform, power, gamma and panel timing registers programmed
   // by the KN16Z030 initialization table. Analog voltages are not simulated.
@@ -12,8 +13,10 @@ export function createIli9325() {
     0x30, 0x31, 0x32, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3c, 0x3d, 0x60, 0x61, 0x6a,
     0x90, 0x92, 0x93, 0x95, 0x97, 0x98, 0xe3, 0xe7, 0xef
   ].map(index => [index, 0]));
-  function transfer(command: boolean, word: number) {
-    if (command) { selected = word; return; }
+  function transfer(command: boolean, value: number, size = 2) {
+    if (command) { selected = value; data.reset(); return; }
+    const word = data.push(value, size);
+    if (word === undefined) return;
     switch (selected) {
       case 3: gram.entryMode = word; break;
       case 0x50: gram.left = word; break;

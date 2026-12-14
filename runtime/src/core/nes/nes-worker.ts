@@ -1,15 +1,25 @@
 /// <reference lib="webworker" />
-import { NesMachine } from './machine.js';
+import { NesMachine, NesRollbackError } from './machine.js';
 import { NES_ENGINE } from './rom.js';
 const worker = self as unknown as DedicatedWorkerGlobalScope;
 let machine: NesMachine, timer: ReturnType<typeof setInterval>|undefined, running=false, next=0;
+let fastForward=false;
 function pause(){running=false;clearTimeout(timer);machine?.release();}
 function fail(error: any,requestId?: number){pause();worker.postMessage({type:'error',message:error.message||String(error),requestId});}
+function rejectRequest(requestId:number,error:unknown){
+  worker.postMessage({type:'requestError',requestId,message:error instanceof Error?error.message:String(error)});
+}
 function tick(){
   if(!running)return;
   try{
+    // Advance both emulated frames but send only the latest picture to the host.
+    if(fastForward){
+      const {battery}=machine.step();
+      if(battery)worker.postMessage({type:'battery',battery});
+    }
     const {rgba,samples,battery}=machine.step();
-    worker.postMessage({type:'frame',rgba,samples},[rgba.buffer,samples.buffer]);
+    if(fastForward)worker.postMessage({type:'frame',rgba},[rgba.buffer]);
+    else worker.postMessage({type:'frame',rgba,samples},[rgba.buffer,samples.buffer]);
     if(battery)worker.postMessage({type:'battery',battery});
     next+=1000/60;
     if(performance.now()-next>100)next=performance.now();
@@ -20,13 +30,24 @@ function resume(){if(!machine||running)return;running=true;next=performance.now(
 worker.onmessage=({data})=>{
   try{
     switch(data.type){
-      case 'load':pause();machine=new NesMachine(data.bytes,data.battery);worker.postMessage({type:'ready',info:machine.info,engine:NES_ENGINE});resume();break;
+      case 'load':pause();fastForward=false;machine=new NesMachine(data.bytes,data.battery);worker.postMessage({type:'ready',info:machine.info,engine:NES_ENGINE});resume();break;
+      case 'fastForward':fastForward=data.enabled===true;break;
       case 'pause':pause();break;
       case 'resume':resume();break;
       case 'input':if(!data.pressed||running)machine?.input(data.key,data.pressed);break;
-      case 'snapshot':machine.release();worker.postMessage({type:'result',requestId:data.requestId,snapshot:machine.snapshot()});break;
+      case 'snapshot':{
+        // Restore releases controller inputs. Capturing a save need not interrupt a held key.
+        try{worker.postMessage({type:'result',requestId:data.requestId,snapshot:machine.snapshot()});}
+        catch(error){rejectRequest(data.requestId,error);}
+        break;
+      }
       case 'restore':{
-        machine.restore(data.snapshot);
+        try{machine.restore(data.snapshot);}
+        catch(error){
+          if(error instanceof NesRollbackError)throw error;
+          rejectRequest(data.requestId,error);
+          break;
+        }
         const rgba=machine.frame(machine.nes.ppu.buffer);worker.postMessage({type:'restoredFrame',rgba},[rgba.buffer]);
         const battery=machine.batteryChange();if(battery)worker.postMessage({type:'battery',battery});
         worker.postMessage({type:'result',requestId:data.requestId});break;

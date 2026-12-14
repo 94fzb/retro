@@ -40,7 +40,10 @@ export interface RuntimePreferences {
   nes: { player: number };
 }
 const storageKey = 'retro-runtime:preferences:v1';
-const resolutions = ['240x320', '176x208', '320x240', '360x640'];
+export const phoneResolutions = {
+  j2me: ['128x160','176x208','176x220','240x320','320x240','360x640'],
+  mrp: ['128x160','176x208','176x220','240x320','320x240','320x480','360x640'],
+};
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
@@ -66,11 +69,11 @@ function readPreferences(value: unknown, imageMode: InitialImageMode): RuntimePr
         muted: typeof audio.muted === 'boolean' ? audio.muted : false,
       },
       j2me: {
-        resolution: typeof j2me.resolution === 'string' && resolutions.includes(j2me.resolution) ? j2me.resolution : defaults.j2me.resolution,
+        resolution: typeof j2me.resolution === 'string' && phoneResolutions.j2me.includes(j2me.resolution) ? j2me.resolution : defaults.j2me.resolution,
         profile: j2me.profile === 'generic' || j2me.profile === 'nokia' ? j2me.profile : 'auto',
         gameKeyVibration: j2me.gameKeyVibration !== false,
       },
-      mrp: { resolution: typeof mrp.resolution === 'string' && [...resolutions, '320x480'].includes(mrp.resolution) ? mrp.resolution : defaults.mrp.resolution },
+      mrp: { resolution: typeof mrp.resolution === 'string' && phoneResolutions.mrp.includes(mrp.resolution) ? mrp.resolution : defaults.mrp.resolution },
       nes: { player: nes.player === 2 ? 2 : 1 },
     };
   } catch { return defaults; }

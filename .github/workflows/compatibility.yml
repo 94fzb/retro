@@ -1,0 +1,59 @@
+name: Retro compatibility
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RETRO_BROWSER: chrome
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            runtime/package-lock.json
+      - name: Build runtime and Playground and run engine tests
+        run: ./mvnw -B -ntp clean package
+      - name: Build homepage
+        run: npm run build:homepage
+      - name: Check Chrome and run browser tests
+        working-directory: runtime
+        run: |
+          if [[ ! -x /opt/google/chrome/chrome ]]; then
+            npx --no-install playwright install --with-deps chrome
+          fi
+          /opt/google/chrome/chrome --version
+          npx --no-install playwright test test/browser --workers=1
+      - name: Run local compatibility fixtures
+        id: compatibility
+        run: npm run test:compat
+      - name: Check storage card launch
+        run: npm run test:card
+      - name: Check screen capture
+        run: node playground/test/capture.mjs
+      - name: Check offline startup and cache upgrades
+        run: node playground/test/offline.mjs
+      - name: Upload compatibility report
+        if: always() && steps.compatibility.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          name: retro-compatibility
+          path: playground/target/compatibility/report.json
+          if-no-files-found: error

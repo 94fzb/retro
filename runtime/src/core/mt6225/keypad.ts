@@ -3,15 +3,30 @@
 export function createMt6225Keypad() {
   const rows = new Uint16Array([0xffff, 0xffff, 0x03ff]);
   const switches = rows.slice();
+  // Bouncing on one contact must not postpone another stable key.
+  const deadlines = new Float64Array(42).fill(Infinity);
   let debounce = 0x400;
   let ticks: (() => number)|undefined, onChange: (() => void)|undefined, due = Infinity;
   function poll() {
-    if (due === Infinity || !ticks || ticks() < due) return;
+    if (due === Infinity || !ticks) return;
+    const now = ticks();
+    if (now < due) return;
     due = Infinity;
-    if (rows.some((bits, bank) => switches[bank] !== bits)) {
-      rows.set(switches);
-      onChange?.();
+    let changed = false;
+    for (let i = 0; i < deadlines.length; i++) {
+      if (deadlines[i] <= now) {
+        deadlines[i] = Infinity;
+        const bank = i >>> 4, bit = 1 << (i & 15);
+        rows[bank] = (rows[bank] & ~bit) | (switches[bank] & bit);
+        changed = true;
+      } else if (deadlines[i] < due) due = deadlines[i];
     }
+    if (changed) onChange?.();
+  }
+  function reset() {
+    due = Infinity;
+    deadlines.fill(Infinity);
+    rows.set(switches);
   }
   return {
     // A key already held when power is applied is available to the initial
@@ -20,12 +35,10 @@ export function createMt6225Keypad() {
       ticks = clock32k;
       onChange = interrupt;
       debounce = 0x400;
-      due = Infinity;
-      rows.set(switches);
+      reset();
       return () => {
         ticks = onChange = undefined;
-        due = Infinity;
-        rows.set(switches);
+        reset();
       };
     },
     poll,
@@ -37,8 +50,10 @@ export function createMt6225Keypad() {
       poll();
       if (pressed) switches[bank] &= ~bit;
       else switches[bank] |= bit;
-      if (ticks) due = ticks() + debounce;
-      else rows.set(switches);
+      if (ticks) {
+        deadlines[index] = (switches[bank] ^ rows[bank]) & bit ? ticks() + debounce : Infinity;
+        due = Math.min(...deadlines);
+      } else rows.set(switches);
     },
     access(offset: number, size: number, value?: number) {
       if (size !== 2) return;

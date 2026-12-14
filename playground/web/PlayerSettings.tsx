@@ -1,19 +1,57 @@
 import {useSyncExternalStore} from 'react';
 import {Alert,Divider,Flex,Form,Select,Slider,Switch} from 'antd';
-import type {RuntimeSettingsStore,RuntimePreferences} from 'retro-software-runtime';
+import {phoneResolutions,type RuntimeSettingsStore,type RuntimePreferences} from 'retro-software-runtime';
 import type {Platform} from './software';
+
+import type {FullscreenJavaLayout,HandsetAppearance,PlayerDisplayControls} from 'retro-software-runtime/player';
+
+const appearanceOptions: {value:HandsetAppearance;label:string}[] = [
+  {value:'5310',label:'Nokia 5310 XpressMusic · 红色'},
+  {value:'5310-blue',label:'Nokia 5310 XpressMusic · 蓝色'},
+  {value:'keypad',label:'通用键盘'},
+];
+
+const javaLayoutOptions: {value:FullscreenJavaLayout;label:string}[] = [
+  {value:'touch',label:'触屏模式'},
+  {value:'game',label:'游戏模式（虚拟手柄）'},
+  {value:'keypad',label:'完整手机键盘'},
+];
+
+export function DisplaySettings({controls}:{controls?:PlayerDisplayControls}){
+  return (controls?.handsetAppearance||controls?.javaLayout)
+    ?<Form layout="vertical" component="div" className="settings-form display-controls-form">
+      {controls.handsetAppearance&&<Form.Item label="手机外观" htmlFor="handset-appearance">
+        <Select<HandsetAppearance> id="handset-appearance" value={controls.handsetAppearance.value}
+          options={controls.handsetAppearance.mtk?[{value:'mtk',label:'MTK 双卡触屏手机'},...appearanceOptions]:appearanceOptions}
+          onChange={controls.handsetAppearance.onChange}/>
+      </Form.Item>}
+      {controls.javaLayout&&<Form.Item label="全屏操作布局" htmlFor="fullscreen-layout">
+        <Select<FullscreenJavaLayout> id="fullscreen-layout" value={controls.javaLayout.value}
+          options={javaLayoutOptions} onChange={controls.javaLayout.onChange}/>
+      </Form.Item>}
+    </Form>
+    :<>
+      {controls?.appearance&&<div className="player-preference">{controls.appearance}</div>}
+      {controls?.fullscreenLayout&&<div className="player-preference"><label>全屏操作布局{controls.fullscreenLayout}</label></div>}
+    </>;
+}
 
 export function PlayerSettings({settings,platform}:{settings:RuntimeSettingsStore;platform:Platform}) {
   const {display,audio,j2me,mrp}=useSyncExternalStore(settings.subscribe,settings.getSnapshot);
   const group=platform==='java'?'j2me':'mrp';
   const resolution=platform==='java'?j2me.resolution:mrp.resolution;
-  const resolutions=['240x320','176x208','320x240',...(platform==='mrp'?['320x480']:[]),'360x640'];
+  const resolutions=phoneResolutions[group];
   return <Form layout="vertical" component="div" className="settings-form">
     {platform!=='nes'&&<>
       <Form.Item label="下次启动分辨率" htmlFor="resolution">
         <Select id="resolution" value={resolution} options={resolutions.map(value=>({value,label:value.replace('x',' × ')}))}
           onChange={value=>settings.update(group,{resolution:value})}/>
       </Form.Item>
+      {platform==='java'&&<Form.Item label="下次启动机型" htmlFor="java-profile">
+        <Select<RuntimePreferences['j2me']['profile']> id="java-profile" value={j2me.profile}
+          options={[{value:'auto',label:'自动识别'},{value:'nokia',label:'Nokia'},{value:'generic',label:'通用 MIDP'}]}
+          onChange={profile=>settings.update('j2me',{profile})}/>
+      </Form.Item>}
       <Form.Item label="图片效果" htmlFor="image-mode">
         <Select<RuntimePreferences['display']['imageMode']> id="image-mode" value={platform==='mrp'&&display.imageMode==='hd'?'xbr':display.imageMode}
           options={[{value:'original',label:'原始像素'},{value:'xbr',label:'xBR 边缘增强'},...(platform==='java'?[{value:'hd',label:'AI 重绘（按游戏版本匹配）'}]:[])]}

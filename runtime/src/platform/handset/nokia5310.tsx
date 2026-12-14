@@ -44,16 +44,17 @@ export function KeyLegend({ value }: { value: string }) {
 }
 
 
-export function Nokia5310({children,button,lit=false,showCase=true}:{
+export function Nokia5310({children,button,lit=false,showCase=true,mtkFace}:{
+  mtkFace?:string;
   children:ReactNode;button:(key:PhysicalKey)=>ReactNode;lit?:boolean;showCase?:boolean;
 }){
-  return <div className={showCase?'nokia5310':undefined} data-handset={showCase?'5310':undefined} data-lit={lit}
-    role="group" aria-label={showCase?'Nokia 5310 XpressMusic':'手机屏幕'}>
-    {showCase&&<img className="nokia5310-face" src={handsetFace} alt="" draggable={false}/>}
+  return <div className={showCase?'nokia5310':undefined} data-handset={showCase?(mtkFace?'mtk':'5310'):undefined} data-lit={lit}
+    role="group" aria-label={showCase?(mtkFace?'MTK 双卡触屏手机':'Nokia 5310 XpressMusic'):'手机屏幕'}>
+    {showCase&&<img className="nokia5310-face" src={mtkFace??handsetFace} alt="" draggable={false}/>}
     <div className={showCase?'nokia5310-lcd':undefined}>{children}</div>
     {showCase&&<>
-      <div className="music-side-keys">{musicKeys.map(k=><Fragment key={k.id}>{button(k)}</Fragment>)}</div>
-      <div className="volume-side-keys">{volumeKeys.map(k=><Fragment key={k.id}>{button(k)}</Fragment>)}</div>
+      {!mtkFace&&<div className="music-side-keys">{musicKeys.map(k=><Fragment key={k.id}>{button(k)}</Fragment>)}</div>}
+      {!mtkFace&&<div className="volume-side-keys">{volumeKeys.map(k=><Fragment key={k.id}>{button(k)}</Fragment>)}</div>}
       <HandsetControls button={button}/>
     </>}
   </div>;

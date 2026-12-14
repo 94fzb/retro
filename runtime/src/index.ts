@@ -16,10 +16,11 @@ export {openBrowserBattery} from './platform/handset/battery';
 export {createSimCard} from './core/handset/sim-card';
 export {MrpRenderer} from './platform/mrp-renderer';
 export {createToneOutput} from './platform/handset/browser-devices';
-export {loadNesData, saveNesData} from './platform/nes-storage';
-export {sha256Digest} from './core/sha256';
+export {loadNesData, saveNesData, loadNesState, saveNesState, NES_SAVE_SLOTS, type NesSaveSlot} from './platform/nes-storage';
+export {sha256Digest,sha256Hex} from './core/sha256';
+export {saveBackups,saveKey} from './platform/save-backup';
 
-export {createRuntimeSettings, loadDisplayPreferences, normalizeImageMode, type DisplayPreferences, type RuntimeSettingsStore, type RuntimePreferences, type SettingsSection} from './platform/handset/settings';
+export {createRuntimeSettings, phoneResolutions, loadDisplayPreferences, normalizeImageMode, type DisplayPreferences, type RuntimeSettingsStore, type RuntimePreferences, type SettingsSection} from './platform/handset/settings';
 export {manageCard,exportCardFile} from './platform/handset/card-files';
 export {createFullscreenController, type FullscreenMode} from './platform/fullscreen';
 export {createPhoneKeyMap} from './platform/handset/keyboard';

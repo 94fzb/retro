@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createLcdCommandPort} from '../src/core/mt6225/lcd.js';
+import {createMt6225Panel} from '../src/core/mt6225/panels.js';
 
 test('LCD source key replaces matching pixels with the ROI background only while enabled', () => {
   const pixels = [];
@@ -37,8 +38,7 @@ test('LCD overlays the enabled higher layer within its window, preserving lower 
   assert.deepEqual(pixels, [1, 4, 3]);
 });
 
-test('LCD detection replays setup and pixel writes once; read-first guests use the board ID', async () => {
-  const {createMt6225Panel} = await import('../src/core/mt6225/panels.js');
+test('LCD detection replays setup and pixel writes once; read-first guests use the board ID', () => {
   assert.throws(() => createMt6225Panel().read(2), /屏幕 ID/);
   for (const [id, window] of [
     [0x47, Array.from({length: 12}, (_, i) => 0x46 + i)],
@@ -81,3 +81,33 @@ test('LCD writes an RGB565 ROI into RAM with optional main-window stride and pan
   assert.deepEqual(memory.map(([address]) => address), [0x1010, 0x1012, 0x101c, 0x101e]);
   assert.deepEqual(panel, [0x7e0, 0x7e0, 0x7e0, 0x7e0]);
 });
+
+for (const id of [0x47, 0x9225, 0x9325]) {
+  test('LCD panel 0x' + id.toString(16) + ' keeps RGB565 pixel boundaries on 8-bit scanout', () => {
+    const panel = createMt6225Panel(id);
+    const source = [0xf800, 0x07e0, 0x001f];
+    const lcd = createLcdCommandPort(panel.transfer, undefined, address => source[address / 2]);
+    // Three pixels from layer 0 at (1, 2). HX uses byte registers,
+    // the ILI panels use a pair of cursor registers.
+    const registers = id === 0x47 ? [[3, 1], [5, 3], [7, 2], [9, 2]] : [[0x20, 1], [0x21, 2]];
+    for (const [index, word] of registers) {
+      lcd.write(0x4000, 1, index);
+      if (id !== 0x47) lcd.write(0x4100, 1, 0);
+      lcd.write(0x4100, 1, word);
+    }
+    lcd.write(0x4000, 1, 0x22);
+    lcd.write(0x4100, 1, 0xaa);
+    assert.equal(panel.written, 0);
+    lcd.write(0x4000, 1, 0x22); // Abandon the incomplete pixel.
+    lcd.write(0x50, 4, 0x80000010);
+    lcd.write(0x5c, 4, 0x90004100);
+    lcd.write(0x60, 4, 0x10003);
+    lcd.write(0x7c, 4, 0x10003);
+    lcd.write(12, 2, 0x8000);
+    const start = (2 * panel.width + 1) * 4;
+    assert.equal(panel.written, 3);
+    assert.deepEqual(Array.from(panel.pixels.slice(start, start + 12)),
+      [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255]);
+    assert.equal(lcd.read(8, 2), 1);
+  });
+}

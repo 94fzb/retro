@@ -20,17 +20,50 @@
 
 使用自定义界面的宿主可以单独导入 `useKeyContacts` 和 `PlayerKeys`，也可以直接使用底层全屏接口。
 
+共享播放器默认接受标准 Gamepad。Java ME、MRP、NES 宿主可将当前程序字节的 SHA-256 传入 `softwareId`，通过 `renderSettings` 返回的 `controls.keyboard` 查看或修改键位。映射按当前站点和程序内容保留。参见[手柄与键盘映射](docs/gamepad.md)。
+
 宿主在按钮点击时调用 `createFullscreenController(playerElement, onChange).enter()`。回调收到 `native`（浏览器全屏）、`page`（由宿主样式铺满当前页面）或 `off`。退出按钮调用同一实例的 `exit()`，卸载时调用 `dispose()`。宿主按可用空间排列屏幕和触控键，保留同一份画布与运行会话。MIDP 的 `Canvas.setFullScreenMode` 单独控制手机 LCD 内的可用区域。
 
 `createPhoneKeyMap()` 返回将 `KeyboardEvent.key` 转成手机物理键名的函数。Enter 对应中键，Q/F1 对应左软键，E/F2/Backspace 对应右软键。软键执行屏幕当时标注的命令。宿主可传入覆盖项，例如 `createPhoneKeyMap({a: 'SoftLeft', q: null})`，并自行处理输入框和浏览器快捷键。
 
 [项目主页](../homepage/README.md) 以静态文件介绍运行库并链接到官方 Playground。[Playground](../playground/README.md) 提供在线试玩、硬件验证和同源资源转发，用户也可自行部署同一份可执行 JAR。运行 `./mvnw clean package` 可构建 runtime 与 Playground。Playground 和 ZrLog 插件通过 Maven 引用运行库。
 
+## 软件身份与存档
+
+宿主从 `runtime.js` 导入 `sha256Hex`、`saveKey` 和 `saveBackups`。传入实际运行的软件字节，得到小写 SHA-256。改名不影响进度，不同内容分别保存。以下约定沿用旧版 IndexedDB 的 `retro-software` 数据库和 `saves` 对象仓库，无需迁移。
+
+| 数据 | saveKey 的第一个参数 | 存储键 | v1 备份格式 | 载荷字段 |
+| --- | --- | --- | --- | --- |
+| Java ME RMS | `j2me` | `<hash>` | `retro-software-rms` | `stores` |
+| MRP 私有文件 | `mrp` | `mrp:<hash>` | `retro-software-mrp` | `data` |
+| NES 即时存档 | `nes:state` | `nes:state:<hash>` | `retro-nes-state` | `snapshot` |
+| NES 电池存档 | `nes:battery` | `nes:battery:<hash>` | 单独保存 | 无 |
+
+备份对象包含 `format`、`version`、`sha256`、`name` 和对应的载荷。下例演示 Java ME 备份往返校验。
+
+```ts
+const hash = await sha256Hex(jarBytes);
+const key = saveKey('j2me', hash);
+const stores = await loadSave<Parameters<typeof saveBackups.j2me.create>[2]>(key);
+const backup = saveBackups.j2me.create(hash, fileName, stores);
+const restored = saveBackups.j2me.read(hash, JSON.parse(JSON.stringify(backup)));
+```
+
+`create` 和 `read` 不写入存储。`read` 使用宿主根据当前软件计算的哈希，先检查格式、版本和归属，再校验内容。NES 由 `NesCore.restore` 结合当前卡带进一步检查快照。NES 宿主用 `saveNesData`、`loadNesData` 顺序读写，传入 `state` 或 `battery` 和原始哈希，避免重复添加前缀。
+
+各站点的 IndexedDB 相互隔离。跨站迁移由宿主显式传递备份，导入前应完成校验并等待旧会话写入结束。应用备份不包含共享 microSD、设备偏好或固件数据。
+
+NES 有三个即时存档槽位，槽位 1 沿用原存档键。电池存档仍按卡带共享。新宿主可通过 [NES 存档接口](docs/nes-saves.md) 读取存档时间和状态。
+
+在 `runtime` 目录执行 `npm test` 检查旧备份格式、存储事务和读档恢复。安装 Chrome 的开发机可在 `npm run build` 后执行 `npx playwright test test/browser` 验证浏览器存储和打包后的 Worker。
+
 ## 共享 microSD
 
 打开试玩页的「管理存储卡」，可以新建文件夹，导入、导出和删除文件。浏览器按站点在 IndexedDB 保存修改过的 32 KiB 块。RM-303 以 SD 扇区读写这张 256 MiB FAT16 卡，Java ME 通过 JSR-75 的 `file:///E:/` 或 `file:///MemoryCard/` 访问同一目录。容量受浏览器给该站点的可用配额约束。切换运行器或刷新管理目录可以看到其他入口保存的数据。
 
 宿主调用 `J2meCore.load` 时传入 `sharedCardId`（JAR 的 SHA-256），即可使用同一张卡。首次访问会迁移旧版 16 MiB RM-303 卡；首次打开各 JAR 的文件接口时合并该应用的旧文件。遇到同名文件，将该应用的旧目录放入卡上的 `Java-<应用标识>` 文件夹。RMS 继续按应用保存。
+
+试玩台的存储卡管理器通过 `exportCardFile` 读取用户选择的 JAR、MRP 和 NES 文件，随后复用本地文件加载流程。宿主按文件内容选择进度。此功能不会把卡挂载成 MRP 私有盘，也不会改变 S40 原厂程序的安装行为。
 
 ## S40 已知缺项
 
@@ -54,3 +87,5 @@ settingsButton.onclick = () => player.settings.open('display');
 ```
 
 此例中的 `mountRuntime` 来自 ZrLog 插件，`openHostPanel` 由宿主实现。省略 `onOpen` 时由默认面板响应打开请求。Java 与 MRP 在运行时应用显示和声音偏好，默认分辨率在下次启动生效。
+
+`phoneResolutions.j2me` 和 `phoneResolutions.mrp` 列出两类软件可选的逻辑分辨率，包含 128×160、176×208、176×220、240×320。选项代表可配置的画布大小，旧软件可能自行假设固定尺寸。Java 机型可通过 `settings.update('j2me',{profile:'nokia'})` 显式选择，使用 `auto` 恢复自动判断。

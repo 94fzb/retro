@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
-import {createIliGram} from './ili-gram.js';
+import {createIliGram, createLcdWordLatch} from './ili-gram.js';
 
 // XUFU LCD variant 8 (initializer 0x26c520), HX8347-style register map.
 // The driver selects this panel when the LCD ID differs from 0x4532.
 export function createHx8347Panel() {
   const gram = createIliGram(240, 320);
+  const pixel = createLcdWordLatch();
   const registers = new Uint8Array(256);
   let selected = 0;
   function bound(high: number) { return (registers[high] << 8) | registers[high + 1]; }
   function transfer(command: boolean, value: number, size: number) {
     if (command) {
+      pixel.reset();
       selected = value;
       if (selected === 0x22) {
         gram.left = bound(2); gram.right = bound(4);
@@ -17,8 +19,8 @@ export function createHx8347Panel() {
         gram.x = gram.left; gram.y = gram.top;
       }
     } else if (selected === 0x22) {
-      if (size !== 2) throw new Error('HX8347 暂不支持此像素传输宽度');
-      gram.write(value);
+      const word = pixel.push(value, size);
+      if (word !== undefined) gram.write(word);
     } else {
       registers[selected] = value;
     }

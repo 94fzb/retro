@@ -1,14 +1,14 @@
 import {defineConfig} from 'vite';
 import {cp,mkdir,readFile,readdir,rm} from 'node:fs/promises';
 import {resolve,join,basename} from 'node:path';
+import {playgroundOffline} from './playground-offline';
 
 const esbuild = {jsx: 'automatic' as const};
 const runtime=resolve('playground/target/runtime/META-INF/retro-runtime');
-const assets=resolve('playground/target/web-public');
 const engine=join(runtime,'browser');
 const entries:Record<string,string>={'retro-software-runtime':'../engine/runtime.js'};
 
-async function prepareAssets(){
+async function prepareAssets(assets:string){
   await rm(assets,{recursive:true,force:true});
   await mkdir(assets,{recursive:true});
   await cp('playground/web/public',assets,{recursive:true});
@@ -36,11 +36,19 @@ export default defineConfig(async({command,mode})=>{
     const publicDir=resolve('homepage/target/public');
     await mkdir(publicDir,{recursive:true});
     await webLicenses(publicDir);
-    return {esbuild,root:'homepage/web',publicDir,base:'./',build:{outDir:resolve('homepage/site'),emptyOutDir:true,target:'es2022'}};
+    return {
+      esbuild,root:'homepage/web',publicDir,base:'./',
+      // Keep the two dev servers from invalidating each other's optimized modules.
+      cacheDir:resolve('node_modules/.vite-homepage'),
+      build:{outDir:resolve('homepage/site'),emptyOutDir:true,target:'es2022'}
+    };
   }
-  await prepareAssets();
+  // A build must not delete the running dev server's watched public directory.
+  const assets=resolve(command==='serve'?'playground/target/dev-public':'playground/target/web-public');
+  await prepareAssets(assets);
   return {
     esbuild,root:'playground/web',publicDir:assets,base:'./',
+    plugins:[playgroundOffline()],
     resolve:{alias:[
       // Let Vite fingerprint the firmware module and its ARM Wasm together.
       {find:'retro-software-runtime/firmware',replacement:join(engine,'firmware.js')},

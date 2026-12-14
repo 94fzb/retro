@@ -1,11 +1,10 @@
 // PNGs are already compressed. Concatenate them in manifest order without another
 // compression layer; the manifest's byte lengths supply the slice boundaries.
-import {sha256Digest} from '../core/sha256';
+import {sha256Hex} from '../core/sha256';
 export const HD_BUNDLE_CACHE = 'retro-hd-bundles-v1';
 export type DownloadProgress = (loaded:number,total:number)=>void;
 const CACHE_PACKS = 3;
-export const imageDigest = async (bytes: Uint8Array<ArrayBuffer>) => Array.from(new Uint8Array(await sha256Digest(bytes)),
-  b => b.toString(16).padStart(2, '0')).join('');
+export const imageDigest = sha256Hex;
 
 async function responseBytes(response: Response, expected: number, signal: AbortSignal, onProgress: DownloadProgress = () => {}) {
   if (!response.ok || !response.body) throw new Error('高清素材下载失败（' + response.status + '）');

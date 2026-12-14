@@ -6,3 +6,22 @@
 .nokia5310 :is(.phone-controls,.music-side-keys,.volume-side-keys) button{border:0;border-radius:3px;background:transparent;color:transparent;padding:0;margin:0;min-width:0;min-height:0;cursor:pointer;touch-action:none;user-select:none}
 .nokia5310 :is(.phone-controls,.music-side-keys,.volume-side-keys) button:is(:active,[data-pressed]){background:var(--key-pressed-fill);box-shadow:var(--key-pressed-shadow)}
 .nokia5310 button:focus-visible{outline:2px solid #ffc483;outline-offset:-2px}
+
+/* MTK face: 480 × 872 including the pen, LCD at (47,92), 300 × 400. */
+.nokia5310[data-handset=mtk]{
+  aspect-ratio:480/872;
+  --keys-left:calc(34/480*100%);--keys-top:calc(510/872*100%);
+  --keys-width:calc(325/480*100%);--keys-height:calc(300/872*100%);
+}
+[data-handset=mtk] .nokia5310-lcd{
+  left:calc(47/480*100%);top:calc(92/872*100%);width:calc(300/480*100%);
+}
+.nokia5310[data-handset=mtk] .phone-controls{
+  grid-template-rows:118fr 182fr;
+}
+.nokia5310[data-handset=mtk] .phone-controls .phone-direction-controls{
+  grid-template-columns:105fr 116fr 104fr;
+  grid-template-rows:52fr 66fr;
+}
+.nokia5310[data-handset=mtk] .phone-controls .keypad{grid-template-columns:repeat(3,1fr)}
+.nokia5310[data-handset=mtk] .phone-controls>.keypad-light{display:none}
