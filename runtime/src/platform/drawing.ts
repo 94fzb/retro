@@ -1,4 +1,5 @@
 // Shared by browser screen rendering, Worker image buffers, and pixel-level tests.
+import {drawHandsetText} from '../core/handset/font.js';
 export const transforms = [
   (w: number,h: number)=>[1,0,0,1,0,0], (w: number,h: number)=>[1,0,0,-1,0,h],
   (w: number,h: number)=>[-1,0,0,1,w,0], (w: number,h: number)=>[-1,0,0,-1,w,h],
@@ -28,7 +29,7 @@ export function paintCommand(c: any, command: any, source: any, createCanvas: (v
     else if(op==='drawString'){
       const [s,x,y,anchor]=a,w=c.measureText(s).width;
       const left=x-(anchor&8?w:anchor&1?Math.floor(w/2):0),top=y-(anchor&32?font.height:anchor&64?font.baseline:0);
-      c.textAlign='left';c.textBaseline='alphabetic';c.fillText(s,Math.round(left),top+font.baseline);
+      drawHandsetText(c,s,Math.round(left),top+font.baseline,'alphabetic');
       if(style&4)c.fillRect(left,top+font.baseline+1,w,1);
     }else if(op==='drawTexture'){
       const [x,y,w,h,offsetY,mirror]=a;

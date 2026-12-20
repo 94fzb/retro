@@ -10,6 +10,27 @@ export function midpFont(font?:{size?:number;face?:number;style?:number},family=
 }
 export function mrpFont(size=16){return canvasFont(size,browserFontFamily);}
 
+// Reuse the same glyph positioning in the worker and at display resolution.
+// MIDP supplies an alphabetic baseline. Native MRP can supply a top origin,
+// measured ascent or the per-code-unit advances already used for line breaks.
+export function drawHandsetText(
+  ctx:CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D,
+  text:string,x:number,y:number,baseline:'alphabetic'|'top',
+  advances?:Uint8Array,ascent?:number,
+) {
+  ctx.textAlign='left';
+  ctx.textBaseline=baseline;
+  if(ascent!==undefined&&Number.isFinite(ascent)){
+    const actual=ctx.measureText(text).actualBoundingBoxAscent;
+    if(Number.isFinite(actual))y+=actual-ascent;
+  }
+  if(!advances){ctx.fillText(text,x,y);return;}
+  for(let i=0;i<text.length;i++){
+    ctx.fillText(text[i],x,y,advances[i]);
+    x+=advances[i];
+  }
+}
+
 // Workers lack the document language that selects system fallback glyphs on the page.
 export function createTextCanvas(width:number,height:number,language:string) {
   const canvas=new OffscreenCanvas(width,height);

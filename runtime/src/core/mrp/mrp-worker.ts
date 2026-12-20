@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import {createTextCanvas,mrpFont} from '../handset/font.js';
+import {createTextCanvas,drawHandsetText,mrpFont} from '../handset/font.js';
 import wasmUrl from './arm.wasm?url';
 import {MrpVM,MRP_VERSION} from './vm.js';
 import {browserHttp} from '../../platform/http.js';
@@ -21,10 +21,12 @@ function store(stores: unknown){
     pending.set(requestId,{resolve,reject,timeout});send('store',{requestId,stores});
   });
 }
-function textRaster(text: string,size: number,language:string){
+function textRaster(text: string,size: number,language:string,advances?:Uint8Array){
   const measure=createTextCanvas(1,1,language).getContext('2d');if(!measure)throw new Error('无法初始化文字测量画布');measure.font=mrpFont(size);
-  const width=Math.max(1,Math.min(2048,Math.ceil(measure.measureText(text).width))),height=size+6;
-  const ctx=createTextCanvas(width,height,language).getContext('2d');if(!ctx)throw new Error('无法初始化文字画布');ctx.font=mrpFont(size);ctx.fillStyle='white';ctx.textBaseline='top';ctx.fillText(text,0,0);
+  const measured=advances?advances.reduce((total,w)=>total+w,0):Math.ceil(measure.measureText(text).width);
+  const width=Math.max(1,Math.min(2048,measured)),height=size+6;
+  const ctx=createTextCanvas(width,height,language).getContext('2d');if(!ctx)throw new Error('无法初始化文字画布');ctx.font=mrpFont(size);ctx.fillStyle='white';
+  drawHandsetText(ctx,text,0,0,'top',advances);
   return {width,height,ascent:ctx.measureText(text).actualBoundingBoxAscent,rgba:ctx.getImageData(0,0,width,height).data};
 }
 worker.onmessage=({data})=>{
@@ -42,7 +44,13 @@ worker.onmessage=({data})=>{
       let wasm;
       if(wasmUrl.startsWith('data:application/wasm;base64,'))wasm=Uint8Array.from(atob(wasmUrl.slice(wasmUrl.indexOf(',')+1)),c=>c.charCodeAt(0));
       else{const response=await fetch(wasmUrl);if(!response.ok)throw new Error('MRP ARM 内核下载失败：'+response.status);wasm=await response.arrayBuffer();}
-      vm=await MrpVM.create(wasm,{now:()=>performance.now(),http:data.httpBridge?(request: any)=>browserHttp(request,data.httpBridge):undefined,frame:(payload: any)=>{frame=payload;},edit:(editor: unknown)=>send('editor',{editor}),store,text:(text:string,size:number)=>textRaster(text,size,data.language),log:(message: string)=>send('log',{message}),audio:(audio: unknown)=>send('audio',{audio}),exited:(details: any)=>{clearInterval(timer);send('exited',details);}});
+      vm=await MrpVM.create(wasm,{
+        now:()=>performance.now(),http:data.httpBridge?(request: any)=>browserHttp(request,data.httpBridge):undefined,
+        frame:(payload: any)=>{frame=payload;},edit:(editor: unknown)=>send('editor',{editor}),store,
+        text:(text:string,size:number,advances?:Uint8Array)=>textRaster(text,size,data.language,advances),
+        log:(message: string)=>send('log',{message}),audio:(audio: unknown)=>send('audio',{audio}),
+        exited:(details: any)=>{clearInterval(timer);send('exited',details);},
+      });
       const app=await vm.load(data.bytes,data);
       if(vm.stopped)return;
       send('ready',{title:app.name||'MRP 软件',version:MRP_VERSION});

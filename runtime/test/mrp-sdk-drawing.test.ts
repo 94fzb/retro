@@ -81,6 +81,7 @@ for(const big of [false,true]){
       assert.equal(read(23,2),0);
       assert.equal(read(3,18),0);
       assert.deepEqual(vm.displayList.snapshot().at(-1).rect,[3,2,20,16]);
+      assert.deepEqual(vm.displayList.snapshot().at(-1).advances,Uint8Array.of(16,8));
       const native=pixels();
       vm.rectangle(0,0,48,40,0);
       const n=script._drawTextEx.call(budget,binaryString(data),3,2,3,2,20,16,248,0,0,flags);

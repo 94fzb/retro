@@ -1,7 +1,7 @@
 import type {NativeMethod} from './vm.js';
 import type {VM} from './vm.js';
 import {transforms} from '../../platform/drawing.js';
-import {rgb565} from '../handset/raster.js';
+import {argbFrom565,expand5,rgb565} from '../handset/raster.js';
 
 /** Nokia UI rotates counter-clockwise, then flips in destination coordinates. */
 export function installNokiaGraphics(vm: VM,{draw,arrayRegion,anchor}: {draw: any; arrayRegion: any; anchor: any}){
@@ -20,13 +20,12 @@ export function installNokiaGraphics(vm: VM,{draw,arrayRegion,anchor}: {draw: an
     if(s.graphics.target===im.id)vm.raise('java/lang/IllegalArgumentException');
     draw(s.graphics,'drawRegion',[im.id,0,0,im.width,im.height,t,x,y,a]);
   });
-  const expand5=(n: number)=>(n<<3)|(n>>2),expand6=(n: number)=>(n<<2)|(n>>4);
   const formats: Record<number,(pixel:number)=>number>={
     444:(v: number)=>0xff000000|((v>>8&15)*17<<16)|((v>>4&15)*17<<8)|(v&15)*17,
     4444:(v: number)=>((v>>12&15)*17<<24)|((v>>8&15)*17<<16)|((v>>4&15)*17<<8)|(v&15)*17,
     555:(v: number)=>0xff000000|(expand5(v>>10&31)<<16)|(expand5(v>>5&31)<<8)|expand5(v&31),
     1555:(v: number)=>(v&0x8000?0xff000000:0)|(expand5(v>>10&31)<<16)|(expand5(v>>5&31)<<8)|expand5(v&31),
-    565:(v: number)=>0xff000000|(expand5(v>>11&31)<<16)|(expand6(v>>5&63)<<8)|expand5(v&31),
+    565:argbFrom565,
     888:(v: number)=>0xff000000|v&0xffffff,
     8888:(v: any)=>v,
   };

@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Retain drawing calls and confirmed native glyphs without changing guest RGB565 memory.
 import {mrpFont} from '../handset/font.js';
+import {argbFrom565} from '../handset/raster.js';
 export function rgb565Rgba(pixels: Uint8Array<ArrayBuffer>,littleEndian=true){
   const rgba=new Uint8ClampedArray(pixels.length*2);
-  for(let i=0,j=0;i<pixels.length;i+=2,j+=4){const c=littleEndian?pixels[i]|pixels[i+1]<<8:pixels[i]<<8|pixels[i+1],r=c>>11,g=c>>5&63,b=c&31;rgba[j]=(r<<3)|(r>>2);rgba[j+1]=(g<<2)|(g>>4);rgba[j+2]=(b<<3)|(b>>2);rgba[j+3]=255;}
+  for(let i=0,j=0;i<pixels.length;i+=2,j+=4)
+    writeRgb565(rgba,j,littleEndian?pixels[i]|pixels[i+1]<<8:pixels[i]<<8|pixels[i+1]);
   return rgba;
 }
-export function writeRgb565(rgba: Uint8ClampedArray<ArrayBuffer>,p: number,color: number){const r=color>>11&31,g=color>>5&63,b=color&31;rgba[p]=(r<<3)|(r>>2);rgba[p+1]=(g<<2)|(g>>4);rgba[p+2]=(b<<3)|(b>>2);rgba[p+3]=255;}
+export function writeRgb565(rgba: Uint8ClampedArray<ArrayBuffer>,p: number,color: number){
+  const pixel=argbFrom565(color);
+  rgba[p]=(pixel>>>16)&255;rgba[p+1]=(pixel>>>8)&255;rgba[p+2]=pixel&255;rgba[p+3]=255;
+}
 export const rgb565Css=(color: number)=>'#'+Array.from(rgb565Rgba(Uint8Array.of(color&255,color>>8)).subarray(0,3),v=>v.toString(16).padStart(2,'0')).join('');
-const recordBytes=(r: any)=>r.background.byteLength+r.rect[2]*r.rect[3]+(r.rgba?.byteLength||0)+(r.text?.length||0)*2;
+const recordBytes=(r: any)=>r.background.byteLength+r.rect[2]*r.rect[3]+(r.rgba?.byteLength||0)+(r.text?.length||0)*2+(r.advances?.byteLength||0);
 const intersects=(a: any,b: number[])=>a[0]<b[0]+b[2]&&b[0]<a[0]+a[2]&&a[1]<b[1]+b[3]&&b[1]<a[1]+a[3];
 export class MrpDisplayList {
   declare cpu: any;
@@ -80,7 +85,8 @@ export class MrpDisplayList {
     // Otherwise their relative order (e.g. text, transparent sprite, text) matters.
     if(command.kind==='text')for(let i=this.records.length-1;i>=0;i--){
       const previous=this.records[i];if(!intersects(previous.rect,rect))continue;
-      if(previous.kind==='text'&&previous.text===command.text&&previous.x===command.x&&previous.y===command.y&&previous.color===command.color&&previous.rect.every((v: number,j: number)=>v===rect[j])){
+      if(previous.kind==='text'&&previous.text===command.text&&previous.x===command.x&&previous.y===command.y&&previous.color===command.color&&
+          !!previous.advances===!!command.advances&&previous.rect.every((v: number,j: number)=>v===rect[j])){
         for(let p=0;p<width*height;p++)if(!previous.mask||previous.mask[p])background.set(previous.background.subarray(p*4,p*4+4),p*4);
         this.records.splice(i,1);
       }

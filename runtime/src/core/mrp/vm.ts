@@ -579,10 +579,14 @@ export class MrpVM {
   }
   drawText(text: string,x: number,y: number,color: number,target: DrawTarget=this,clip?:Rect){
     if(!this.host.text)throw new Error('MRP 中文/文字绘制服务不可用');
-    const glyph=this.host.text(text,mrpGlyphs.ChineseHigh);
+    // Extended text lays out fixed cells. Preserve those origins in both
+    // the RGB565 raster and the high-resolution display replay.
+    const advances=clip?new Uint8Array(text.length):undefined;
+    if(advances)for(let i=0;i<text.length;i++)advances[i]=mrpGlyphWidth(text.charCodeAt(i));
+    const glyph=this.host.text(text,mrpGlyphs.ChineseHigh,advances);
     const area=intersectRect(clip??lcdBounds(target),{x,y,width:glyph.width,height:glyph.height});
     if(!area.width||!area.height)return;
-    const record=target===this && this.displayList.prepare({kind:'text',text,x,y,color:rgb565Css(color),font:mrpFont()},area.x,area.y,area.width,area.height);
+    const record=target===this && this.displayList.prepare({kind:'text',text,x,y,advances,color:rgb565Css(color),font:mrpFont()},area.x,area.y,area.width,area.height);
     for(let yy=area.y;yy<area.y+area.height;yy++)for(let xx=area.x;xx<area.x+area.width;xx++)
       if(glyph.rgba[((yy-y)*glyph.width+xx-x)*4+3]>=128)this.point(xx,yy,color,target);
     if(target===this)this.displayList.commit(record);

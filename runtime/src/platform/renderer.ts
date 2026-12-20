@@ -4,6 +4,7 @@ import { ImageEnhancer } from './image-enhancer.js';
 import { visibleImageRegion } from './image-region.js';
 import { identifyRgba, type HdTexturePack, type HdImagePack } from './hd-image-pack.js';
 import {normalizeImageMode} from './handset/settings.js';
+import {displayTexture} from './handset/texture.js';
 export class Renderer {
   private video?:VideoLayer;
   declare canvas: HTMLCanvasElement;
@@ -100,18 +101,17 @@ export class Renderer {
     if(buffer)return {drawing,source:buffer.source,imageScale:buffer.factor};
     if(this.imageMode!=='original'&&scale>1&&!this.mutableImages.has(command.args[0])){
       const a=command.args;
-      let region=command.op==='drawImage'?[0,0,a[1],a[2]]:a.slice(1,5),mode='xbr';
-      // Reviewed HD sprites include small icons/glyphs. The size heuristic
-      // protects only images that would otherwise use approximate filtering.
-      const prepared=this.imageMode==='hd'?this.imagePack?.get(this.imageKeys.get(a[0]),region):null;
-      if(!prepared&&this.protectSmall){
-        const visible=visibleImageRegion(command,width,height);
-        if(!visible)return {drawing,source,imageScale};
-        // This is deliberately a size heuristic, not OCR or font recognition.
-        if(visible.region[2]<=24&&visible.region[3]<=24){region=visible.region;drawing=visible.command;mode='pixel';}
+      const display=displayTexture({
+        source,id:a[0],region:command.op==='drawImage'?[0,0,a[1],a[2]]:a.slice(1,5),
+        mode:this.imageMode,scale,protectSmall:this.protectSmall,pack:this.imagePack,
+        key:this.imageKeys.get(a[0]),enhancer:this.enhancer,visible:()=>visibleImageRegion(command,width,height),
+      });
+      if(display){
+        drawing=display.crop?.command??command;
+        source=display.texture.source;
+        imageScale=display.texture.factor;
+        if(drawing.op==='drawRegion'&&!display.texture.atlas)drawing={...drawing,args:[a[0],0,0,...drawing.args.slice(3)]};
       }
-      const enhanced=prepared||this.enhancer.get(source,a[0],region,Math.min(4,scale),mode);
-      if(enhanced){source=enhanced.source;imageScale=enhanced.factor;if(drawing.op==='drawRegion'&&!enhanced.atlas)drawing={...drawing,args:[a[0],0,0,...drawing.args.slice(3)]};}
     }
     return {drawing,source,imageScale};
   }

@@ -2,7 +2,7 @@ import type {HttpBridgeOption} from './http-bridge';
 import type {TextInputRequest} from './ui';
 import type {RuntimeCore} from './core';
 import {AudioEngine} from './audio.js';
-export type MrpDrawing={kind:'text'|'rect'|'bitmap';x:number;y:number;rect:number[];background:Uint8ClampedArray;mask?:Uint8Array;text?:string;font?:string;color?:string;width?:number;height?:number;rgba?:Uint8ClampedArray;transform?:number[]};
+export type MrpDrawing={kind:'text'|'rect'|'bitmap';x:number;y:number;rect:number[];background:Uint8ClampedArray;mask?:Uint8Array;text?:string;advances?:Uint8Array;ascent?:number;font?:string;color?:string;width?:number;height?:number;rgba?:Uint8ClampedArray;transform?:number[]};
 export type MrpMessage={type:string;editor?:TextInputRequest|null;title?:string;version?:string;message?:string;requestId?:number;stores?:Record<string,unknown>;payload?:{width:number;height:number;rgba:Uint8ClampedArray;drawings?:MrpDrawing[];texts?:MrpDrawing[]};audio?:unknown};
 export class MrpCore implements RuntimeCore {
   readonly id='mrp';

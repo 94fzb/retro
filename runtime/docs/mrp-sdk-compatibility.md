@@ -103,6 +103,10 @@ MRP 条目使用 sourceEncoding 为 rgba8，sourceSha256 取绘制时由 RGB565 
 
 插件的 check-toolbox-browser 使用自制 MR 字节码和双色素材，在 1360 与 390 像素视口验证完整图、越过左边缘的图、裁剪外背景、模式切换及重启命中缓存。hd-discovery.test.ts 还覆盖指针内容变化、缺包和迟到的结果。测试包只验证替换流程，具体游戏需要单独制作并审核素材。重绘图不写回客户机显存。
 
+两套渲染器都通过 platform/handset/texture.ts 选择显示素材。先按完整来源和区域匹配审核包，未匹配时遵循小图保护和 xBR 设置。Java 有可变图像与图集裁剪，MRP 另有每帧过滤预算，这两项约束继续保留。缺失包回测使用斜线图案，关闭小图保护后将回退结果与直接选 xBR 逐像素比较。
+
+core/handset/font.ts 负责 Java 的字母基线和 MRP 的顶部定位。扩展文字在 Worker 和显示层使用相同的逐字符宽度。浏览器回归使用 12 像素的矩形，核对首个 8 像素字格、下一个字格的前 4 像素和框外区域。test/handset-raster.test.ts 遍历 65536 个 RGB565 值，分别按两种字节序还原，再按 Java 的有符号 short 打包。
+
 ## 文字、碰撞与色彩
 
 按 [mrc_base.h](https://github.com/vmrp/vmrp/blob/ffe01e9fc203a830ad55b6b9636500e0fdc971b4/mrc/mrc_base.h) 核对参数。0x200 的矩形与 RGB 结构体为按值传递，按客户机字节序读取寄存器和栈。支持 GBK、UCS-2BE、换行和裁剪。返回第一个未完整显示字符的 UCS-2 索引。0x244 直接向物理屏幕画单字。字体仍按英文字格 8×16 和中文字格 16×16 处理。原生和脚本复用布局及裁剪。清晰文字记录限制在实际绘图区内。

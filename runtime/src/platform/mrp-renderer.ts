@@ -2,6 +2,8 @@
 import {ImageEnhancer} from './image-enhancer.js';
 import {identifyRgba, type HdTexturePack} from './hd-image-pack.js';
 import {normalizeImageMode} from './handset/settings.js';
+import {displayTexture} from './handset/texture.js';
+import {drawHandsetText} from '../core/handset/font.js';
 const defaultCanvas=(w: number,h: number)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
 const equalBytes=(a: any,b: any)=>a.length===b.length&&a.every((v: any,i: string|number)=>v===b[i]);
 type BitmapSource = {
@@ -132,31 +134,30 @@ export class MrpRenderer {
     if(!this.sharp)return;
     this.prepareHd();
     ctx.scale(scale,scale);
-    const factor=Math.min(4,Math.max(2,scale)),requested=new Set();let filterBytes=0;
+    const requested=new Set<number>();let filterBytes=0;
+    const allowFilter=(id:number,bytes:number)=>{
+      if(requested.has(id))return true;
+      if(filterBytes+bytes>24*1024*1024)return false;
+      requested.add(id);filterBytes+=bytes;return true;
+    };
     for(const record of this.drawings){
       ctx.save();this.clip(ctx,record);
       const {kind,x,y,width:w,height:h}=record;
       if(kind==='text'){
-        ctx.font=record.font;ctx.fillStyle=record.color;ctx.textAlign='left';ctx.textBaseline='top';
-        // Worker and document font fallback may have different top baselines.
-        // Keep native glyph placement while drawing at the display resolution.
-        const dy=Number.isFinite(record.ascent)?ctx.measureText(record.text).actualBoundingBoxAscent-record.ascent:0;
-        ctx.fillText(record.text,x,y+dy);
+        ctx.font=record.font;ctx.fillStyle=record.color;
+        drawHandsetText(ctx,record.text,x,y,'top',record.advances,record.ascent);
       }
       else if(kind==='rect'){ctx.fillStyle=record.color;ctx.fillRect(x,y,w,h);}
       else if(kind==='bitmap'){
         const entry=this.assets.get(record);
         let source:CanvasImageSource=entry?.canvas??this.patch;
         if(!entry)this.put(this.patch,w,h,record.rgba);
-        const bytes=w*h*factor*factor*4;
-        // Keep the requested live set below the enhancer's capacity, avoiding
-        // asynchronous eviction/requeue loops on scenes containing many sprites.
-        const texture=this.wantsHd&&entry?.hdKey ? this.imagePack?.get(entry.hdKey,[0,0,w,h]) : null;
-        if(texture)source=texture.source;
-        else if(entry&&this.imageMode!=='original'&&scale>1&&!(this.protectSmall&&w<=24&&h<=24)&&(requested.has(entry.id)||filterBytes+bytes<=24*1024*1024)){
-          if(!requested.has(entry.id)){requested.add(entry.id);filterBytes+=bytes;}
-          source=this.enhancer.get(source,entry.id,[0,0,w,h],factor)?.source||source;
-        }
+        const display=entry&&displayTexture({
+          source,id:entry.id,region:[0,0,w,h],mode:this.imageMode,scale,
+          protectSmall:this.protectSmall,pack:this.wantsHd?this.imagePack:null,
+          key:entry.hdKey,enhancer:this.enhancer,allowFilter,
+        });
+        if(display)source=display.texture.source;
         if(record.transform){ctx.transform(...record.transform as [number, number, number, number, number, number]);ctx.drawImage(source,-w/2,-h/2,w,h);}
         else ctx.drawImage(source,x,y,w,h);
       }
