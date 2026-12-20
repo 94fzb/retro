@@ -5,7 +5,7 @@ use armv4t_emu::{reg, Cpu, Memory, Mode};
 const BASE:u32=0x0100_0000;
 const TRAPS:u32=0xf000_0000;
 const RETURN:u32=0xf010_0000;
-struct Ram { bytes:Vec<u8>, fault:Option<u32>, watch_start:u32, watch_end:u32, dirty:Vec<u8> }
+struct Ram { big_endian:bool, bytes:Vec<u8>, fault:Option<u32>, watch_start:u32, watch_end:u32, dirty:Vec<u8> }
 impl Ram {
     // One dirty byte per RGB565 pixel; record even writes of an identical value.
     // The browser must discard retained text when guest code overwrites its area.
@@ -28,11 +28,11 @@ impl Ram {
 }
 impl Memory for Ram {
     fn r8(&mut self,a:u32)->u8 {self.range(a,1).map_or(0,|p|self.bytes[p])}
-    fn r16(&mut self,a:u32)->u16 {self.range(a,2).map_or(0,|p|u16::from_le_bytes(self.bytes[p..p+2].try_into().unwrap()))}
-    fn r32(&mut self,a:u32)->u32 {self.range(a,4).map_or(0,|p|u32::from_le_bytes(self.bytes[p..p+4].try_into().unwrap()))}
+    fn r16(&mut self,a:u32)->u16 {self.range(a,2).map_or(0,|p|{let b=self.bytes[p..p+2].try_into().unwrap(); if self.big_endian {u16::from_be_bytes(b)} else {u16::from_le_bytes(b)}})}
+    fn r32(&mut self,a:u32)->u32 {self.range(a,4).map_or(0,|p|{let b=self.bytes[p..p+4].try_into().unwrap(); if self.big_endian {u32::from_be_bytes(b)} else {u32::from_le_bytes(b)}})}
     fn w8(&mut self,a:u32,v:u8){if let Some(p)=self.range(a,1){self.bytes[p]=v;self.written(a,1);}}
-    fn w16(&mut self,a:u32,v:u16){if let Some(p)=self.range(a,2){self.bytes[p..p+2].copy_from_slice(&v.to_le_bytes());self.written(a,2);}}
-    fn w32(&mut self,a:u32,v:u32){if let Some(p)=self.range(a,4){self.bytes[p..p+4].copy_from_slice(&v.to_le_bytes());self.written(a,4);}}
+    fn w16(&mut self,a:u32,v:u16){if let Some(p)=self.range(a,2){self.bytes[p..p+2].copy_from_slice(&(if self.big_endian {v.to_be_bytes()} else {v.to_le_bytes()}));self.written(a,2);}}
+    fn w32(&mut self,a:u32,v:u32){if let Some(p)=self.range(a,4){self.bytes[p..p+4].copy_from_slice(&(if self.big_endian {v.to_be_bytes()} else {v.to_le_bytes()}));self.written(a,4);}}
 }
 
 // Some deployed MRP SDKs emit ARMv5 interworking and arithmetic instructions.
@@ -44,11 +44,14 @@ fn condition(cond:u32,flags:u32)->bool {
 
 struct Machine {cpu:Cpu,ram:Ram,last_pc:u32,steps:u32}
 static mut MACHINE:Option<Machine>=None;
+#[no_mangle] pub unsafe extern "C" fn mrp_big_endian(enabled:u32) {
+    MACHINE.as_mut().unwrap().ram.big_endian=enabled!=0;
+}
 // Each Worker owns one instance, with no shared memory or reentry.
 #[no_mangle] pub unsafe extern "C" fn mrp_init(size:u32)->u32 {
     if !(1024*1024..=32*1024*1024).contains(&size){return 0;}
     let mut cpu=Cpu::new();cpu.reg_set(Mode::User,reg::CPSR,0x10);
-    MACHINE=Some(Machine{cpu,ram:Ram{bytes:vec![0;size as usize],fault:None,watch_start:0,watch_end:0,dirty:Vec::new()},last_pc:0,steps:0});
+    MACHINE=Some(Machine{cpu,ram:Ram{big_endian:false,bytes:vec![0;size as usize],fault:None,watch_start:0,watch_end:0,dirty:Vec::new()},last_pc:0,steps:0});
     MACHINE.as_mut().unwrap().ram.bytes.as_mut_ptr() as u32
 }
 #[no_mangle] pub unsafe extern "C" fn mrp_watch_writes(address:u32,length:u32)->u32 {

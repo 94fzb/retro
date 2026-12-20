@@ -138,7 +138,7 @@ export function scriptGraphics(vm: MrpVM) {
         const start = from.p + ((sy + row) * from.w + sx) * 2;
         const data = vm.cpu.read(start, w * 2).slice();
         for (let i = Math.max(0, -x); i < Math.min(w, to.w - x); i++) {
-          const pixel = data[2 * i] | (data[2 * i + 1] << 8);
+          const pixel = vm.cpu.littleEndian ? data[2 * i] | (data[2 * i + 1] << 8) : (data[2 * i] << 8) | data[2 * i + 1];
           if (rop === 2 || pixel !== key) vm.cpu.u16(to.p + ((row + y) * to.w + x + i) * 2, pixel);
         }
       }

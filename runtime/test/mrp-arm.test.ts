@@ -40,3 +40,21 @@ test('MRP CLZ honors conditions, overlapping registers and invalid PC operands',
     assert.equal(cpu.exports.mrp_run(1),4);
   }
 });
+
+test('MRP big-endian ARM and Thumb fetch and access guest words in the same order',async()=>{
+  const cpu=await ArmCpu.create(await wasm);
+  for(const big of [true,false]){
+    cpu.setBigEndian(big);
+    cpu.u32(RAM_BASE,0xe5810000); // STR r0, [r1]
+    cpu.u16(RAM_BASE+4,0x880a); // LDRH r2, [r1]
+    cpu.reg(0,0x12345678);
+    cpu.reg(1,RAM_BASE+64);
+    cpu.branch(RAM_BASE);
+    assert.equal(cpu.exports.mrp_run(1),0);
+    assert.deepEqual([...cpu.read(RAM_BASE+64,4)],big?[18,52,86,120]:[120,86,52,18]);
+    cpu.branch(RAM_BASE+5);
+    assert.equal(cpu.exports.mrp_run(1),0);
+    assert.equal(cpu.reg(2),big?0x1234:0x5678);
+    assert.equal(cpu.u32(RAM_BASE+64),0x12345678);
+  }
+});

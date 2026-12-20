@@ -121,6 +121,7 @@ export class MrpVM {
   async load(bytes: Uint8Array<ArrayBuffer>,{width=240,height=320,stores={},entry,filename='application.mrp',start='start.mr'}: {width?: number; height?: number; stores?: Record<string, unknown>; entry?: string; filename?: string; start?: string}={}){
     if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>640||height>640)throw new Error('MRP 屏幕尺寸无效');
     this.filename=mrpPath(filename);this.startFile=mrpPath(start);bytes=new Uint8Array(bytes);this.packageBytes=bytes;this.package=await readMrp(bytes,{verifyCrc:false});for(const warning of this.package.warnings)this.log(warning);this.width=width;this.height=height;
+    this.cpu.setBigEndian(this.package.platform===2);
     const names=[...this.package.files.keys()].filter(n=>n.endsWith('.ext'));
     if(!entry&&!names.length&&this.startFile==='start.mr'&&!this.package.files.has(this.startFile)&&this.package.files.has('shell.mr'))this.startFile='shell.mr';
     const scriptBytes=!entry&&this.package.files.get(this.startFile);
@@ -216,7 +217,7 @@ export class MrpVM {
   redraw(){
     if(!this.framebuffer||this.stopped)return;
     this.displayList.sync();
-    const rgba=rgb565Rgba(this.cpu.read(this.framebuffer,this.width*this.height*2));
+    const rgba=rgb565Rgba(this.cpu.read(this.framebuffer,this.width*this.height*2),this.cpu.littleEndian);
     if(this.dialog)this.dialog.render(this,rgba);
     const drawings=this.dialog?[]:this.displayList.snapshot();
     this.host.frame?.({width:this.width,height:this.height,rgba,drawings,texts:drawings.filter((r)=>r.kind==='text')});
@@ -282,12 +283,12 @@ export class MrpVM {
     let record;
     if(dst.p===this.framebuffer&&dst.w===this.width&&dst.h===this.height&&w*h<=256*1024){
       const rgba=new Uint8ClampedArray(w*h*4);
-      for(let y=0;y<h;y++)for(let x=0;x<w;x++){const color=view.getUint16(((src.y+y)*src.w+src.x+x)*2,true);if(rop!==6||color!==transparent)writeRgb565(rgba,(y*w+x)*4,color);}
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){const color=view.getUint16(((src.y+y)*src.w+src.x+x)*2,this.cpu.littleEndian);if(rop!==6||color!==transparent)writeRgb565(rgba,(y*w+x)*4,color);}
       record=this.displayList.prepare({kind:'bitmap',x:dst.x,y:dst.y,width:w,height:h,rgba,transform:[A/256,C/256,B/256,D/256,cx,cy]},cx-rx,cy-ry,rx*2,ry*2);
     }
     for(let y=Math.max(0,Math.floor(cy-ry));y<Math.min(dst.h,Math.ceil(cy+ry));y++)for(let x=Math.max(0,Math.floor(cx-rx));x<Math.min(dst.w,Math.ceil(cx+rx));x++){
       const dx=x+.5-cx,dy=y+.5-cy,sx=Math.floor((D*dx-B*dy)*256/det+w/2),sy=Math.floor((A*dy-C*dx)*256/det+h/2);
-      if(sx<0||sy<0||sx>=w||sy>=h)continue;const color=view.getUint16(((src.y+sy)*src.w+src.x+sx)*2,true);
+      if(sx<0||sy<0||sx>=w||sy>=h)continue;const color=view.getUint16(((src.y+sy)*src.w+src.x+sx)*2,this.cpu.littleEndian);
       if(rop===6&&color===transparent)continue;c.u16(dst.p+(y*dst.w+x)*2,color);
     }
     if(record)this.displayList.commit(record);
@@ -376,7 +377,7 @@ export class MrpVM {
           if(input&&!/^c:?$/i.test(input))return -1;
           const {total,free}=this.files.diskSpace,bytes=new Uint8Array(16),v=new DataView(bytes.buffer);
           // T_DSM_DISK_INFO: counts multiplied by their units yield bytes.
-          [total,1,free,1].forEach((value,i)=>v.setUint32(i*4,value,true));
+          [total,1,free,1].forEach((value,i)=>v.setUint32(i*4,value,c.littleEndian));
           return this.platformResult('disk',bytes,s,a(4),a(5));
         }
         if(p!==1307||q||r||!s)return -1;
@@ -453,7 +454,7 @@ export class MrpVM {
       case 0x1f4:{let pkg=this.package;
         if(this.string(c.u32(this.table+0x190)).startsWith('$')){
           const address=c.u32(c.u32(this.table+0x1a0)),length=c.u32(c.u32(this.table+0x1a4));
-          if(address&&length){const bytes=c.read(address,length).slice();pkg=c.u32(address+4)===4?await readMrpRamResources(bytes):await readMrp(bytes,{verifyCrc:false});}
+          if(address&&length){const bytes=c.read(address,length).slice();pkg=bytes.length>=8&&new DataView(bytes.buffer).getUint32(4,true)===4?await readMrpRamResources(bytes):await readMrp(bytes,{verifyCrc:false});}
         }
         const bytes=pkg.files.get(mrpPath(this.string(p)));if(!bytes)return 0;if(r===1)return 1;if(r!==0)throw new Error('MRP 未支持的资源读取模式：'+r);const ptr=this.allocate(bytes.length,true);if(!ptr)return 0;c.write(ptr,bytes);if(q)c.u32(q,bytes.length);return ptr;}
       case 0x1f8:{let n=0;while(n<65536&&c.u16(p+n))n+=2;if(n===65536)throw new Error('MRP Unicode 字符串超过限制');return n;}

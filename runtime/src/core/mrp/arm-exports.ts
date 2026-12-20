@@ -3,6 +3,7 @@
 export interface MrpExports extends WebAssembly.Exports {
   readonly memory: WebAssembly.Memory;
   mrp_init(size: number): number;
+  mrp_big_endian(enabled: number): void;
   mrp_watch_writes(address: number, length: number): number;
   mrp_reg_get(index: number): number;
   mrp_reg_set(index: number, value: number): void;

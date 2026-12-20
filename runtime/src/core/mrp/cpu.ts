@@ -18,6 +18,9 @@ export class ArmCpu {
     if(!this.ramPointer)throw new Error('MRP ARM 内存大小无效');
     this.busy=false;this.stopped=false;
   }
+  private bigEndian=false;
+  get littleEndian(){return !this.bigEndian;}
+  setBigEndian(enabled:boolean){this.exports.mrp_big_endian(Number(enabled));this.bigEndian=enabled;}
   get bytes(){return new Uint8Array(this.exports.memory.buffer,this.ramPointer,this.size);}
   range(address: number,length=1){
     if(!Number.isInteger(address)||!Number.isInteger(length)||address<RAM_BASE||length<0||address-RAM_BASE>this.size-length)throw new Error(`MRP 内存越界：0x${Number(address).toString(16)}，${length} 字节`);
@@ -39,10 +42,10 @@ export class ArmCpu {
   }
   u32(address: number): number;
   u32(address: number, value: number): void;
-  u32(address: number,value?: number){const p=this.range(address,4),v=new DataView(this.bytes.buffer,this.ramPointer+p,4);if(value===undefined)return v.getUint32(0,true);v.setUint32(0,value>>>0,true);this.markWritten(address,4);}
+  u32(address: number,value?: number){const p=this.range(address,4),v=new DataView(this.bytes.buffer,this.ramPointer+p,4);if(value===undefined)return v.getUint32(0,this.littleEndian);v.setUint32(0,value>>>0,this.littleEndian);this.markWritten(address,4);}
   u16(address: number): number;
   u16(address: number, value: number): void;
-  u16(address: number,value?: number){const p=this.range(address,2),v=new DataView(this.bytes.buffer,this.ramPointer+p,2);if(value===undefined)return v.getUint16(0,true);v.setUint16(0,value,true);this.markWritten(address,2);}
+  u16(address: number,value?: number){const p=this.range(address,2),v=new DataView(this.bytes.buffer,this.ramPointer+p,2);if(value===undefined)return v.getUint16(0,this.littleEndian);v.setUint16(0,value,this.littleEndian);this.markWritten(address,2);}
   reg(index: number): number;
   reg(index: number, value: number): void;
   reg(index: number,value?: number){if(value===undefined)return this.exports.mrp_reg_get(index)>>>0;this.exports.mrp_reg_set(index,value>>>0);}

@@ -13,8 +13,8 @@ export function createMrScript(vm: MrpVM): MrScript{
   const pair=(input: any): [number,number]=>{if(!(input instanceof Map)||!Number.isInteger(input.get(1))||!Number.isInteger(input.get(2)))throw new Error('MRP 本地指针参数无效');return [input.get(1),input.get(2)];};
   const checkFormat=(format: string)=>{if(typeof format!=='string'||! /^[iI]{1,64}$/.test(format))throw new Error('MRP 未支持的打包格式：'+format);};
   const strings=new Map<string,ScriptFunction>([
-    ['pack',(format: any,...args: number[])=>{checkFormat(format);const bytes=new Uint8Array(format.length*4),view=new DataView(bytes.buffer);for(let i=0;i<format.length;i++){if(typeof args[i]!=='number')throw new Error('MRP 打包参数无效');view.setUint32(i*4,args[i]>>>0,true);}return binaryString(bytes);}],
-    ['unpack',(format: any,s: any)=>{checkFormat(format);if(typeof s!=='string'||s.length<format.length*4)throw new Error('MRP 解包字符串过短');const b=binaryBytes(s),v=new DataView(b.buffer);return Array.from(format,(f,i)=>f==='i'?v.getInt32(i*4,true):v.getUint32(i*4,true));}],
+    ['pack',(format: any,...args: number[])=>{checkFormat(format);const bytes=new Uint8Array(format.length*4),view=new DataView(bytes.buffer);for(let i=0;i<format.length;i++){if(typeof args[i]!=='number')throw new Error('MRP 打包参数无效');view.setUint32(i*4,args[i]>>>0,cpu.littleEndian);}return binaryString(bytes);}],
+    ['unpack',(format: any,s: any)=>{checkFormat(format);if(typeof s!=='string'||s.length<format.length*4)throw new Error('MRP 解包字符串过短');const b=binaryBytes(s),v=new DataView(b.buffer);return Array.from(format,(f,i)=>f==='i'?v.getInt32(i*4,cpu.littleEndian):v.getUint32(i*4,cpu.littleEndian));}],
     ['subV',(s: any)=>[pin(s),s.length]],
     ['sub',(s: any,i: number,j=s.length)=>s.slice(i<0?s.length+i:i-1,j<0?s.length+j+1:j)],
     ['byte',(s: string,i=1)=>s.charCodeAt(i<0?s.length+i:i-1)],

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Retain drawing calls and confirmed native glyphs without changing guest RGB565 memory.
 import {mrpFont} from '../handset/font.js';
-export function rgb565Rgba(pixels: Uint8Array<ArrayBuffer>){
+export function rgb565Rgba(pixels: Uint8Array<ArrayBuffer>,littleEndian=true){
   const rgba=new Uint8ClampedArray(pixels.length*2);
-  for(let i=0,j=0;i<pixels.length;i+=2,j+=4){const c=pixels[i]|pixels[i+1]<<8,r=c>>11,g=c>>5&63,b=c&31;rgba[j]=(r<<3)|(r>>2);rgba[j+1]=(g<<2)|(g>>4);rgba[j+2]=(b<<3)|(b>>2);rgba[j+3]=255;}
+  for(let i=0,j=0;i<pixels.length;i+=2,j+=4){const c=littleEndian?pixels[i]|pixels[i+1]<<8:pixels[i]<<8|pixels[i+1],r=c>>11,g=c>>5&63,b=c&31;rgba[j]=(r<<3)|(r>>2);rgba[j+1]=(g<<2)|(g>>4);rgba[j+2]=(b<<3)|(b>>2);rgba[j+3]=255;}
   return rgba;
 }
 export function writeRgb565(rgba: Uint8ClampedArray<ArrayBuffer>,p: number,color: number){const r=color>>11&31,g=color>>5&63,b=color&31;rgba[p]=(r<<3)|(r>>2);rgba[p+1]=(g<<2)|(g>>4);rgba[p+2]=(b<<3)|(b>>2);rgba[p+3]=255;}
@@ -75,7 +75,7 @@ export class MrpDisplayList {
       const offset=((top+row)*this.width+left)*2;
       bytes.set(before?before.subarray(offset,offset+width*2):this.cpu.read(this.address+offset,width*2),row*width*2);
     }
-    const background=rgb565Rgba(bytes);
+    const background=rgb565Rgba(bytes,this.cpu.littleEndian);
     // Coalesce repeated labels only if no intervening overlapping command exists.
     // Otherwise their relative order (e.g. text, transparent sprite, text) matters.
     if(command.kind==='text')for(let i=this.records.length-1;i>=0;i--){
