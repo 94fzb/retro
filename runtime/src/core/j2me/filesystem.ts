@@ -72,6 +72,11 @@ export function installFileSystem(vm: VM,files={},ringtones: any){
   // SEMC javaapp: is private to the installed MIDlet suite. Never redirect
   // its writes to a handset's shared SD card.
   const appRoot=FILE_ROOT+'/.javaapp';
+  // A suite's private root is a separate volume in JSR-75. Even a list
+  // including hidden entries must not expose its implementation directory on
+  // the regular memory card. A separately mounted FAT card keeps its own names.
+  const backing=(path:string)=>!shared&&(path===appRoot||path.startsWith(appRoot+'/'));
+  const visible=(drive:string|null,path:string)=>drive==='javaapp:'||!backing(path);
   const parse=(value: string)=>{
     const raw=str(value),query=raw.indexOf('?');
     const preview=volume && ['?drm=preview','?drm=dec+play+preview'].includes(raw.slice(query));
@@ -96,6 +101,7 @@ export function installFileSystem(vm: VM,files={},ringtones: any){
       }
     }
     const path=drive?[root,...parts].join('/'):'/'+parts.join('/');if(!drive && path!==FILE_ROOT&&!path.startsWith(FILE_ROOT+'/'))vm.raise('javax/microedition/io/ConnectionNotFoundException','Unknown virtual memory card');
+    if(!visible(drive,path))io('Private storage has a separate volume');
     if(preview && (drive!=='C:' || !vm.files[path]?.load))io('No unprotected tone at this path');
     if(path.length>1024)vm.raise('java/lang/IllegalArgumentException','File path is too long');return {path:canonical(path),drive,directoryHint:match[1].endsWith('/')};
   };
@@ -123,11 +129,11 @@ export function installFileSystem(vm: VM,files={},ringtones: any){
   const used=()=>Object.values(vm.files).reduce((sum,n)=>sum+(n.data?.length||0),0);
   N(F,'totalSize','()J',s=>{mode(s);return BigInt(capacity);});N(F,'usedSize','()J',s=>{mode(s);return BigInt(mounted?capacity-mounted.free():used());});N(F,'availableSize','()J',s=>{mode(s);return BigInt(mounted?mounted.free():DISK_LIMIT-used());});
   N(F,'fileSize','()J',s=>{mode(s);const n=vm.files[s.path];if(!n)return -1n;if(n.directory)io('Target is a directory');return BigInt(n.size??n.data.length);});
-  N(F,'directorySize','(Z)J',(s,[recursive])=>{mode(s);if(!vm.files[s.path])return -1n;if(!node(s).directory)io('Target is not a directory');return BigInt(Object.entries(vm.files).reduce((sum,[path,n])=>sum+(!n.directory&&(recursive?path.startsWith(s.path+'/'):parentPath(path)===s.path)?(n.size??n.data.length):0),0));});
+  N(F,'directorySize','(Z)J',(s,[recursive])=>{mode(s);if(!vm.files[s.path])return -1n;if(!node(s).directory)io('Target is not a directory');return BigInt(Object.entries(vm.files).reduce((sum,[path,n])=>sum+(!n.directory&&visible(s.drive,path)&&(recursive?path.startsWith(s.path+'/'):parentPath(path)===s.path)?(n.size??n.data.length):0),0));});
   const list=(s: any,filter='*',hidden=false)=>{
     if(!node(s).directory)io('Target is not a directory');filter=str(filter);if(filter.length>255||/[\\/\x00-\x1f\x7f:?"<>|]/.test(filter))vm.raise('java/lang/IllegalArgumentException','Invalid filename filter');
     const matches=(name: string)=>{let i=0,j=0,star=-1,back=0;while(i<name.length){if(filter[j]===name[i]){i++;j++;}else if(filter[j]==='*'){star=j++;back=i;}else if(star>=0){j=star+1;i=++back;}else return false;}while(filter[j]==='*')j++;return j===filter.length;};
-    return enumerate(Object.entries(vm.files).filter(([path,n])=>parentPath(path)===s.path&&(hidden||!n.hidden)&&matches(fileName(path))).map(([path,n])=>fileName(path)+(n.directory?'/':'')).sort());
+    return enumerate(Object.entries(vm.files).filter(([path,n])=>parentPath(path)===s.path&&visible(s.drive,path)&&(hidden||!n.hidden)&&matches(fileName(path))).map(([path,n])=>fileName(path)+(n.directory?'/':'')).sort());
   };
   N(F,'list','()Ljava/util/Enumeration;',s=>list(s));N(F,'list','(Ljava/lang/String;Z)Ljava/util/Enumeration;',(s,a)=>list(s,...a));
   for(const [name,directory]of [['create',false],['mkdir',true]] as const)N(F,name,'()V',s=>{
@@ -142,13 +148,13 @@ export function installFileSystem(vm: VM,files={},ringtones: any){
     const items=active(s.path),next=staged(items);delete next[s.path];return commit(next,()=>invalidate(items));
   });
   N(F,'rename','(Ljava/lang/String;)V',(s,[name])=>{
-    node(s,true);name=leaf(name);if(s.path===rootOf(s))io('Cannot rename memory card root');const dest=parentPath(s.path)+'/'+name;if(vm.files[dest])io('Destination already exists');
+    node(s,true);name=leaf(name);if(s.path===rootOf(s))io('Cannot rename memory card root');const dest=parentPath(s.path)+'/'+name;if(!visible(s.drive,dest)||vm.files[dest])io('Destination already exists');
     const items=active(s.path),next=staged(items),original=s.path;
     for(const path of Object.keys(next))if(path===original||path.startsWith(original+'/')){const moved=dest+path.slice(original.length);if(moved.length>1024)io('File path is too long');next[moved]=next[path];delete next[path];}
     return commit(next,()=>{invalidate(items);s.path=dest;});
   });
   N(F,'setFileConnection','(Ljava/lang/String;)V',(s,[name])=>{
-    if(!node(s).directory)io('Target is not a directory');name=str(name);const path=name==='..'?parentPath(s.path):s.path+'/'+leaf(name);const root=rootOf(s);if(path!==root&&!path.startsWith(root+'/'))io('Cannot leave volume');if(!vm.files[path])io('File does not exist');s.path=path;s.directoryHint=vm.files[path].directory;
+    if(!node(s).directory)io('Target is not a directory');name=str(name);const path=name==='..'?parentPath(s.path):s.path+'/'+leaf(name);const root=rootOf(s);if(!visible(s.drive,path)||path!==root&&!path.startsWith(root+'/'))io('Cannot leave volume');if(!vm.files[path])io('File does not exist');s.path=path;s.directoryHint=vm.files[path].directory;
   });
   for(const [method,property]of [['setHidden','hidden'],['setReadable','readable'],['setWritable','writable']] as const)N(F,method,'(Z)V',(s,[value])=>{mode(s,true);const n=vm.files[s.path];if(!n)io('File does not exist');if(mounted&&property==='readable'&&!value)io('FAT does not support a read-deny attribute');return commit({...vm.files,[s.path]:{...n,[property]:!!value}});});
   N(F,'truncate','(J)V',(s,[offset])=>{

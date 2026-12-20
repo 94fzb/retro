@@ -180,6 +180,26 @@ test('MOTO E2 softkeys use device codes only in auto mode', () => {
   }
 });
 
+test('private files are reachable only via their own JSR-75 volume', () => {
+  const vm=runtime();
+  vm.nativeClass('javax/microedition/io/StreamConnection');
+  installFileSystem(vm,{},undefined);
+  const call=(s:any,name:string,desc:string,...args:any[])=>vm.findMethod(s.className,name,desc).fn(s,args);
+  const root=vm.openFile('file:///MemoryCard/');
+  const priv=vm.openFile('file:///javaapp:/');
+  const file=vm.openFile('file:///javaapp:/data');
+  call(file,'create','()V');
+  const out=call(file,'openOutputStream','()Ljava/io/OutputStream;');
+  call(out,'write','(I)V',1);call(out,'close','()V');
+  const ls=(s:any)=>call(s,'list','(Ljava/lang/String;Z)Ljava/util/Enumeration;','*',1).data;
+  assert.deepEqual(ls(root),[]);
+  assert.deepEqual(ls(priv),['data']);
+  assert.equal(call(root,'directorySize','(Z)J',1),0n);
+  assert.equal(call(priv,'directorySize','(Z)J',1),1n);
+  assert.throws(()=>vm.openFile('file:///MemoryCard/.javaapp/data'));
+  assert.throws(()=>call(root,'setFileConnection','(Ljava/lang/String;)V','.javaapp'));
+});
+
 test('private file URL has an enumerable root and reports remaining suite space', () => {
   for (const nokia of [false, true]) {
     const vm = runtime();
