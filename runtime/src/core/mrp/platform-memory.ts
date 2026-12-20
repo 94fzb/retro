@@ -49,6 +49,15 @@ export class MrpEngineMemory {
 export class MrpPlatformMemory {
   private readonly live = new Map<number, Block>();
 
+  // SDKs suballocate scratch strings in a live platform arena. The zero
+  // size prefix describes only a wrapper, never a separately owned block.
+  containsScratchHeader(pointer: number) {
+    for (const [base, block] of this.live) {
+      if (block.service !== 1001 && pointer > base && pointer + 4 <= base + block.size) return true;
+    }
+    return false;
+  }
+
   owns(pointer: number) { return this.live.has(pointer); }
 
   checkDrawing(check: (address: number, length: number) => void) {

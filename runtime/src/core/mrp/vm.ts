@@ -150,6 +150,15 @@ export class MrpVM {
     this.heap.readNative(this.cpu.u32(cells.get(0x1bc)!));
   }
   allocate(length: number,guest=false){this.readHeap();const p=this.heap.alloc(length,guest);this.syncHeap();return p;}
+  // mrc_free forwards the four-byte size prefix even for borrowed storage.
+  // Only accept these records from the ARM API. Neither owner is the heap.
+  private borrowedRecord(address: number,length: number){
+    if(!address||address%4||length<4||this.heap.allocations.has(address))return false;
+    if(length===4&&this.platformMemory.containsScratchHeader(address))return this.cpu.u32(address)===0;
+    const top=RAM_BASE+this.cpu.size-256,sp=this.cpu.reg(13);
+    return this.cpu.busy&&sp>=this.heap.end&&address>=sp&&address+length<=top&&
+      this.cpu.u32(address)===length-4;
+  }
   free(address: number,length?: number){
     this.readHeap();
     if(this.platformMemory.owns(address))throw new Error('MRP 临时屏幕内存须通过平台接口释放');
@@ -670,7 +679,10 @@ export class MrpVM {
     this.recent.push('0x'+offset.toString(16));if(this.recent.length>8)this.recent.shift();
     switch(offset){
       case 0x00:return this.allocate(p,true);
-      case 0x04:this.free(p,q);return 0;
+      case 0x04:
+        if(this.borrowedRecord(p,q))this.readHeap();
+        else this.free(p,q);
+        return 0;
       case 0x08:return this.realloc(p,r,true,q);
       case 0x0c:case 0x10:if(r)c.write(p,c.read(q,r).slice());return p;
       case 0x14:{const b=this.rawString(q).slice();c.write(p,b);c.fill(p+b.length,0,1);return p;}

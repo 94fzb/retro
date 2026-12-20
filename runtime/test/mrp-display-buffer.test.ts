@@ -333,3 +333,28 @@ test('LCD ownership does not allow arbitrary returns or reallocations', async ()
   assert.throws(() => vm.free(lcd+4, 190), /未知内存/);
   assert.equal(vm.heap.left, left);
 });
+
+test('guest free leaves prefixed scratch records under platform and stack ownership',async()=>{
+  const vm=await setup(),cpu=vm.cpu,{out,call}=screenApi(vm);
+  const release=(p:number,n:number)=>{cpu.reg(0,p);cpu.reg(1,n);return vm.api(4);};
+  assert.equal(await call(1014,0,32,out),0);
+  const base=cpu.u32(out),left=vm.heap.left;
+  assert.equal(await release(base+8,4),0);
+  await assert.rejects(release(base+8,8),/未知内存/);
+  cpu.u32(base+8,1);
+  await assert.rejects(release(base+8,4),/未知内存/);
+  await assert.rejects(release(base,4),/平台接口/);
+  assert.equal(vm.heap.left,left);
+  assert.equal(await call(1015,base,0),0);
+  const top=RAM_BASE+cpu.size-256,p=top-144;
+  cpu.reg(13,p-8);
+  cpu.u32(p,127);
+  await assert.rejects(release(p,131),/未知内存/);
+  cpu.busy=true;
+  assert.equal(await release(p,131),0);
+  await assert.rejects(release(p,130),/未知内存/);
+  cpu.u32(p,144);
+  await assert.rejects(release(p,148),/未知内存/);
+  await assert.rejects(release(p-16,4),/未知内存/);
+  assert.equal(cpu.u32(p),144);
+});
