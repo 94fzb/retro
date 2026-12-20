@@ -75,6 +75,13 @@ try {
     [57000, -2],
     [58300, -3],
   ]);
+  for (const suffix of ['9f616981', 'ce691e28']) paths.set('app-jarchive-' + suffix, [[9600, 50], [11700, -5]]);
+  for (const suffix of ['1f9dacd2', '3bbb0e57', 'dde368fc'])
+    paths.set('app-jarchive-' + suffix, [[6200, -5], [8500, 50], [10200, -5]]);
+  for (const suffix of ['abdd774a', '0c40ff69', '2d945e3d', '398235f3', 'de158436', '57565a72'])
+    paths.set('app-jarchive-' + suffix, [
+      [6000, -5], [8100, -4], [9200, -5], [10800, -6], [12800, -1],
+    ]);
   const replay = process.argv.includes('--replay');
   const ids = rows
     .map((r) => r[1])
