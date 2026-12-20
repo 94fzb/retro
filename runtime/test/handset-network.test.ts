@@ -41,6 +41,33 @@ test('CMWAP accepts unambiguous destinations in gateway and absolute-URI request
   assert.deepEqual([...net.recv(fd,256)!.slice(-2)],[1,2]);
   net.close();
 });
+test('empty Host on a direct socket retains its endpoint and reports offline failure on receive',async()=>{
+  const requests: {url:string;headers:Record<string,string>}[]=[];
+  const net=new MrpNetwork(async(req:typeof requests[number])=>{
+    requests.push(req);
+    throw Error('offline');
+  });
+  net.init(null);
+  const fd=net.socket(0,0);
+  const ip=net.resolve('music.example',null);
+  assert.equal(net.connect(fd,ip,7080,0),0);
+  const head=encode('GET /list HTTP/1.1\r\nHost: \r\nX-Online-Host: old.example:6009\r\n');
+  const end=encode('Accept: */*\r\n\r\n');
+  assert.equal(net.send(fd,head),head.length);
+  assert.equal(net.send(fd,end),end.length);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].url,'http://music.example:7080/list');
+  assert.equal(requests[0].headers.host,'music.example:7080');
+  assert.equal(requests[0].headers['x-online-host'],undefined);
+  assert.equal(net.recv(fd,256),null);
+  net.close();
+  const parse=(text:string)=>new HandsetHttpRequest('music.example',7080).append(encode(text));
+  assert.throws(()=>parse('GET http://music.example:7080/ HTTP/1.1\r\nHost: \r\n\r\n'));
+  assert.throws(()=>parse('GET / HTTP/1.1\r\nHost: other.example\r\n\r\n'));
+  assert.throws(()=>parse('GET / HTTP/1.1\r\nHost: music.example:80\r\n\r\n'));
+  assert.throws(()=>parse('GET / HTTP/1.1\r\nHost: \r\nHost: music.example:7080\r\n\r\n'));
+});
 test('an ambiguous gateway, unsupported method and malformed framing fail before transport',()=>{
   const forward='X-Online-Host: feed.example:6009\r\n';
   for(const [path,extra] of [

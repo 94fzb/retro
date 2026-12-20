@@ -32,6 +32,13 @@ function destination(host:string,port:number,path:string,headers:Record<string,s
   const requested=path.startsWith('/')?null:new URL(path);
   if(requested&&(requested.protocol!=='http:'||requested.username||requested.password||requested.port==='0'))
     throw Error('HTTP 请求目标无效');
+  // Legacy clients may keep an empty Host and a stale WAP routing hint
+  // after switching to a direct socket. Only its connected endpoint can
+  // supply the authority of an origin-form request. Never relay the hint.
+  if(!gateway&&!requested&&headers.host===''){
+    headers.host=connected.host;
+    delete headers['x-online-host'];
+  }
   // Old CMWAP clients put either the gateway itself or the actual destination
   // in Host and/or the absolute request line. All real targets must agree.
   const declared=headers.host===undefined?null:authority(headers.host);
