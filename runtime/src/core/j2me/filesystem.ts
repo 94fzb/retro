@@ -1,3 +1,4 @@
+import {rssDefaults} from './semc-rss.js';
 import type {PhoneFiles} from '../../platform/j2me';
 interface FileStream {
   path: string;
@@ -86,6 +87,13 @@ export function installFileSystem(vm: VM,files={},ringtones: any){
     if(app){
       if(vm.files[root]&&!vm.files[root].directory)io('Private application storage is not a directory');
       vm.files[root]??={directory:true,hidden:true,readable:true,writable:true,modified:0};
+      // SEMC RSS firmware defaults. Only provision a missing settings file in private storage.
+      if(parts.join('/')==='rss/properties.xml' && !vm.files[root+'/rss/properties.xml'] &&
+        !vm.files[root+'/rss'] && vm.jar.properties['midlet-vendor']==='Sony Ericsson'){
+        const defaults=rssDefaults(root+'/rss');
+        validateFiles({...vm.files,...defaults});
+        Object.assign(vm.files,defaults);
+      }
     }
     const path=drive?[root,...parts].join('/'):'/'+parts.join('/');if(!drive && path!==FILE_ROOT&&!path.startsWith(FILE_ROOT+'/'))vm.raise('javax/microedition/io/ConnectionNotFoundException','Unknown virtual memory card');
     if(preview && (drive!=='C:' || !vm.files[path]?.load))io('No unprotected tone at this path');

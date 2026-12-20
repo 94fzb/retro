@@ -186,6 +186,7 @@ export class VM {
   findMethod(owner: string, name: string, desc: string) {
     // Cache by receiver class as well as signature: virtual calls must still
     // select an override, and constructors must never inherit a parent entry.
+    const originalOwner=owner;
     const key = owner + '.' + name + desc, cached = this.methodCache.get(key);
     if (cached) return cached;
     const seen = new Set();
@@ -195,6 +196,18 @@ export class VM {
       if (m) { this.methodCache.set(key, m); return m; }
       if (name === '<init>') break;
       owner = cls.superName;
+    }
+    // invokeinterface can name a subinterface that inherits the declaration.
+    if(name!=='<init>' && (this.getClass(originalOwner).access & 0x200)){
+      const queue=[...this.getClass(originalOwner).interfaces];
+      for(const iface of queue){
+        if(seen.has(iface))continue;
+        seen.add(iface);
+        const cls=this.getClass(iface);
+        const method=cls.methods.find((m:any)=>m.name===name&&m.desc===desc)??this.natives.get(iface+'.'+name+desc);
+        if(method){this.methodCache.set(key,method);return method;}
+        queue.push(...cls.interfaces);
+      }
     }
     throw new Unsupported(`尚未实现方法 ${[...seen][0]}.${name}${desc}`);
   }

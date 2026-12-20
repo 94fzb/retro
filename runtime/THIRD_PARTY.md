@@ -7,3 +7,4 @@
 - The Maven Wrapper is distributed by the Apache Software Foundation under Apache-2.0.
 - RM-303 uses node-forge on browsers without SubtleCrypto. We use the BSD license option. The upstream notices are in licenses/node-forge-LICENSE.
 - The shared microSD uses fatfs-wasm (MIT) and FatFs R0.16 by ChaN. See licenses/fatfs-wasm-LICENSE and licenses/FatFs-LICENSE.
+- XML parsing uses saxes 6.0.0 (ISC) and xmlchars (MIT).

@@ -1,3 +1,5 @@
+import { installM3G } from './m3g.js';
+import { installSax } from './sax.js';
 import {installOptionalApis} from './optional-apis.js';
 import {midpFont as fontSpec} from '../handset/font.js';
 export {fontSpec};
@@ -38,6 +40,7 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   });
   installNetwork(vm);installFileSystem(vm,files,nokia?ringtones:undefined);installMedia(vm);
   installOptionalApis(vm);
+  installSax(vm);
   N(M,'platformRequest','(Ljava/lang/String;)Z',(_,[url])=>{
     vm.nonnull(url);if(!string(url))return 0;
     // No external application launcher is exposed by the embedded runtime.
@@ -114,7 +117,8 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   N(gc,'<init>','(Z)V',(s,[suppress])=>{s.suppress=suppress;});
   N(gc,'getGraphics',`()L${U}Graphics;`,()=>vm.graphics());
   N(gc,'getKeyStates','()I',()=>{let state=vm.keyLatch;for(const k of vm.keys)state|=1<<gameAction(k);vm.keyLatch=0;return state;});
-  N(gc,'flushGraphics','()V',()=>vm.flush());N(gc,'flushGraphics','(IIII)V',()=>vm.flush());
+  // Present frames on a scheduler boundary so frame timing includes the display update.
+  for(const desc of ['()V','(IIII)V'])N(gc,'flushGraphics',desc,(_,args,t)=>{vm.flush();t.wakeAt=vm.clock+1;});
   N(gc,'paint',`(L${U}Graphics;)V`,()=>{});
   vm.input=(key,pressed: boolean)=>{
     if(vm.stopped||vm.paused||!vm.screen)return;
@@ -229,6 +233,7 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   N(G,'drawImage',`(L${I};III)V`,(s,[im,x,y,a])=>{vm.nonnull(im);anchor(a);draw(s,'drawImage',[im.id,im.width,im.height,x,y,a]);});
   N(G,'drawRegion',`(L${I};IIIIIIII)V`,(s,[im,x,y,w,h,t,dx,dy,a])=>{region(im,x,y,w,h,t,true);anchor(a);if(s.target===im.id)vm.raise('java/lang/IllegalArgumentException');if(w&&h)draw(s,'drawRegion',[im.id,x,y,w,h,t,dx,dy,a]);});
   N(G,'drawRGB','([IIIIIIIZ)V',(s,[a,offset,stride,x,y,w,h,alpha])=>{arrayRegion(a,offset,stride,w,h);if(!w||!h)return;const pixels=[];for(let row=0;row<h;row++)pixels.push(...a.data.slice(offset+row*stride,offset+row*stride+w));draw(s,'drawRGB',[pixels,x,y,w,h,alpha]);});
+  installM3G(vm,draw);
   installNokiaGraphics(vm,{draw,arrayRegion,anchor});
   installLCDUI(vm,{gameAction});
   installGameLayers(vm);

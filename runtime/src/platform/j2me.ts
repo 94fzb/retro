@@ -18,7 +18,13 @@ export class J2meCore implements RuntimeCore {
     this.dispose();
     this.worker = new Worker(new URL('../core/j2me/worker.ts', import.meta.url), { type: 'module' });
     this.audio.beginSession((status: unknown) => this.worker?.postMessage({ type: 'audioStatus', status }));
+    const worker=this.worker;
     this.worker.onmessage = event => {
+      if(event.data.type==='frame')for(const command of event.data.commands){
+        if(command.op==='video')command.report=(status:unknown)=>{
+          if(this.worker===worker)worker.postMessage({type:'audioStatus',status});
+        };
+      }
       if(event.data.type === 'audio') { this.audio.handle(event.data.audio); return; }
       if(event.data.type === 'error' || event.data.type === 'exited')this.audio.clear();
       this.receive(event.data);

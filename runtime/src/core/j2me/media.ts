@@ -1,3 +1,4 @@
+import {installVideo,movie,videoControl,videoTypes} from './video.js';
 import type {NativeMethod} from './vm.js';
 import type {VM} from './vm.js';
 import { AUDIO_TYPES,parseAudio } from './audio-formats.js';
@@ -11,7 +12,8 @@ export function installMedia(vm: VM){
   N(root+'MediaException','<init>','()V',()=>{});N(root+'MediaException','<init>','(Ljava/lang/String;)V',(s,[message])=>{s.message=message;});
   const stopControl=root+'control/StopTimeControl',reset=9223372036854775807n;
   C(stopControl,'java/lang/Object',[root+'Control']);
-  const mimeTypes=AUDIO_TYPES;
+  installVideo(vm);
+  const mimeTypes=[...AUDIO_TYPES,...videoTypes];
   const strings=(values: string[])=>{const a=vm.array('Ljava/lang/String;',values.length);a.data=[...values];return a;};
   N(root+'Manager','getSupportedProtocols','(Ljava/lang/String;)[Ljava/lang/String;',(_,[type])=>strings(vm.readFile&&(type==null||mimeTypes.includes(type))?['file']:[]),true);
   N(root+'Manager','getSupportedContentTypes','(Ljava/lang/String;)[Ljava/lang/String;',(_,[protocol])=>strings(protocol==null||protocol==='file'&&vm.readFile?mimeTypes:[]),true);
@@ -21,7 +23,10 @@ export function installMedia(vm: VM){
   const notify=(player: any,event: string,data: unknown=null)=>{player.onEvent?.(event);for(const listener of player.listeners||[])vm.event(listener,'playerUpdate',listenerDesc,[player,event,data]);};
   const mediaTime=(value: any)=>({...O('java/lang/Long'),value});
   const open=(player: any)=>{if(player.state===0)vm.raise('java/lang/IllegalStateException','Player is closed');};
-  const send=(p: any,action: string,extra={})=>vm.host.audio?.({id:p.id,serial:p.serial,action,...extra});
+  const send=(p: any,action: string,extra={})=>{
+    const msg={id:p.id,serial:p.serial,action,...extra};
+    if(p.video)vm.host.frame?.([{op:'video',...msg}]);else vm.host.audio?.(msg);
+  };
   const time=(p: any)=>{
     const value=p.position+(p.state===400&&p.audible?BigInt(Math.max(0,Math.trunc(vm.clock-p.startedAt)))*1000n:0n);
     return value>p.duration?(p.loopCount===1?p.duration:value%p.duration):value;
@@ -43,11 +48,12 @@ export function installMedia(vm: VM){
     if(data.ended||data.error){p.state=300;p.audible=false;if(data.error){vm.host.log?.('音乐播放失败：'+data.error);notify(p,'error',data.error);}else notify(p,'endOfMedia',mediaTime(p.position));}
   };
   const create=({bytes,type,tone}: {bytes?: Uint8Array<ArrayBuffer>; type: string; tone?: {frequency:number;duration:number}})=>{
-    let song;try{song=parseAudio({bytes,type,tone},{decode:false});}catch(e){vm.raise(root+'MediaException',(e instanceof Error ? e.message : String(e)));}
+    let song,video;try{if(bytes&&videoTypes.includes(type))song=video=movie(bytes);else song=parseAudio({bytes,type,tone},{decode:false});}catch(e){vm.raise(root+'MediaException',(e instanceof Error ? e.message : String(e)));}
     if(players.size>=64)vm.raise(root+'MediaException','打开的播放器数量超过限制');
     const p: ReturnType<VM['object']>={...O(P),id:nextId++,serial:0,state:100,type,position:0n,duration:BigInt(Math.round(song.duration*1e6)),startedAt:0,audible:false,loopCount:1,remainingLoops:1,listeners:new Set()};
     p.stopTime=reset;p.stopControl={...O(stopControl),player:p};
     p.volume={...O(V),player:p,level:100,muted:false};players.set(p.id,p);
+    if(video)p.video={...O(videoControl),player:p,x:0,y:0,width:video.width,height:video.height,source:video,visible:false};
     send(p,'create',{bytes,type,tone});return p;
   };
   N(root+'Manager','createPlayer',`(Ljava/io/InputStream;Ljava/lang/String;)L${P};`,(_,[stream,type])=>{
@@ -80,8 +86,8 @@ export function installMedia(vm: VM){
   N(P,'getDuration','()J',s=>{open(s);return s.duration;});
   N(P,'getContentType','()Ljava/lang/String;',s=>{open(s);if(s.state===100)vm.raise('java/lang/IllegalStateException');return s.type;});
   for(const owner of [P,root+'Controllable']){
-    N(owner,'getControl',`(Ljava/lang/String;)L${root}Control;`,(s,[name])=>{open(s);if(s.state===100)vm.raise('java/lang/IllegalStateException');vm.nonnull(name);return name==='VolumeControl'||name===V.replaceAll('/','.')?s.volume:name==='StopTimeControl'||name===stopControl.replaceAll('/','.')?s.stopControl:null;});
-    N(owner,'getControls',`()[L${root}Control;`,s=>{open(s);if(s.state===100)vm.raise('java/lang/IllegalStateException');const a=vm.array('L'+root+'Control;',2);a.data=[s.volume,s.stopControl];return a;});
+    N(owner,'getControl',`(Ljava/lang/String;)L${root}Control;`,(s,[name])=>{open(s);if(s.state===100)vm.raise('java/lang/IllegalStateException');vm.nonnull(name);if(name==='VideoControl'||name===videoControl.replaceAll('/','.'))return s.video??null;return name==='VolumeControl'||name===V.replaceAll('/','.')?s.volume:name==='StopTimeControl'||name===stopControl.replaceAll('/','.')?s.stopControl:null;});
+    N(owner,'getControls',`()[L${root}Control;`,s=>{open(s);if(s.state===100)vm.raise('java/lang/IllegalStateException');const a=vm.array('L'+root+'Control;',s.video?3:2);a.data=[s.volume,s.stopControl];if(s.video)a.data.push(s.video);return a;});
   }
   N(stopControl,'getStopTime','()J',s=>{open(s.player);return s.player.stopTime;});
   N(stopControl,'setStopTime','(J)V',(s,[value])=>{

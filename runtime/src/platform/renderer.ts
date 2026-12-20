@@ -1,7 +1,9 @@
+import {VideoLayer} from './video.js';
 import { paintCommand } from './drawing.js';
 import { ImageEnhancer } from './image-enhancer.js';
 import { visibleImageRegion } from './image-region.js';
 export class Renderer {
+  private video?:VideoLayer;
   declare canvas: HTMLCanvasElement;
   declare ctx: CanvasRenderingContext2D;
   declare width: number;
@@ -123,6 +125,7 @@ export class Renderer {
       this.imagePack.beginFrame?.(commands);
     }
     for(const command of commands){
+      if(command.op==='video'&&!this.disposed){(this.video??=new VideoLayer(this.canvas,()=>this.scale)).command(command);continue;}
       if(this.disposed)return;
       let source=['drawImage','drawRegion'].includes(command.op)?await this.images.get(command.args[0]):null;
       const target=command.target?await this.images.get(command.target):this.canvas;
@@ -143,7 +146,7 @@ export class Renderer {
         paintCommand((buffer?.source||target).getContext('2d')!,display.drawing,display.source,this.createCanvas,display.imageScale,scale);
       }
     }
-    if(screenPainted)onScreenPaint?.();
+    this.video?.paint();if(screenPainted)onScreenPaint?.();
   }
-  dispose(){this.disposed=true;this.enhancer.dispose();this.imagePack?.dispose();this.imageKeys.clear();this.imageTokens.clear();this.clearBuffers();for(const p of this.images.values())p.then((i: any)=>i.close?.(),()=>{});this.images.clear();this.mutableImages.clear();}
+  dispose(){this.video?.dispose();this.disposed=true;this.enhancer.dispose();this.imagePack?.dispose();this.imageKeys.clear();this.imageTokens.clear();this.clearBuffers();for(const p of this.images.values())p.then((i: any)=>i.close?.(),()=>{});this.images.clear();this.mutableImages.clear();}
 }
