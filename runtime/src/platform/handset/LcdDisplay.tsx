@@ -77,6 +77,8 @@ export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player
     <canvas ref={canvas} className="lcd-display" style={{width:'100%',maxWidth:'100%',imageRendering:renderScale===1?'pixelated':'auto'}} width={width} height={commandsOnly?26:height} tabIndex={0} aria-label={screen.title||'Java ME 屏幕'} aria-disabled={disabled}
       onPointerDown={e=>{
         if(disabled||e.button!==0||contact.current)return;
+        // Suppress the synthetic mouse press after a tap so it cannot steal IME focus.
+        if(e.pointerType==="touch")e.preventDefault();
         const {x,y}=coords(e);
         contact.current={id:e.pointerId,x,y,lastY:y,drag:false,custom:display.current?.customAt(x,y)};
         e.currentTarget.setPointerCapture(e.pointerId);e.currentTarget.focus({preventScroll:true});
