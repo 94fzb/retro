@@ -25,7 +25,7 @@ export {manageCard,exportCardFile} from './platform/handset/card-files';
 export {createFullscreenController, type FullscreenMode} from './platform/fullscreen';
 export {createPhoneKeyMap} from './platform/handset/keyboard';
 export {resolveHttpBridge, type HttpBridgeOption} from './platform/http-bridge';
-export {readJar} from './core/j2me/jar';
+export {readJar,readJavaScreen} from './core/j2me/jar';
 export {readMrp} from './core/mrp/package';
 export {inspectRom} from './core/nes/rom';
 export {validateStores} from './core/j2me/rms';

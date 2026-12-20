@@ -93,12 +93,12 @@ export function installLibrary(vm: VM) {
   N('java/lang/Thread','getPriority','()I',s=>s.priority||5);
   N('java/lang/Thread','isAlive','()Z',s=>vm.threads.includes(s.thread)?1:0);
   for(const desc of ['()V','(J)V'])N('java/lang/Object','wait',desc,(s,[ms=0n],t)=>{
-    if(s.monitor?.owner!==t.id)vm.raise('java/lang/IllegalMonitorStateException');
+    s=vm.monitorTarget(s);if(s.monitor?.owner!==t.id)vm.raise('java/lang/IllegalMonitorStateException');
     if(ms<0n)vm.raise('java/lang/IllegalArgumentException');
     t.waiting={object:s,depth:s.monitor.depth,notified:false};s.monitor={owner:0,depth:0};t.wakeAt=ms?vm.clock+Number(ms):0;
   });
   for(const name of ['notify','notifyAll'])N('java/lang/Object',name,'()V',(s,a,t)=>{
-    if(s.monitor?.owner!==t.id)vm.raise('java/lang/IllegalMonitorStateException');
+    s=vm.monitorTarget(s);if(s.monitor?.owner!==t.id)vm.raise('java/lang/IllegalMonitorStateException');
     for(const target of vm.threads)if(target.waiting?.object===s&&!target.waiting.notified){target.waiting.notified=true;target.wakeAt=0;if(name==='notify')break;}
   });
   // Strings remain UTF-16, matching Java char indexing; constructed Strings are distinct objects.

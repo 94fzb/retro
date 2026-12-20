@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { readJavaScreen } from '../src/core/j2me/jar.js';
 import { chromium } from '@playwright/test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -38,8 +39,12 @@ try {
   const pool = async () => {
     while (ids.length) {
       const id = ids.shift()!;
+      const { width, height } = (await readJavaScreen(samples.get('/' + id + '.jar')!)) ?? {
+        width: 240,
+        height: 320,
+      };
       const result = await page.evaluate(
-        async ({ worker, id }) => {
+        async ({ worker, id, width, height }) => {
           const bytes = await (await fetch('/' + id + '.jar')).arrayBuffer();
           const w = new Worker('/' + worker, { type: 'module' });
           let frames = 0,
@@ -49,7 +54,7 @@ try {
             const finish = (status: string, message = '') => {
               clearTimeout(timer);
               w.terminate();
-              resolve({ id, status, ready, frames, message, last });
+              resolve({ id, width, height, status, ready, frames, message, last });
             };
             let timer = setTimeout(() => finish('timeout'), 20000);
             w.onerror = (e) => finish('error', e.message);
@@ -65,10 +70,10 @@ try {
               if (d.type === 'store' || d.type === 'files')
                 w.postMessage({ type: d.type + 'Result', requestId: d.requestId });
             };
-            w.postMessage({ type: 'load', bytes, width: 240, height: 320 }, [bytes]);
+            w.postMessage({ type: 'load', bytes, width, height }, [bytes]);
           });
         },
-        { id, worker }
+        { id, worker, width, height }
       );
       console.log(JSON.stringify(result));
     }

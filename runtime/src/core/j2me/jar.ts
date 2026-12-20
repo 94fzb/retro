@@ -12,7 +12,7 @@ export function parseManifest(text: string): Record<string, string> {
   }
   return props;
 }
-export async function readArchive(input: ArrayBuffer | Uint8Array, limits = {packed:16*1024*1024, part:16*1024*1024, count:4096}, jarMetadata = false) {
+export async function readArchive(input: ArrayBuffer | Uint8Array, limits = {packed:16*1024*1024, part:16*1024*1024, count:4096}, jarMetadata = false, manifestOnly = false) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   if (bytes.length > limits.packed) throw new Error('压缩包超过 '+limits.packed/1024/1024+' MB 上限');
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), utf = new TextDecoder();
@@ -33,6 +33,7 @@ export async function readArchive(input: ArrayBuffer | Uint8Array, limits = {pac
     pos += 46 + length + extra + comment;
     total += size;
     if (flags & 1 || size > limits.part || total > LIMIT) throw new Error('JAR 加密或解压后超过限制');
+    if (manifestOnly && name.toUpperCase() !== 'META-INF/MANIFEST.MF') continue;
     const previous = files.get(name);
     if (previous && !(jarMetadata && (name === 'META-INF/' || name === 'META-INF/MANIFEST.MF')))
       throw new Error('JAR 包含重复条目');
@@ -61,8 +62,9 @@ export async function readArchive(input: ArrayBuffer | Uint8Array, limits = {pac
   }
   return files;
 }
+const jarLimits={packed:16*1024*1024,part:16*1024*1024,count:10240};
 export async function readJar(input: ArrayBuffer | Uint8Array) {
-  const files = await readArchive(input,{packed:16*1024*1024,part:16*1024*1024,count:10240},true), utf = new TextDecoder();
+  const files = await readArchive(input,jarLimits,true), utf = new TextDecoder();
   const manifestName = [...files.keys()].find(n => n.toUpperCase() === 'META-INF/MANIFEST.MF');
   const properties = parseManifest(utf.decode((manifestName && files.get(manifestName)) || new Uint8Array()));
   const midlets = Object.entries(properties).filter(([k]) => /^midlet-\d+$/.test(k)).sort(([a], [b]) => Number(a.slice(7)) - Number(b.slice(7))).map(([, v]) => {
@@ -71,4 +73,26 @@ export async function readJar(input: ArrayBuffer | Uint8Array) {
   }).filter(m => m.entry);
   if (!midlets.length) throw new Error('未找到 MIDlet 入口。请选择老手机 J2ME JAR，而非桌面 Java 或 APK');
   return { files, properties, midlets };
+}
+
+// Target display sizes (e.g. Nokia-MIDlet-Target-Display-Size) describe the
+// phone, not the coordinate system the application was authored for.
+export function declaredJavaScreen(properties:Record<string,string>){
+  for(const key of ['semc-screen-size','nokia-midlet-original-display-size','midlet-screen-size']){
+    const match=/^(\d{2,3})\s*[,x×]\s*(\d{2,3})$/i.exec(properties[key]?.trim()||'');
+    if(!match)continue;
+    const width=Number(match[1]),height=Number(match[2]);
+    if(width>=96&&height>=96&&width<=640&&height<=640)return {width,height,key};
+  }
+  return null;
+}
+
+export async function readJavaScreen(input:ArrayBuffer|Uint8Array,jad=''){
+  const override=declaredJavaScreen(parseManifest(jad));
+  if(override)return override;
+  // Only inflate the manifest during screen selection. The worker verifies
+  // the complete archive before executing any application bytecode.
+  const files=await readArchive(input,jarLimits,true,true);
+  const bytes=files.values().next().value;
+  return bytes?declaredJavaScreen(parseManifest(new TextDecoder().decode(bytes))):null;
 }

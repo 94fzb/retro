@@ -22,6 +22,6 @@ export function installThreads(vm: VM){
   const wait=vm.findMethod('java/lang/Object','wait','(J)V').fn;
   for(const desc of ['()V','(J)V','(JI)V'])vm.native('java/lang/Object','wait',desc,(s,[ms=0n,nanos=0],t)=>{
     if(ms<0n||nanos<0||nanos>999999)vm.raise('java/lang/IllegalArgumentException');
-    if(s.monitor?.owner!==t.id)vm.raise('java/lang/IllegalMonitorStateException');interrupted(t);return wait(s,[ms+(nanos?1n:0n)],t);
+    s=vm.monitorTarget(s);if(s.monitor?.owner!==t.id)vm.raise('java/lang/IllegalMonitorStateException');interrupted(t);return wait(s,[ms+(nanos?1n:0n)],t);
   });
 }

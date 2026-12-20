@@ -29,7 +29,7 @@ export function installNokiaGraphics(vm: VM,{draw,arrayRegion,anchor}: {draw: an
     888:(v: number)=>0xff000000|v&0xffffff,
     8888:(v: any)=>v,
   };
-  N('getNativePixelFormat','()I',()=>8888);
+  N('getNativePixelFormat','()I',()=>4444);
   for(const [type,supported]of [['S',[444,4444,555,1555,565]],['I',[888,8888]]] as const){
     N('getPixels',`([${type}IIIIIII)V`,(s,[a,offset,stride,x,y,w,h,format])=>{
       arrayRegion(a,offset,stride,w,h);

@@ -323,19 +323,30 @@ export class VM {
     }
     return sliceExhausted;
   }
-  acquire(o: any, t: VmThread) {
+  // CLDC string literals are represented by JS primitives, so their intrinsic
+  // locks live in the VM, shared by all uses of the same interned literal.
+  private stringLocks = new Map<string, object>();
+  monitorTarget(o: any) {
     this.nonnull(o);
+    if(typeof o!=='string')return o;
+    let target=this.stringLocks.get(o);
+    if(!target){this.allocate(32+o.length*2);target={};this.stringLocks.set(o,target);}
+    return target;
+  }
+  acquire(o: any, t: VmThread) {
+    o=this.monitorTarget(o);
     o.monitor ||= { owner: 0, depth: 0 };
     if (o.monitor.owner && o.monitor.owner !== t.id) return false;
     o.monitor.owner = t.id; o.monitor.depth++; return true;
   }
   release(o: any, t: VmThread) {
+    o=this.monitorTarget(o);
     if (!o?.monitor || o.monitor.owner !== t.id) this.raise('java/lang/IllegalMonitorStateException');
     if (--o.monitor.depth === 0) o.monitor.owner = 0;
   }
   popFrame(t: VmThread, result?: any, returns = false) {
     const f = t.frames.pop()!;
-    if (f.lock) this.release(f.lock, t);
+    if (f.lock!=null) this.release(f.lock, t);
     if (f.initClass) { f.initClass.initialized = true; f.initClass.initializing = 0; }
     if (returns) { if (t.frames.length) t.frames.at(-1)!.stack.push(result); else t.result = result; }
   }
@@ -393,7 +404,7 @@ export class VM {
           continue;
         }
         l = f.locals; cv = m.view; code = m.code;
-        if (f.enterMonitor) { if (!this.acquire(f.enterMonitor, t)) break; f.lock = f.enterMonitor; f.enterMonitor = null; }
+        if (f.enterMonitor!=null) { if (!this.acquire(f.enterMonitor, t)) break; f.lock = f.enterMonitor; f.enterMonitor = null; }
         refresh = false;
       }
       const pc = f.pc; f.lastPC = pc;

@@ -86,3 +86,28 @@ test('DirectGraphics reads signed RGB565 rows with negative stride', () => {
     .fn({ graphics: { target: 1, tx: 0, ty: 0 } }, [pixels, 1, -1, 0, 0, 1, 2, 565]);
   assert.deepEqual(pixels.data, [2016, -2048]);
 });
+
+import { declaredJavaScreen, readJavaScreen } from '../src/core/j2me/jar';
+test('Java screen selection respects JAD, folded JAR attributes and bounds', async () => {
+  const jar = archive([[manifest[0], manifest[1] + '\r\nSEMC-Screen-Size: 176,\r\n 220']]);
+  assert.deepEqual(await readJavaScreen(jar), { width: 176, height: 220, key: 'semc-screen-size' });
+  assert.equal((await readJavaScreen(jar, 'Nokia-MIDlet-Original-Display-Size: 128,160'))?.width, 128);
+  assert.equal((await readJavaScreen(jar, 'SEMC-Screen-Size: 0x0'))?.height, 220);
+  for (const value of ['', '176x0', '65535,320', '240x320foo', '999,999'])
+    assert.equal(declaredJavaScreen({ 'midlet-screen-size': value }), null);
+  assert.equal(declaredJavaScreen({ 'nokia-midlet-target-display-size': '360,640' }), null);
+});
+test('interned strings have VM-local reentrant monitors', () => {
+  const vm = new VM({ properties: {}, files: new Map() });
+  const a = { id: 1 },
+    b = { id: 2 };
+  for (const lock of ['default', '']) {
+    assert.ok(vm.acquire(lock, a));
+    assert.ok(vm.acquire(lock, a));
+    vm.release(lock, a);
+    assert.equal(vm.acquire(lock, b), false);
+    vm.release(lock, a);
+    assert.ok(vm.acquire(lock, b));
+    vm.release(lock, b);
+  }
+});
