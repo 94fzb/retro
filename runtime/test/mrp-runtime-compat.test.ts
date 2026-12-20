@@ -86,3 +86,25 @@ test('repeated GetTime polling gives worker timers a turn before the callback re
     assert.equal(timerRan,true);
   }finally{clearTimeout(timer);}
 });
+
+test('sustained clock polls back off without extending the instruction budget',async t=>{
+  const cpu=(await MrpVM.create(await wasm)).cpu;
+  const words=[0xe1a0400e,0xe1a0e00f,0xe12fff11,0xe2522001,0x1afffffb,0xe12fff14];
+  words.forEach((word,i)=>cpu.u32(RAM_BASE+i*4,word));
+  const delays:number[]=[];
+  t.mock.method(globalThis,'setTimeout',(callback:()=>void,delay:number)=>{
+    if(delay)delays.push(delay);
+    queueMicrotask(callback);
+  });
+  const poll=0xf0000084;
+  let count=0;
+  await cpu.call(RAM_BASE,[0,poll,1280],()=>{
+    // Interleave a timer stop to end the long sequence of GetTime calls.
+    count++;
+    cpu.reg(1,count===1024?0xf0000080:poll);
+    return 0;
+  });
+  assert.equal(count,1280);
+  assert.deepEqual(delays,[1,1,1,1,1,1,1,4,1]);
+  await assert.rejects(cpu.call(RAM_BASE,[0,poll,2000],()=>0,{budget:5000}),/预算/);
+});

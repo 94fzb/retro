@@ -110,9 +110,11 @@ export class ArmCpu {
           // Busy waits poll GetTime without returning to the worker. Let
           // real time advance without resetting either execution limit.
           clockPolls=offset===0x84?clockPolls+1:0;
-          if(clockPolls===128){
-            clockPolls=0;
-            await new Promise(resolve=>setTimeout(resolve,1));
+          if(clockPolls&&clockPolls%128===0){
+            // Match the nested timer cadence of a browser worker for long
+            // clock-only spins. Fast hosts otherwise spend the entire call
+            // allowance polling before a multi-frame wait can finish.
+            await new Promise(resolve=>setTimeout(resolve,clockPolls>=1024?4:1));
             if(this.stopped)return 0;
           }
           const value=await host(id,this);
