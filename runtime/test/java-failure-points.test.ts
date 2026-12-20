@@ -145,3 +145,21 @@ test('M3G camera inversion and Nokia vibration on block placement', () => {
   assert.throws(() => vibrate.fn(null, [101, 200n]));
   assert.throws(() => loadScene(vm, new Uint8Array(12), () => []), /M3G/);
 });
+
+test('queued Canvas repaint completes its barrier after a command switches screens', () => {
+  const vm = runtime();
+  installMIDP(vm);
+  const old = vm.object('javax/microedition/lcdui/Canvas');
+  vm.screen = old;
+  vm.repaintRequested = true;
+  vm.paint();
+  assert.equal(vm.painting, true);
+  vm.screen = vm.object('javax/microedition/lcdui/Canvas');
+  vm.repaintRequested = true;
+  vm.tick(50);
+  assert.ok(!vm.eventThread);
+  assert.equal(vm.painting, false);
+  assert.equal(vm.paintCompleted, 1);
+  vm.paint();
+  assert.equal(vm.events[0].self, vm.screen);
+});

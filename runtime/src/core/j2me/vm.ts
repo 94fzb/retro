@@ -303,7 +303,10 @@ export class VM {
     this.pollMediaStops?.();
     if (!this.eventThread && this.events.length) {
       const e = this.events.shift()!;
-      this.eventThread = this.spawn(this.nameOf(e.self), e.name, e.desc, e.self, e.args, () => { this.eventThread = null; e.onDone?.(); });
+      // A command may switch screens after repaint was queued. Complete the
+      // barrier without painting a hidden canvas whose resources were released.
+      if (e.name === 'paint' && e.self !== this.screen) e.onDone?.();
+      else this.eventThread = this.spawn(this.nameOf(e.self), e.name, e.desc, e.self, e.args, () => { this.eventThread = null; e.onDone?.(); });
     }
     // A yielding thread gives newly started runnable peers the next turn as well.
     const threads = [...this.threads].sort((a,b)=>Number(!!a.yielded)-Number(!!b.yielded)), slice = Math.max(1, Math.floor(budget / Math.max(1, threads.length)));
