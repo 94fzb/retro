@@ -6,6 +6,7 @@ import simProfile from '../handset/sim-profile.json' with {type: 'json'};
 import {ArmCpu,RAM_BASE,TRAP_BASE} from './cpu.js';
 import {readMrp,readMrpRamResources} from './package.js';
 import {readSplitPak} from './split-pak.js';
+import {mapCmapLiterals} from './cmap-literals.js';
 import {mrpScreen} from './screen.js';
 import {Heap} from './heap.js';
 import {MrpMenus} from './menu.js';
@@ -186,6 +187,7 @@ export class MrpVM {
     if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>640||height>640)throw new Error('MRP 屏幕尺寸无效');
     this.width=width;this.height=height;
     this.cpu.setBigEndian(this.package.platform===2);
+    mapCmapLiterals(this.cpu,this.package.files,this.package.duplicates);
     const names=[...this.package.files.keys()].filter(n=>n.endsWith('.ext'));
     if(!entry&&!names.length&&this.startFile==='start.mr'&&!this.package.files.has(this.startFile)&&this.package.files.has('shell.mr'))this.startFile='shell.mr';
     const scriptBytes=!entry&&this.package.files.get(this.startFile);

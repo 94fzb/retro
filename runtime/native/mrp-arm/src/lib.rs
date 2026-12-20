@@ -5,7 +5,8 @@ use armv4t_emu::{reg, Cpu, Memory, Mode};
 const BASE:u32=0x0100_0000;
 const TRAPS:u32=0xf000_0000;
 const RETURN:u32=0xf010_0000;
-struct Ram { big_endian:bool, bytes:Vec<u8>, fault:Option<u32>, watch_start:u32, watch_end:u32, dirty:Vec<u8> }
+struct Literal { start:u32, bytes:Box<[u8]> }
+struct Ram { big_endian:bool, bytes:Vec<u8>, literals:Vec<Literal>, fault:Option<u32>, watch_start:u32, watch_end:u32, dirty:Vec<u8> }
 impl Ram {
     // One dirty byte per RGB565 pixel; record even writes of an identical value.
     // The browser must discard retained text when guest code overwrites its area.
@@ -25,11 +26,26 @@ impl Ram {
         }
         if self.fault.is_none(){self.fault=Some(addr);} None
     }
+    // Old CMAP linkers may leave absolute references to string literals.
+    // These small regions are readable only as data, never as RAM or code.
+    fn read<const N:usize>(&mut self,addr:u32)->[u8;N] {
+        if addr<BASE {
+            for entry in &self.literals {
+                if let Some(offset)=addr.checked_sub(entry.start) {
+                    let p=offset as usize;
+                    if let Some(bytes)=entry.bytes.get(p..p+N) {
+                        return bytes.try_into().unwrap();
+                    }
+                }
+            }
+        }
+        self.range(addr,N).map_or([0;N],|p|self.bytes[p..p+N].try_into().unwrap())
+    }
 }
 impl Memory for Ram {
-    fn r8(&mut self,a:u32)->u8 {self.range(a,1).map_or(0,|p|self.bytes[p])}
-    fn r16(&mut self,a:u32)->u16 {self.range(a,2).map_or(0,|p|{let b=self.bytes[p..p+2].try_into().unwrap(); if self.big_endian {u16::from_be_bytes(b)} else {u16::from_le_bytes(b)}})}
-    fn r32(&mut self,a:u32)->u32 {self.range(a,4).map_or(0,|p|{let b=self.bytes[p..p+4].try_into().unwrap(); if self.big_endian {u32::from_be_bytes(b)} else {u32::from_le_bytes(b)}})}
+    fn r8(&mut self,a:u32)->u8 {self.read::<1>(a)[0]}
+    fn r16(&mut self,a:u32)->u16 {let b=self.read(a);if self.big_endian {u16::from_be_bytes(b)} else {u16::from_le_bytes(b)}}
+    fn r32(&mut self,a:u32)->u32 {let b=self.read(a);if self.big_endian {u32::from_be_bytes(b)} else {u32::from_le_bytes(b)}}
     fn w8(&mut self,a:u32,v:u8){if let Some(p)=self.range(a,1){self.bytes[p]=v;self.written(a,1);}}
     fn w16(&mut self,a:u32,v:u16){if let Some(p)=self.range(a,2){self.bytes[p..p+2].copy_from_slice(&(if self.big_endian {v.to_be_bytes()} else {v.to_le_bytes()}));self.written(a,2);}}
     fn w32(&mut self,a:u32,v:u32){if let Some(p)=self.range(a,4){self.bytes[p..p+4].copy_from_slice(&(if self.big_endian {v.to_be_bytes()} else {v.to_le_bytes()}));self.written(a,4);}}
@@ -51,8 +67,18 @@ static mut MACHINE:Option<Machine>=None;
 #[no_mangle] pub unsafe extern "C" fn mrp_init(size:u32)->u32 {
     if !(1024*1024..=32*1024*1024).contains(&size){return 0;}
     let mut cpu=Cpu::new();cpu.reg_set(Mode::User,reg::CPSR,0x10);
-    MACHINE=Some(Machine{cpu,ram:Ram{big_endian:false,bytes:vec![0;size as usize],fault:None,watch_start:0,watch_end:0,dirty:Vec::new()},last_pc:0,steps:0});
+    MACHINE=Some(Machine{cpu,ram:Ram{big_endian:false,bytes:vec![0;size as usize],literals:Vec::new(),fault:None,watch_start:0,watch_end:0,dirty:Vec::new()},last_pc:0,steps:0});
     MACHINE.as_mut().unwrap().ram.bytes.as_mut_ptr() as u32
+}
+#[no_mangle] pub unsafe extern "C" fn mrp_map_literal(start:u32,len:u32)->u32 {
+    let ram=&mut MACHINE.as_mut().unwrap().ram;
+    if !(4..=128).contains(&len)||start&3!=0||len&3!=0||
+       start<0x80000||start>0x480000-len||ram.literals.len()>=32{return 0;}
+    if ram.literals.iter().any(|x|x.start<start+len&&start<x.start+x.bytes.len() as u32){return 0;}
+    let mut bytes=vec![0;len as usize].into_boxed_slice();
+    let ptr=bytes.as_mut_ptr() as u32;
+    ram.literals.push(Literal{start,bytes});
+    ptr
 }
 #[no_mangle] pub unsafe extern "C" fn mrp_watch_writes(address:u32,length:u32)->u32 {
     let ram=&mut MACHINE.as_mut().unwrap().ram;
@@ -73,6 +99,7 @@ static mut MACHINE:Option<Machine>=None;
         let pc=m.cpu.reg_get(Mode::User,reg::PC);m.last_pc=pc;
         if pc==RETURN{return 2;}
         if (TRAPS..TRAPS+0x10000).contains(&pc)&&pc&3==0{return 1;}
+        if pc<BASE {m.ram.fault=Some(pc);return 3;}
         if m.cpu.mode()!=Mode::User{return 5;}
         m.steps+=1;
         let mut loaded_pc=None;let mut arm_load_pc=false;
