@@ -13,6 +13,7 @@ import {readSplitPak} from './split-pak.js';
 import {mapCmapLiterals} from './cmap-literals.js';
 import {mrpScreen,MrpScreenProbe} from './screen.js';
 import {Heap} from './heap.js';
+import {MrpInflateBuffer} from './inflate-buffer.js';
 import {MrpEngineMemory,MrpPlatformMemory,validPlatformOutputs} from './platform-memory.js';
 import {mrpFontMetrics,mrpGlyphs,mrpGlyphWidth} from './display-metrics.js';
 import {MrpMenus} from './menu.js';
@@ -86,6 +87,7 @@ export class MrpVM {
   declare width: number;
   declare height: number;
   declare heap: Heap;
+  private inflateBuffer?:MrpInflateBuffer;
   declare table: number;
   declare eventBuffer: number;
   declare framebuffer: any;
@@ -169,6 +171,8 @@ export class MrpVM {
     // SDK variants subtract either one or two words before calling mr_free.
     // Accept only the corresponding live UCS2GB result and exact size.
     if(this.convertedStrings.has(address-4)&&length===this.convertedStrings.get(address-4)!+4)address-=4;
+    if(this.inflateBuffer&&(address===this.inflateBuffer.base||this.inflateBuffer.split(this.heap,address,length)))
+      this.inflateBuffer=undefined;
     this.heap.free(address,length);this.convertedStrings.delete(address);this.syncHeap();
   }
   realloc(address: number,length: number,guest=false,oldLength?: number){
@@ -176,6 +180,7 @@ export class MrpVM {
     if(this.platformMemory.owns(address))throw new Error('MRP 不能 realloc 临时屏幕内存');
     if(address && address===this.framebuffer)throw new Error('MRP 不能 realloc 屏幕缓冲区');
     if(this.borrowedStrings?.has(address))throw new Error('MRP 不能 realloc 固定字符串');
+    if(address===this.inflateBuffer?.base)this.inflateBuffer=undefined;
     const p=this.heap.realloc(address,length,guest,oldLength);this.syncHeap();return p;
   }
   syncHeap(){if(!this.memoryInfo)return;const {start,end,cells}=this.memoryInfo,left=this.heap.left;this.heap.writeNative();this.memoryInfo.minimum=Math.min(this.memoryInfo.minimum??left,left);for(const [offset,value] of [[0x1bc,left+this.heap.nativeBias],[0x21c,this.memoryInfo.minimum],[0x220,end-start-this.memoryInfo.minimum]] as const)this.cpu.u32(cells.get(offset)!,value);}
@@ -305,7 +310,7 @@ export class MrpVM {
     this.callStarted=performance.now();
     try{return await this.cpu.call(address,args,(id: number)=>this.api(id*4));}
     catch(e){throw new Error(((e instanceof Error ? e.message : String(e))||e)+'；最近接口：'+this.recent.join(' → '),{cause:e});}
-    finally{if(!this.host.now)this.clock=this.elapsedClock();this.callStarted=undefined;}
+    finally{this.inflateBuffer=undefined;if(!this.host.now)this.clock=this.elapsedClock();this.callStarted=undefined;}
   }
   callback(code: number,input=0,length=0){if(this.stopped)return Promise.resolve(0);return this.invoke(this.helper,[this.state,code,input,length,0,0]);}
   async settleRestart(){
@@ -781,7 +786,10 @@ export class MrpVM {
         c.write(q,bytes);
         if(handle.mounted && handle.name===this.filename){
           const member=this.package.gzipMembers.get(offset);
-          if(member && bytes.length===member.size)c.compressedRead(member.expanded);
+          if(member && bytes.length===member.size){
+            c.compressedRead(member.expanded);
+            if(this.heap)this.inflateBuffer=MrpInflateBuffer.identify(this.heap,q,member.size,member.data);
+          }
         }
         return bytes.length;
       }

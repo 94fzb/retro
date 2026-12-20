@@ -67,7 +67,7 @@ export async function readMrp(input: Iterable<number>,{verifyCrc=true,maxExpande
   if(trailer===1&&(!last||last.offset+last.size!==declared))throw new Error('MRP 文件长度与包头不符');
   for(let i=1;i<ranges.length;i++)if(ranges[i-1].offset+ranges[i-1].size>ranges[i].offset)throw new Error('MRP 资源范围重叠');
   const files=new Map();
-  const gzipMembers=new Map<number,{size:number;expanded:number}>();
+  const gzipMembers=new Map<number,{size:number;expanded:number;data:Uint8Array}>();
   let expanded=0;
   for(const e of entries){
     if(files.has(e.name))continue;
@@ -78,7 +78,7 @@ export async function readMrp(input: Iterable<number>,{verifyCrc=true,maxExpande
     expanded+=data.length;files.set(e.name,data);
     // Use actual decoded sizes only after gzip validation, never a guest
     // supplied length or the untrusted ISIZE trailer.
-    if(raw[0]===0x1f&&raw[1]===0x8b)gzipMembers.set(e.offset,{size:e.size,expanded:data.length});
+    if(raw[0]===0x1f&&raw[1]===0x8b)gzipMembers.set(e.offset,{size:e.size,expanded:data.length,data});
   }
   return {files,warnings,duplicates,gzipMembers,packageFilename:cstring(bytes.subarray(16,28)),name:cstring(bytes.subarray(28,52)),vendor:cstring(bytes.subarray(88,128)),description:cstring(bytes.subarray(128,192)),appId:u32(68),version:u32(72),width:view.getUint16(204,true),height:view.getUint16(206,true),platform:bytes[208]};
 }
