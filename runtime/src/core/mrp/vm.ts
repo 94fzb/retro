@@ -7,6 +7,7 @@ import {ArmCpu,RAM_BASE,TRAP_BASE} from './cpu.js';
 import {readMrp,readMrpRamResources} from './package.js';
 import {mrpScreen} from './screen.js';
 import {Heap} from './heap.js';
+import {MrpMenus} from './menu.js';
 import {MrpDialog} from './dialog.js';
 import {MrpEditors} from './editors.js';
 import {MrpNetwork} from './network.js';
@@ -34,6 +35,7 @@ export class MrpVM {
   declare timerDue: any;
   private dialog:MrpDialog|null=null;
   private nextDialog=0;
+  private readonly menus=new MrpMenus();
   private windows=new Set<number>();
   declare audioSerial: number;
   declare recent: any[];
@@ -203,10 +205,13 @@ export class MrpVM {
   async event(type: number,a=0,b=0){
     if(this.paused||this.stopped||this.editors.active&&[0,1,2,3,12].includes(type))return;
     if(this.dialog&&[0,1,2,3,12].includes(type)){
-      if(type!==1)return;
-      const choice=this.dialog.key(this,a);
+      const choice=this.dialog.input(this,type,a,b);
       if(choice===null)return;
       type=6;a=choice;b=0;
+    }else if(this.menus.active&&[0,1,2,3,12].includes(type)){
+      const choice=this.menus.input(this,type,a,b);
+      if(!choice)return;
+      [type,a]=choice;b=0;
     }
     if(this.script)await this.script.event('dealevent',[type,a,b,0]);
     else{this.cpu.u32(this.eventBuffer,type);this.cpu.u32(this.eventBuffer+4,a);this.cpu.u32(this.eventBuffer+8,b);await this.callback(1,this.eventBuffer,12);}
@@ -241,7 +246,8 @@ export class MrpVM {
     this.displayList.sync();
     const rgba=rgb565Rgba(this.cpu.read(this.framebuffer,this.width*this.height*2),this.cpu.littleEndian);
     if(this.dialog)this.dialog.render(this,rgba);
-    const drawings=this.dialog?[]:this.displayList.snapshot();
+    else if(this.menus.active)this.menus.render(this,rgba);
+    const drawings=this.dialog||this.menus.active?[]:this.displayList.snapshot();
     this.host.frame?.({width:this.width,height:this.height,rgba,drawings,texts:drawings.filter((r)=>r.kind==='text')});
   }
   nextRandom(){this.random=((this.random||12345)*1664525+1013904223)>>>0;return this.random>>>1;}
@@ -451,10 +457,17 @@ export class MrpVM {
       case 0xe8:this.host.audio?.({action:'close',id:p+1,serial:++this.audioSerial});return 0;
       case 0xec:case 0xf0:case 0xf8:return -1;
       case 0xf4:return this.network.enabled?0:3;
+      case 0xfc:return this.host.text?this.menus.create(this.string(p,true),s16(q)):-1;
+      case 0x100:return this.menus.setItem(p,this.string(q,true),r|0);
+      case 0x104:return this.menus.show(this,p);
+      // SDK table slot 0x108 is reserved.
+      case 0x10c:return this.menus.release(this,p);
+      case 0x110:return this.menus.refresh(this,p);
       case 0x114:case 0x120:{
         const kind=offset===0x114?'dialog':'text';
         if(this.dialog||!this.host.text||(r>2&&!(kind==='dialog'&&r===100)))return -1;
         const title=this.string(p,true),text=this.string(q,true);
+        this.menus.cancelPress();
         this.dialog=new MrpDialog(++this.nextDialog,r,kind);
         this.dialog.update(this,title,text);return this.dialog.id;
       }
