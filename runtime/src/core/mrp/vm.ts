@@ -1,4 +1,5 @@
 import {mrpFont} from '../handset/font.js';
+import {MAX_DATAGRAM} from '../handset/datagram.js';
 import {intersectRect,rgb565,type Rect} from '../handset/raster.js';
 import {adjustContrast,bitmapCheck,layoutText,lcdBounds,textArguments,type DrawTarget} from './drawing.js';
 // SPDX-License-Identifier: MIT
@@ -16,6 +17,7 @@ import {MrpEngineMemory,MrpPlatformMemory,validPlatformOutputs} from './platform
 import {mrpFontMetrics,mrpGlyphs,mrpGlyphWidth} from './display-metrics.js';
 import {MrpMenus} from './menu.js';
 import {MrpDialog} from './dialog.js';
+import {MrpWap} from './wap.js';
 import {MrpEditors} from './editors.js';
 import {MrpNetwork} from './network.js';
 import {md5Init,md5Append,md5Finish} from './md5.js';
@@ -63,6 +65,7 @@ export class MrpVM {
   private presented = false;
   private frameLoop = false;
   private dialog:MrpDialog|null=null;
+  private wap?:MrpWap;
   private nextDialog=0;
   readonly menus=new MrpMenus();
   private windows=new Set<number>();
@@ -97,7 +100,7 @@ export class MrpVM {
   constructor(cpu: ArmCpu,host: any){
     this.cpu=cpu;this.host=host;this.paused=false;this.stopped=false;this.clock=0;this.timerDue=null;this.audioSerial=0;this.recent=[];
     this.engineMemory=new MrpEngineMemory(cpu,EXT_BASE,RAM_BASE+Math.min(cpu.size,APP_RAM)-128*1024);
-    this.network=new MrpNetwork(host.http,(message: string)=>this.log(message));this.nextEditorId=0;this.editors=new MrpEditors(this);
+    this.network=new MrpNetwork(host.http,(message: string)=>this.log(message),host.datagram);this.nextEditorId=0;this.editors=new MrpEditors(this);
   }
   log(message: string){this.host.log?.(message);}
   setVibration(enabled:boolean){
@@ -184,6 +187,7 @@ export class MrpVM {
       case 1205:return 1001; // The handset supports touch and physical keys.
       case 1206:return 1000; // Chinese, the first SDK language resource.
       case 1218:return 1001; // Virtual storage card present.
+      case 1231:return this.files.handles.get(param)?.position??-1; // MR_GET_FILE_POS
       default:return -1;
     }
   }
@@ -265,7 +269,7 @@ export class MrpVM {
     if(script){
       this.script=createMrScript(this);
       await this.script.run(script);
-      if(!names.length&&!this.dialog&&!this.editors.active&&this.cpu.u32(this.statePointer)===1)
+      if(!names.length&&!this.wap&&!this.dialog&&!this.editors.active&&this.cpu.u32(this.statePointer)===1)
         await openScriptCatalogue(this);
       await this.settleRestart();this.redraw();return this.package;
     }
@@ -308,6 +312,7 @@ export class MrpVM {
     // CPU reentry and no old native pointers survive into the new application.
     if(this.cpu.busy)throw new Error('MRP 不能在原生回调中重启');
     for(const id of [1,2,3])this.host.audio?.({action:'close',id,serial:++this.audioSerial});
+    this.wap?.close();
     this.network.close();this.editors.clear();
     this.cancelVibration();
     const {host,width,height,clock,audioSerial,nextEditorId,vibrationEnabled}=this,stores=this.files.data,depth=(this.restartDepth||0)+1;
@@ -336,7 +341,7 @@ export class MrpVM {
       await this.flushKeys(true);
       if (this.stopped || this.frameKeys !== current) return;
       if (this.frameLoop && this.timerDue !== null && this.timerDue <= this.clock + 100 &&
-          !this.dialog && !this.menus.active && !this.editors.active &&
+          !this.wap && !this.dialog && !this.menus.active && !this.editors.active &&
           Number.isInteger(key) && key >= 0 && key <= 30)
         this.frameKeys.set(key,{until:this.clock+100,released:false,sampled:false});
     }
@@ -356,6 +361,10 @@ export class MrpVM {
   }
   async event(type: number,a=0,b=0){
     if(this.paused||this.stopped||this.editors.active&&[0,1,2,3,12].includes(type))return;
+    if(this.wap&&[0,1,2,3,12].includes(type)){
+      if(this.wap.input(this,type,a,b)){this.wap.close();this.wap=undefined;this.redraw();}
+      return;
+    }
     if(this.dialog&&[0,1,2,3,12].includes(type)){
       const choice=this.dialog.input(this,type,a,b);
       if(choice===null)return;
@@ -375,6 +384,7 @@ export class MrpVM {
   async tick(now?: number){
     if(this.paused||this.stopped)return;
     if(now!==undefined&&now>this.clock)this.clock=now;
+    this.wap?.tick(this);
     const network=this.network;
     for(const cb of network.callbacks.splice(0)){
       if(network!==this.network||this.stopped)return;
@@ -413,6 +423,7 @@ export class MrpVM {
     if(this.stopped)return;
     this.menus.cancelPress();
     this.dialog?.cancelPress();
+    this.wap?.cancelPress();
     this.clockBase=this.clock;
     this.paused=true;
     this.cancelVibration();
@@ -433,6 +444,7 @@ export class MrpVM {
     this.timerDue=null;
     this.frameKeys.clear();
     this.scriptTimers?.clear();
+    this.wap?.close();this.wap=undefined;
     this.network.close();
     this.editors.clear();
     if(this.statePointer)this.cpu.u32(this.statePointer,4);
@@ -459,9 +471,10 @@ export class MrpVM {
     if(!this.framebuffer||this.stopped)return;
     this.displayList.sync();
     const rgba=rgb565Rgba(this.cpu.read(this.framebuffer,this.width*this.height*2),this.cpu.littleEndian);
-    if(this.dialog)this.dialog.render(this,rgba);
+    if(this.wap)this.wap.render(this,rgba);
+    else if(this.dialog)this.dialog.render(this,rgba);
     else if(this.menus.active)this.menus.render(this,rgba);
-    const drawings=this.dialog||this.menus.active?[]:this.displayList.snapshot();
+    const drawings=this.wap||this.dialog||this.menus.active?[]:this.displayList.snapshot();
     this.host.frame?.({width:this.width,height:this.height,rgba,drawings,texts:drawings.filter((r)=>r.kind==='text')});
   }
   nextRandom(){this.random=((this.random||12345)*1664525+1013904223)>>>0;return this.random>>>1;}
@@ -471,7 +484,7 @@ export class MrpVM {
     // Only follow the VM's own initialized LCD fields. Never write through
     // an application-supplied pointer or resize for an offscreen surface.
     const cpu = this.cpu;
-    if (pointer !== this.framebuffer || this.dialog || this.menus.active || this.editors.active ||
+    if (pointer !== this.framebuffer || this.wap || this.dialog || this.menus.active || this.editors.active ||
         cells.some((p,i) => cpu.u32(this.table + 0x16c + i*4) !== p) ||
         cpu.u32(cells[0]) !== pointer || cpu.u32(cells[1]) !== this.width ||
         cpu.u32(cells[2]) !== this.height || cpu.u32(cells[3]) !== 16) {
@@ -778,7 +791,17 @@ export class MrpVM {
       case 0xe0:return this.shake(0);
       case 0xe4:{if(p>2){this.log('MRP 暂不支持此声音格式：'+p);return -1;}const id=p+1,serial=++this.audioSerial,bytes=c.read(q,r).slice();this.host.audio?.({action:'create',id,serial,type:['audio/midi','audio/x-wav','audio/mpeg'][p],bytes});this.host.audio?.({action:'start',id,serial,position:0,loops:s?-1:1});return 0;}
       case 0xe8:this.host.audio?.({action:'close',id:p+1,serial:++this.audioSerial});return 0;
-      case 0xec:case 0xf0:case 0xf8:return -1;
+      case 0xec:case 0xf0:return -1;
+      case 0xf8:{
+        if(!this.host.http||!this.host.text){this.log('本站未启用 MRP 网页预览');return -1;}
+        if(this.wap||this.editors.active||this.paused||this.stopped)return -1;
+        const raw=this.rawString(p,257);
+        this.wap=raw.length<=256?MrpWap.create(gbk.decode(raw)):undefined;
+        if(!this.wap){this.log('MRP 网页地址无效或超出 256 字节');return -1;}
+        this.dialog?.cancelPress();this.menus.cancelPress();
+        this.wap.show(this);
+        return 0;
+      }
       case 0xf4:return this.network.enabled?0:3;
       case 0xfc:return this.host.text?this.menus.create(this.string(p,true),s16(q)):-1;
       case 0x100:return this.menus.setItem(p,this.string(q,true),r|0);
@@ -803,7 +826,7 @@ export class MrpVM {
         this.dialog=new MrpDialog(p,type,kind);
         this.dialog.update(this,title,text);return 0;
       }
-      case 0x12c:return this.editors.create(this.string(p,true),this.string(q,true),r,s|0);
+      case 0x12c:return this.wap?-1:this.editors.create(this.string(p,true),this.string(q,true),r,s|0);
       case 0x130:return this.editors.release(p);
       case 0x138:{
         for(let id=1;id<=16;id++)if(!this.windows.has(id)){this.windows.add(id);return id;}
@@ -820,7 +843,22 @@ export class MrpVM {
       case 0x158:return this.network.closeSocket(p);
       case 0x15c:{if(r>8*1024*1024)return -1;c.range(q,r);const bytes=this.network.recv(p,r);if(!bytes)return -1;c.write(q,bytes);return bytes.length;}
       case 0x164:if(r>1024*1024+16384)return -1;return this.network.send(p,c.read(q,r).slice());
-      case 0x160:case 0x168:this.log('MRP HTTP 转发不支持 UDP');return -1;
+      case 0x160:{
+        if(r>8*1024*1024)return -1;
+        const port=a(4);
+        if(!s||!port)return -1;
+        c.range(s,4);c.range(port,2);if(r)c.range(q,r);
+        // Check all three outputs before consuming the pending reply.
+        if((s<port+2&&port<s+4)||(r&&((q<s+4&&s<q+r)||(q<port+2&&port<q+r))))return -1;
+        const packet=this.network.receiveFrom(p,r);
+        if(!packet)return packet===null?-1:0;
+        c.write(q,packet.bytes);c.u32(s,packet.ip);c.u16(port,packet.port);
+        return packet.bytes.length;
+      }
+      case 0x168:{
+        if(!r||r>MAX_DATAGRAM)return -1;
+        return this.network.sendTo(p,c.read(q,r),s,a(4)&65535);
+      }
       case 0x1c4:md5Init(c,p);return 0;
       case 0x1c8:if((r|0)<0)throw new Error('MRP MD5 数据长度无效');md5Append(c,p,r?c.read(q,r):new Uint8Array());return 0;
       case 0x1cc:md5Finish(c,p,q);return 0;

@@ -23,6 +23,20 @@ async function setup(big=false,boot=true){
 
 for(const big of [false,true]){
   const order=big?'BE':'LE';
+  test(order+' MR_GET_FILE_POS reports independent handle positions after reads and seeks',async()=>{
+    const {vm,api}=await setup(big);
+    const name=vm.putString('application.mrp');
+    const fd=await api(0xa0,name,1),second=await api(0xa0,name,1);
+    assert(fd>0&&second>0&&second!==fd);
+    assert.equal(await api(0x94,1231,fd),0);
+    assert.equal(await api(0xb0,fd,vm.allocate(16),16),16);
+    assert.equal(await api(0x94,1231,fd),16);
+    assert.equal(await api(0x94,1231,second),0);
+    assert.equal(await api(0xb4,fd,-4,1),0);
+    assert.equal(await api(0x94,1231,fd),12);
+    assert.equal(await api(0xa4,fd),0);
+    assert.equal(await api(0x94,1231,fd),-1);
+  });
   test(order+' startup memory has a single owner and exact release size',async()=>{
     const {c,api}=await setup(big,false);
     const out=RAM_BASE+32;

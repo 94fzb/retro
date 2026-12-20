@@ -24,11 +24,13 @@ function mountRingtones(resources: RingtoneResource[] = []) {
 let runTurn: (() => void) | undefined;
 let vm: VM, timer: ReturnType<typeof setTimeout>, persistence: ReturnType<typeof createSaveBridge>, filePersistence: ReturnType<typeof createSaveBridge>, pausedAt=0;
 const send=(type: string,payload: object = {})=>postMessage({type,...payload});
-function fail(error: any){clearTimeout(timer);if(vm)vm.stopped=true;send('error',{message:error.message||String(error)});}
+function stop(){clearTimeout(timer);if(vm){vm.stopped=true;vm.closeNetwork?.();}}
+function fail(error: any){stop();send('error',{message:error.message||String(error)});}
 self.onmessage=async({data})=>{
   try{
     if(data.type==='load'){
-      clearTimeout(timer);
+      stop();
+      const http=data.httpBridge?(request:Parameters<typeof browserHttp>[0])=>browserHttp(request,data.httpBridge):undefined;
       const jar=await readJar(data.bytes), measure=createTextCanvas(1,1,data.language).getContext('2d')!;
       if(data.jad)Object.assign(jar.properties,parseManifest(data.jad));
       persistence=createSaveBridge((payload: any)=>send('store',payload));
@@ -39,7 +41,7 @@ self.onmessage=async({data})=>{
           write:async(...args:Parameters<typeof import('../../platform/handset/java-card').persistJavaCard>)=>
             (await import('../../platform/handset/java-card')).persistJavaCard(...args),
         }:undefined,
-        http:(request: any)=>browserHttp(request,data.httpBridge??null),
+        http,httpSocket:http,
         viewport:(viewport: unknown)=>send('viewport',{viewport}),
         rendersLCDUI:true,
         ui:(ui: unknown)=>send('ui',{ui}),
@@ -53,7 +55,7 @@ self.onmessage=async({data})=>{
         files:(files: any)=>filePersistence.write(files),
         log:(message: string)=>send('log',{message}),
         measureText:(font: any,text: string)=>{measure.font=font;return measure.measureText(text).width;},
-        exited:(details: any)=>{clearTimeout(timer);send('exited',details);}
+        exited:(details: any)=>{stop();send('exited',details);}
       });
       installLibrary(vm);installMIDP(vm,{width:data.width,height:data.height,stores:data.stores||{},files:data.files||{},profile:data.profile,ringtones:mountRingtones(data.ringtones)});
       const entry=jar.midlets.find(m=>m.entry===data.midlet)||jar.midlets[0];
@@ -97,6 +99,6 @@ self.onmessage=async({data})=>{
     else if(data.type==='pointer')vm?.pointer(data.name,data.x,data.y);
     else if(data.type==='pause'){if(vm&&!vm.paused){clearTimeout(timer);vm.paused=true;pausedAt=Date.now();vm.keys.clear();vm.keyLatch=0;}}
     else if(data.type==='resume'){if(vm?.paused){const delta=Date.now()-pausedAt;for(const t of vm.threads)if(t.wakeAt)t.wakeAt+=delta;for(const p of vm.mediaPlayers?.values()||[])p.startedAt+=delta;for(const timer of vm.timers||[])for(const task of timer.tasks)task.due+=delta;if(vm.screen?.dismissAt)vm.screen.dismissAt+=delta;vm.clock+=delta;vm.paused=false;if(runTurn)timer=setTimeout(runTurn,0);}}
-    else if(data.type==='stop'){clearTimeout(timer);if(vm)vm.stopped=true;}
+    else if(data.type==='stop')stop();
   }catch(e){fail(e);}
 };

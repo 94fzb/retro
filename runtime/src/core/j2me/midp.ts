@@ -51,6 +51,7 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   N(M,'checkPermission','(Ljava/lang/String;)I',(_,[permission])=>{
     vm.nonnull(permission);
     if(['javax.microedition.io.Connector.file.read','javax.microedition.io.Connector.file.write'].includes(string(permission)))return 1;
+    if(string(permission)==='javax.microedition.io.Connector.socket')return typeof vm.host.httpSocket==='function'?1:0;
     return ['javax.microedition.io.Connector.http','javax.microedition.io.Connector.https'].includes(string(permission))&&typeof vm.host.http==='function'?1:0;
   });
   installNetwork(vm);installFileSystem(vm,files,nokia?ringtones:undefined);installMedia(vm);

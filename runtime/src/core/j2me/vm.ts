@@ -35,6 +35,7 @@ export class VM {
   declare audioStatus: (data: any) => void;
   declare backlight: any;
   declare command: (index: number) => void;
+  declare closeNetwork?: () => void;
   declare customScreenChanged: (old: any) => void;
   declare defaultFont: any;
   declare draws: any[];

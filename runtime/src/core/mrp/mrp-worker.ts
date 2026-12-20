@@ -2,7 +2,7 @@
 import {createTextCanvas,drawHandsetText,mrpFont} from '../handset/font.js';
 import wasmUrl from './arm.wasm?url';
 import {MrpVM,MRP_VERSION} from './vm.js';
-import {browserHttp} from '../../platform/http.js';
+import {browserDatagram,browserHttp} from '../../platform/http.js';
 const worker = self as unknown as DedicatedWorkerGlobalScope;
 let vm: MrpVM,queue=Promise.resolve(),queued=0,tickQueued=false,timer: ReturnType<typeof setInterval>|undefined,failed=false;
 let nextRequest=1,frame: {rgba:Uint8ClampedArray<ArrayBuffer>} | null=null;const pending=new Map();
@@ -56,6 +56,7 @@ worker.onmessage=({data})=>{
       else{const response=await fetch(wasmUrl);if(!response.ok)throw new Error('MRP ARM 内核下载失败：'+response.status);wasm=await response.arrayBuffer();}
       vm=await MrpVM.create(wasm,{
         now:()=>performance.now(),vibrate,http:data.httpBridge?(request: any)=>browserHttp(request,data.httpBridge):undefined,
+        datagram:browserDatagram(data.httpBridge),
         frame:(payload: any)=>{frame=payload;},edit:(editor: unknown)=>send('editor',{editor}),store,
         text:(text:string,size:number,advances?:Uint8Array)=>textRaster(text,size,data.language,advances),
         log:(message: string)=>send('log',{message}),audio:(audio: unknown)=>send('audio',{audio}),

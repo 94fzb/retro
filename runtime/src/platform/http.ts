@@ -1,5 +1,6 @@
 // Shared same-origin HTTP transport for J2ME and MRP.
 import type {HttpBridgeOption} from './http-bridge';
+import {MAX_DATAGRAM,type DatagramTransport} from '../core/handset/datagram.js';
 
 interface HttpRequest {
   url: string;
@@ -8,7 +9,7 @@ interface HttpRequest {
   body?: Uint8Array<ArrayBuffer>;
   signal?: AbortSignal;
 }
-const tokens=new Map<string, string>();
+const tokens=new Map<string, {token:string;datagrams:boolean}>();
 const MAX_BODY=8*1024*1024;
 function base64(bytes: Uint8Array) {
   let binary='';for(let at=0;at<bytes.length;at+=8192)binary+=String.fromCharCode(...bytes.subarray(at,at+8192));
@@ -33,29 +34,62 @@ async function json(response: Response,limit: number) {
   try{return JSON.parse(new TextDecoder().decode(await read(response,limit)));}
   catch(error){if(error instanceof SyntaxError)throw new Error('网络转发接口未就绪，请检查插件是否已更新');throw error;}
 }
-async function pluginHttp(request: HttpRequest, endpoint: Extract<HttpBridgeOption, object>, signal: AbortSignal) {
+type PluginBridge=Extract<HttpBridgeOption,object>;
+async function pluginRequest(payload:Record<string,unknown>,endpoint:PluginBridge,signal:AbortSignal,limit:number) {
   const url=endpoint.url;
-  const body=request.body??new Uint8Array();
-  if(body.length>1024*1024)throw new Error('HTTP 请求超过 1 MB');
-  const encoded=base64(body);
   // A token readable only from the same origin prevents cross-site form submissions.
   // Retry only an explicit token rejection, which occurs before any upstream request.
   for(let attempt=0;attempt<2;attempt++) {
-    let token=tokens.get(url);
-    if(!token){
-      const config=await json(await fetch(url,{credentials:'omit',cache:'no-store',signal}),4096);
+    signal.throwIfAborted();
+    let session=tokens.get(url);
+    if(!session){
+      const config=await json(await fetch(url,{credentials:'omit',cache:'no-store',redirect:'error',signal}),4096);
       if(config.protocol!=='zrlog-json'||typeof config.token!=='string'||config.token.length!==43)throw new Error('网络转发接口未就绪，请检查插件是否已更新');
-      token=config.token as string;tokens.set(url,token);
+      session={token:config.token,datagrams:config.datagrams===true};tokens.set(url,session);
     }
-    const result=await json(await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',signal,
-      body:JSON.stringify({token,url:request.url,method:request.method,headers:request.headers??{},body:encoded})}),12*1024*1024);
-    if(result.error===403&&attempt===0){tokens.delete(url);continue;}
-    if(result.error)throw new Error(`HTTP 网络转发失败（${result.error}）：${String(result.message||'未知错误').slice(0,300)}`);
-    if(!Number.isInteger(result.status)||result.status<100||result.status>599||typeof result.statusText!=='string'||typeof result.body!=='string')throw new Error('网络转发接口返回的数据无效');
-    if(result.body.length>Math.ceil(MAX_BODY/3)*4)throw new Error('响应超过 8 MB');
-    const bytes=decode(result.body);if(bytes.length>MAX_BODY)throw new Error('响应超过 8 MB');
-    return {status:result.status,statusText:result.statusText,headers:headers(result.headers),bytes};
+    signal.throwIfAborted();
+    if(payload.transport==='udp'&&!session.datagrams)throw new Error('本站未配置 UDP 应用服务');
+    const result=await json(await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',redirect:'error',signal,
+      body:JSON.stringify({token:session.token,...payload})}),limit);
+    if(result.error===403&&attempt===0){if(tokens.get(url)===session)tokens.delete(url);continue;}
+    if(result.error)throw new Error(`网络转发失败（${result.error}）：${String(result.message||'未知错误').slice(0,300)}`);
+    return result;
   }
+  throw new Error('网络转发接口未就绪');
+}
+async function pluginHttp(request:HttpRequest, endpoint:PluginBridge, signal:AbortSignal) {
+  const body=request.body??new Uint8Array();
+  if(body.length>1024*1024)throw new Error('HTTP 请求超过 1 MB');
+  const result=await pluginRequest({url:request.url,method:request.method,headers:request.headers??{},body:base64(body)},endpoint,signal,12*1024*1024);
+  if(!Number.isInteger(result.status)||result.status<100||result.status>599||typeof result.statusText!=='string'||typeof result.body!=='string')throw new Error('网络转发接口返回的数据无效');
+  if(result.body.length>Math.ceil(MAX_BODY/3)*4)throw new Error('响应超过 8 MB');
+  const bytes=decode(result.body);if(bytes.length>MAX_BODY)throw new Error('响应超过 8 MB');
+  return {status:result.status,statusText:result.statusText,headers:headers(result.headers),bytes};
+}
+
+// One bounded request and reply per datagram. The server selects allowed
+// destinations. A legacy HTTP-only endpoint never receives a UDP payload.
+export function browserDatagram(endpoint:HttpBridgeOption):DatagramTransport|undefined {
+  if(!endpoint||typeof endpoint==='string'||endpoint.protocol!=='zrlog-json')return;
+  return async({host,port,bytes,signal})=>{
+    if(!host||host.length>253||!Number.isInteger(port)||port<1||port>65535||!bytes.length||bytes.length>MAX_DATAGRAM)
+      throw new Error('UDP 目标或长度无效');
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6000);
+    const abort=()=>controller.abort();
+    signal.addEventListener('abort',abort,{once:true});
+    if(signal.aborted)abort();
+    try{
+      const result=await pluginRequest({transport:'udp',host,port,body:base64(bytes)},endpoint,controller.signal,8192);
+      if(result.transport!=='udp'||typeof result.body!=='string'||result.body.length>Math.ceil(MAX_DATAGRAM/3)*4)
+        throw new Error('UDP 应答格式无效');
+      const reply=decode(result.body);
+      if(!reply.length||reply.length>MAX_DATAGRAM)throw new Error('UDP 应答长度无效');
+      return reply;
+    }catch(error){
+      if(controller.signal.aborted&&!signal.aborted)throw new Error('UDP 网络转发超时（6 秒）');
+      throw error;
+    }finally{clearTimeout(timer);signal.removeEventListener('abort',abort);}
+  };
 }
 export async function browserHttp({url,method,headers:requestHeaders={},body,signal}: HttpRequest, endpoint: HttpBridgeOption = '/api/http') {
   if (!endpoint) throw new Error('本站未启用软件联网');
@@ -68,7 +102,7 @@ export async function browserHttp({url,method,headers:requestHeaders={},body,sig
     }
     const relayHeaders: Record<string,string>={'X-Retro-Bridge':'1','X-Retro-Method':method,'Content-Type':'application/octet-stream'};
     for(const [key,value]of Object.entries(requestHeaders))relayHeaders['X-Retro-Request-'+key]=value;
-    const response=await fetch(endpoint+(endpoint.includes('?')?'&':'?')+'url='+encodeURIComponent(url),{method:'POST',headers:relayHeaders,body,credentials:'omit',signal:controller.signal});
+    const response=await fetch(endpoint+(endpoint.includes('?')?'&':'?')+'url='+encodeURIComponent(url),{method:'POST',headers:relayHeaders,body,credentials:'omit',redirect:'error',signal:controller.signal});
     if(!response.ok)throw new Error(`HTTP 网络转发失败（${response.status}）：${new TextDecoder().decode(await read(response,16384)).slice(0,300)}`);
     const status=Number(response.headers.get('X-Retro-Status'));
     if(!Number.isInteger(status)||status<100||status>599)throw new Error('网络转发接口未就绪，请检查转发服务');
