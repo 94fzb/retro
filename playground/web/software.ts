@@ -132,7 +132,7 @@ export async function openSoftware(platform: Platform, file: File | undefined, h
       }
     },audio);
     signal.addEventListener('abort',()=>{core.dispose(); renderer.dispose();},{once:true});
-    await core.load(bytes,{width,height,stores,httpBridge:null});
+    await core.load(bytes,{width,height,stores,httpBridge:null,lcdPages:true});
     return Object.assign(core,{edit:(accepted:boolean,value:string,id:number)=>core.editResult(id,accepted,value)});
   }
   const id = saveKey('j2me',hash), stores = await loadSave(id);

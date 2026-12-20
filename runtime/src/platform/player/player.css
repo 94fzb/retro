@@ -192,7 +192,6 @@ html:has(.retro-player[data-mode=page]){overflow:hidden}
 }
 .retro-player:not([data-mode=off]) .device canvas{width:100%!important;height:auto;max-width:100%;display:block}
 .retro-player:not([data-mode=off]) .device canvas.lcd-display{position:absolute;bottom:0;left:0}
-.retro-player:not([data-mode=off]) .device form{position:absolute;inset:0;background:#fff;padding:.75rem;overflow:auto}
 .retro-player:not([data-mode=off]) .player-keys{grid-area:keys;align-self:center;margin:0 auto}
 .retro-player:not([data-mode=off]) .player-keys button{min-height:clamp(2.5rem,6dvh,3.25rem)}
 @media(orientation:landscape) and (min-width:520px){

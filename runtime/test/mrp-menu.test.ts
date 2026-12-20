@@ -9,18 +9,23 @@ import {createMrScript} from '../src/core/mrp/script-host';
 import {openScriptCatalogue} from '../src/core/mrp/script-menu';
 import {binaryString, type ScriptContext} from '../src/core/mrp/script';
 import {encodeMrpFilename} from '../src/core/mrp/files';
+import type {LcdPage} from '../src/core/handset/lcd-ui';
 
 const wasm = readFile(new URL('../src/core/mrp/arm.wasm', import.meta.url));
 
 async function setup() {
   const frames: Uint8ClampedArray[] = [];
+  const pages: (LcdPage | undefined)[] = [];
   const labels: string[] = [];
   const vm = await MrpVM.create(await wasm, {
     text: (label: string) => {
       labels.push(label);
       return {width: 1, height: 1, rgba: Uint8Array.of(255, 255, 255, 255)};
     },
-    frame: ({rgba}: {rgba: Uint8ClampedArray}) => frames.push(rgba)
+    frame: ({rgba,system}: {rgba: Uint8ClampedArray;system?:LcdPage}) => {
+      frames.push(rgba);
+      pages.push(system);
+    }
   });
   vm.width = 128;
   vm.height = 160;
@@ -37,8 +42,60 @@ async function setup() {
   };
   const ptr = RAM_BASE + 100;
   vm.cpu.write(ptr, Uint8Array.of(0x4e, 0x2d, 0x65, 0x87, 0, 0));
-  return {vm, frames, labels, api, ptr, seen};
+  return {vm, frames, pages, labels, api, ptr, seen};
 }
+
+test('system windows publish the same LCD screen, controls and softkeys as handset forms', async()=>{
+  const {vm,pages,api,ptr,frames}=await setup();
+  const menu=await api(0xfc,ptr,6);
+  await api(0x100,menu,ptr,5);
+  await api(0x104,menu);
+  const first=pages.at(-1)!;
+  assert.equal(first.screen.kind,'list');
+  assert.equal(first.screen.title,'中文');
+  assert.deepEqual(first.commands,[{label:'选择',type:4},{label:'返回',type:2}]);
+  await vm.event(1,12);
+  const selected=pages.at(-1)!;
+  assert.equal(selected.screen.page?.indicator,'6/6');
+  assert.equal(selected.screen.selected,3);
+  assert.equal(selected.screen.items[0].selected,3);
+  assert.equal(selected.screen.items[0].options?.[3],'中文');
+  assert.equal(first.screen.selected,0);
+  const article=vm.openDialog('text','文章','1\n2\n3\n4\n5',1);
+  await vm.event(1,13);
+  const secondPage=pages.at(-1)!;
+  assert.equal(secondPage.screen.kind,'alert');
+  assert.equal(secondPage.screen.page?.indicator,'2/2');
+  assert.deepEqual(secondPage.screen.items.map(item=>item.text),['5']);
+  const modal=await api(0x114,ptr,ptr,2);
+  const cancel=pages.at(-1)!;
+  assert.equal(cancel.screen.kind,'alert');
+  assert.deepEqual(cancel.commands.map(c=>c.label),['','取消']);
+  await api(0x118,modal);
+  assert.deepEqual(pages.at(-1),secondPage);
+  await api(0x124,article);
+  assert.deepEqual(pages.at(-1),selected);
+  await api(0x10c,menu);
+  assert.equal(pages.at(-1),undefined);
+  assert.deepEqual([...frames.at(-1)!.slice(0,4)],[255,0,0,255]);
+});
+
+test('model-aware hosts receive a single LCD page without rasterizing the guest underneath',async()=>{
+  const {vm,labels,api,ptr}=await setup();
+  vm.host.lcdPages=true;
+  const received:{system?:LcdPage;rgba?:Uint8ClampedArray}[]=[];
+  vm.host.frame=(frame:typeof received[number])=>received.push(frame);
+  const modal=await api(0x114,ptr,ptr,1);
+  assert.equal(received.length,1);
+  assert.equal(received[0].system?.screen.title,'中文');
+  assert.equal(received[0].rgba,undefined);
+  assert.deepEqual(labels,[]);
+  await api(0x118,modal);
+  assert.equal(received.length,2);
+  assert.equal(received[1].system,undefined);
+  assert.equal(received[1].rgba?.length,128*160*4);
+  assert.deepEqual([...received[1].rgba!.slice(0,4)],[255,0,0,255]);
+});
 
 test('SDK menu validates indices and handles, refreshes, and restores the application LCD', async () => {
   const {vm, api, ptr, frames, labels} = await setup();

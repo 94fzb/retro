@@ -1,3 +1,4 @@
+import {midpTextOptions,textCaret,validMidpText} from '../handset/text-input.js';
 import type {NativeMethod} from './vm.js';
 import type {VM} from './vm.js';
 import {installCustomItems} from './lcdui-custom.js';
@@ -22,11 +23,10 @@ export function installLCDUI(vm: VM,{gameAction}: {gameAction: any}) {
   N('Displayable','getTicker',`()L${U}Ticker;`,s=>s.ticker||null);
   for(const c of ['ChoiceGroup','List'])vm.getClass(U+c).interfaces.push(U+'Choice');
   const changed=(s: any)=>{dirty();if(s.owner?.itemListener)vm.event(s.owner.itemListener,'itemStateChanged',`(L${U}Item;)V`,[s]);};
-  const validateText=(s: any,value: any)=>{
-    const kind=s.constraints&65535;
-    if(value.length>s.maxSize || (value&&((kind===2&&!/^[+-]?\d+$/.test(value))||(kind===3&&!/^[\d+*#pwPW ()-]+$/.test(value))||(kind===5&&!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)))))vm.raise('java/lang/IllegalArgumentException','Invalid text');
+  const validateText=(s:any,value:unknown)=>{
+    if(!validMidpText(value,s.maxSize,s.constraints))vm.raise('java/lang/IllegalArgumentException','Invalid text');
   };
-  const setText=(s: any,value: any,caret=value.length)=>{validateText(s,value);s.text=value;s.caret=Math.max(0,Math.min(value.length,caret));dirty();};
+  const setText=(s:any,value:string,caret?:number)=>{validateText(s,value);s.text=value;s.caret=textCaret(value,caret);dirty();};
   for(const c of ['TextField','TextBox']){
     N(c,'<init>','(Ljava/lang/String;Ljava/lang/String;II)V',(s,[label,value,maxSize,constraints])=>{
       if(maxSize<=0||(constraints&65535)>5)vm.raise('java/lang/IllegalArgumentException');
@@ -123,11 +123,15 @@ export function installLCDUI(vm: VM,{gameAction}: {gameAction: any}) {
     if(vm.instance(item,U+'Gauge')){
       if(item.interactive&&Number.isInteger(value)){gaugeValue(item,value);changed(item);}
     }else if(vm.instance(item,U+'TextField')||vm.instance(item,U+'TextBox')){
-      if(item.constraints&131072)return;
-      if(typeof value!=='string')return;
+      if(midpTextOptions(item.constraints).readOnly)return;
       // Intermediate text (e.g. '-') stays in the host editor; Java sees valid values only.
-      try{validateText(item,value);}catch{dirty();return;}
-      setText(item,value,Number.isInteger(caret)?caret:value.length);changed(item);
+      if(!validMidpText(value,item.maxSize,item.constraints)){dirty();return;}
+      const nextCaret=textCaret(value,caret);
+      if(value===item.text){
+        if(nextCaret!==item.caret){item.caret=nextCaret;dirty();}
+        return;
+      }
+      item.text=value;item.caret=nextCaret;changed(item);
     }else if(vm.instance(item,U+'ChoiceGroup')||vm.instance(item,U+'List')){
       if(!Number.isInteger(index)||index<0||index>=item.items.length)return;choose(item,index,selected!==false);changed(item);
       if(activate&&item===s&&s.type===3&&s.listener&&s.selectCommand)vm.event(s.listener,'commandAction',`(L${U}Command;L${U}Displayable;)V`,[s.selectCommand,s]);

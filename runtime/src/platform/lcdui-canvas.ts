@@ -2,7 +2,8 @@ import {midpFont,canvasFont,browserFontFamily} from '../core/handset/font';
 import type {UIInput, UIItem, UIScreen} from './ui';
 import {controlFor,drawChoiceMark,drawGauge} from './lcdui-controls';
 
-export interface LcdCommand {label:string; type?:number; priority?:number}
+import {lcdLayout as theme,lcdColors,lcdSoftkeyAt,type LcdCommand} from '../core/handset/lcd-ui.js';
+export type {LcdCommand} from '../core/handset/lcd-ui.js';
 interface LcdEvents {
   painted?():void;
   command(index:number):void;
@@ -10,12 +11,9 @@ interface LcdEvents {
   key(code:number,pressed:boolean):void;
   image(id:number):Promise<HTMLCanvasElement|ImageBitmap|undefined>|undefined;
   edit(item:UIItem):void;
+  editKey?(code:number):boolean;
 }
 
-// All measurements use MIDP logical pixels. CSS scaling belongs to the host.
-const theme = {
-  title:28, softbar:26, ticker:19, inset:7, line:17,
-};
 const negativeCommands = new Set([2,3,6,7]); // BACK, CANCEL, STOP, EXIT
 type Row = {item:UIItem; option?:number; labels:string[]; top:number; height:number;
   control:ReturnType<typeof controlFor>; x:number; outerWidth:number; framed:boolean; contentHeight:number;
@@ -67,7 +65,7 @@ export class LcdUiCanvas {
   private readonly fontsChanged=()=>{
     if(this.screen)this.layout(false);
   };
-  constructor(private canvas:HTMLCanvasElement,private events:LcdEvents,private commandsOnly=false) {
+  constructor(private canvas:HTMLCanvasElement,private events:Partial<LcdEvents>={},private commandsOnly=false) {
     this.ctx=canvas.getContext('2d')!;
     this.width=canvas.width;
     this.fullHeight=commandsOnly?320:canvas.height;
@@ -94,9 +92,9 @@ export class LcdUiCanvas {
     if(this.screen)this.layout(false,!!moved);
   }
   update(screen:UIScreen,screenCommands:LcdCommand[]) {
-    const commands:Action[]=screenCommands.map((c,i)=>({...c,invoke:()=>this.events.command(i)}));
+    const commands:Action[]=screenCommands.map((c,i)=>({...c,invoke:()=>this.events.command?.(i)}));
     const selected=screen.kind==='form'?screen.items[screen.selected]:undefined;
-    selected?.commands?.forEach(c=>commands.push({label:c.label,invoke:()=>this.events.input({
+    selected?.commands?.forEach(c=>commands.push({label:c.label,invoke:()=>this.events.input?.({
       screenId:screen.id,id:selected.id,activate:true,commandId:c.id,
     })}));
     const changed=screen.id!==this.screen?.id;
@@ -135,7 +133,7 @@ export class LcdUiCanvas {
     if(this.canvas.height!==pixelHeight)this.canvas.height=pixelHeight;
     this.ctx.setTransform(this.scale,0,0,this.scale,0,0);
     const ctx=this.ctx,rows:Row[]=[];
-    let y=1;
+    let y=screen.page?0:1;
     const append=(item:UIItem,text:string,selected:boolean,option?:number)=>{
       const draft=this.draft?.id===item.id?this.draft:undefined;
       const control=controlFor(item,!!this.popup);
@@ -166,7 +164,7 @@ export class LcdUiCanvas {
         item.fitPolicy===2?[value]:wrap(ctx,value,available);
       const body=Math.max(imageHeight,lines.length*style.lineHeight)+(item.kind==='gauge'?9:0);
       const contentHeight=Math.max(body+2*pad,(item.preferredSize?.[1]??0)-labels.length*theme.line-8);
-      const height=8+contentHeight+labels.length*theme.line;
+      const height=screen.page?.rowHeight??8+contentHeight+labels.length*theme.line;
       rows.push({item,option,labels,control,x,outerWidth:width,framed,contentHeight,top:y,height,value,lines,...style,align,selected,image,imageX,imageY,textX,width:available});
       y+=height;
     };
@@ -218,7 +216,7 @@ export class LcdUiCanvas {
     this.offset=Math.min(this.offset,this.maxOffset);
     if(screen.kind==='alert'&&this.menu===null&&this.overflow!==(this.maxOffset>0)){
       this.overflow=this.maxOffset>0;
-      this.events.input({screenId:screen.id,id:screen.id,overflow:this.overflow});
+      this.events.input?.({screenId:screen.id,id:screen.id,overflow:this.overflow});
     }
     this.reportCustomItems();
     this.paint();
@@ -235,10 +233,10 @@ export class LcdUiCanvas {
           Math.max(0,Math.min(top+height,this.bottom)-Math.max(top,this.top))];
         const visible=rect[2]>0&&rect[3]>0, signature=rect.join(',');
         present.set(r.item.id,signature);
-        if(this.visible.get(r.item.id)!==signature)this.events.input({screenId:this.screen!.id,id:r.item.id,visible,visibleRect:rect});
+        if(this.visible.get(r.item.id)!==signature)this.events.input?.({screenId:this.screen!.id,id:r.item.id,visible,visibleRect:rect});
       }
     }
-    for(const id of this.visible.keys())if(!present.has(id))this.events.input({screenId:this.screen!.id,id,visible:false});
+    for(const id of this.visible.keys())if(!present.has(id))this.events.input?.({screenId:this.screen!.id,id,visible:false});
     this.visible=present;
   }
   private loadPictures(){
@@ -247,7 +245,7 @@ export class LcdUiCanvas {
       for(const id of [item.image,...item.images??[]]){
         if(id==null||used.has(id))continue;
         used.add(id);
-        const source=this.events.image(id);
+        const source=this.events.image?.(id);
         if(!source||this.pictures.get(id)?.source===source)continue;
         this.pictures.set(id,{source});
         void source.then(image=>{
@@ -261,7 +259,7 @@ export class LcdUiCanvas {
   dispose(){
     this.themeObserver.disconnect();
     this.canvas.ownerDocument.fonts.removeEventListener('loadingdone',this.fontsChanged);
-    this.pictures.clear();this.screen=undefined;
+    this.keyOwners.clear();this.pictures.clear();this.screen=undefined;
   }
   private caption(text:string,x:number,y:number,width:number,align:CanvasTextAlign='left'){
     const ctx=this.ctx;
@@ -282,11 +280,11 @@ export class LcdUiCanvas {
     ctx.save();ctx.textBaseline='top';ctx.textAlign='left';
     const css=getComputedStyle(this.canvas);
     const color=(role:string,fallback:string)=>css.getPropertyValue('--midp-'+role).trim()||fallback;
-    const paper=color('paper','#171717'), ink=color('ink','#ededed');
-    const accent=color('accent','#ff4343'), softInk=color('softkey',accent);
-    const barTop=color('bar-top','#282828'), barBottom=color('bar-bottom','#101010');
-    const divider=color('divider','#525252'), selected=color('selection','#91242a'), selectedInk=color('selection-ink','#fff');
-    const field=color('field','#242424'), focus=color('focus','#ff6363');
+    const paper=color('paper',lcdColors.paper), ink=color('ink',lcdColors.ink);
+    const accent=color('accent',lcdColors.accent), softInk=color('softkey',accent);
+    const barTop=color('bar-top',lcdColors.barTop), barBottom=color('bar-bottom',lcdColors.barBottom);
+    const divider=color('divider',lcdColors.divider), selected=color('selection',lcdColors.selection), selectedInk=color('selection-ink',lcdColors.selectionInk);
+    const field=color('field',lcdColors.field), focus=color('focus',lcdColors.focus);
     ctx.fillStyle=paper;ctx.fillRect(0,0,w,h);
     if(!this.commandsOnly||this.menu!==null)this.bar(0,theme.title,barTop,barBottom);
     ctx.fillStyle=accent;ctx.font=canvasFont(16,browserFontFamily,1);
@@ -304,7 +302,7 @@ export class LcdUiCanvas {
       const {control,x,outerWidth}=row;
       const highlight=row.selected && (overlay || control==='implicit' || control==='checkbox' || control==='radio');
       ctx.fillStyle=ink;
-      let y=top+4;
+      let y=top+(screen.page?Math.max(0,Math.floor((row.height-row.lineHeight)/2)):4);
       const width=row.width;
       ctx.font=canvasFont(14,browserFontFamily,1);
       for(const label of row.labels){this.caption(label,x,y,outerWidth,row.align);y+=theme.line;}
@@ -372,8 +370,14 @@ export class LcdUiCanvas {
     ctx.fillStyle=softInk;ctx.font=canvasFont(15,browserFontFamily,1);
     const left=overlay?'选择':this.order.length>2?'选项':this.commands[this.order[0]]?.label;
     const right=overlay?'返回':this.order.length>1?this.commands[this.order.at(-1)!].label:'';
-    this.caption(left??'',theme.inset,this.bottom+4,w/2-theme.inset*2);
-    this.caption(right,w/2+theme.inset,this.bottom+4,w/2-theme.inset*2,'right');
+    const indicator=screen.page?.indicator;
+    const keyWidth=indicator?w/3:w/2;
+    this.caption(left??'',theme.inset,this.bottom+4,keyWidth-theme.inset*2);
+    this.caption(right,w-keyWidth+theme.inset,this.bottom+4,keyWidth-theme.inset*2,'right');
+    if(indicator){
+      ctx.font=canvasFont(12,browserFontFamily);ctx.fillStyle=ink;
+      this.caption(indicator,keyWidth,this.bottom+6,keyWidth,'center');
+    }
     ctx.restore();
     this.events.painted?.();
   }
@@ -404,17 +408,19 @@ export class LcdUiCanvas {
     if(!pressed){
       const owner=this.keyOwners.get(code);
       this.keyOwners.delete(code);
-      if(owner==='vm' || !owner && !this.popup && this.menu===null && code!==-6 && code!==-7)this.events.key(code,false);
+      if(owner==='vm' || !owner && !this.popup && this.menu===null && code!==-6 && code!==-7)this.events.key?.(code,false);
       return;
     }
-    if(this.press(code)){
-      if(!this.keyOwners.has(code))this.keyOwners.set(code,'local');
-    }else{
-      this.keyOwners.set(code,'vm');this.events.key(code,true);
+    // Focusing the native IME can synchronously release the keypad contact.
+    // Register ownership first so that release cannot escape to the VM.
+    if(!this.keyOwners.has(code))this.keyOwners.set(code,'local');
+    if(!this.press(code)&&this.keyOwners.has(code)){
+      this.keyOwners.set(code,'vm');this.events.key?.(code,true);
     }
   }
   private press(code:number):boolean{
     const vertical=code===-1||code===-2;
+    if(this.events.editKey?.(code))return true;
     if(code===-6||code===-7){this.soft(code===-7);return true;}
     if(this.popup){
       if(code===-5)this.soft(false);
@@ -451,7 +457,7 @@ export class LcdUiCanvas {
       }
     }
     if(row){
-      if(code===-5 && this.editable(row.item)){this.events.edit(row.item);return true;}
+      if(code===-5 && this.editable(row.item)){this.events.edit?.(row.item);return true;}
       if(row.control==='popup'){
         if(code===-5){this.openPopup(row);return true;}
         return false;
@@ -477,11 +483,11 @@ export class LcdUiCanvas {
   private editable(item:UIItem){return item.kind==='date'||item.kind==='text'&&!(item.constraints!&131072);}
   private choose(row:Row){
     this.choice=row.option!;this.choiceOwner=row.item.id;
-    this.events.input({screenId:this.screen!.id,id:row.item.id,index:row.option,
+    this.events.input?.({screenId:this.screen!.id,id:row.item.id,index:row.option,
       selected:row.item.type!==2||!row.item.flags?.[row.option!],activate:this.screen!.kind==='list'&&row.item.type===3});
   }
   private gauge(item:UIItem,value:number){
-    this.events.input({screenId:this.screen!.id,id:item.id,value:Math.max(0,Math.min(item.maxValue??0,value))});
+    this.events.input?.({screenId:this.screen!.id,id:item.id,value:Math.max(0,Math.min(item.maxValue??0,value))});
   }
   customAt(x:number,y:number){
     if(this.menu!==null||y<this.top||y>=this.bottom)return;
@@ -491,19 +497,23 @@ export class LcdUiCanvas {
   }
   tap(x:number,y:number){
     if(!this.screen || x<0 || y<0 || x>=this.width || y>=this.height)return;
-    if(y>=this.bottom){this.soft(x>=this.width/2);return;}
+    if(y>=this.bottom){
+      const key=lcdSoftkeyAt(this.width,this.height,x,y,!!this.screen.page);
+      if(key)this.soft(key==='right');
+      return;
+    }
     if(y<this.top)return;
     const at=y-this.top+this.offset,row=this.rows.find(r=>at>=r.top && at<r.top+r.height);
     if(!row)return;
     if(this.menu!==null){this.menu=this.order.indexOf(row.item.id);this.soft(false);return;}
     if(this.popup){this.popup.index=row.option!;this.soft(false);return;}
     const item=row.item;
-    if(this.screen.kind==='form')this.events.input({screenId:this.screen.id,id:item.id,focus:true});
+    if(this.screen.kind==='form')this.events.input?.({screenId:this.screen.id,id:item.id,focus:true});
     if(row.control==='popup')this.openPopup(row);
     else if(row.option!==undefined)this.choose(row);
-    else if(this.editable(item))this.events.edit(item);
+    else if(this.editable(item))this.events.edit?.(item);
     else if(item.kind==='gauge'&&item.interactive)this.gauge(item,Math.round((x-row.x)/row.width*(item.maxValue??0)));
     else if(item.defaultCommand!=null)
-      this.events.input({screenId:this.screen.id,id:item.id,activate:true,commandId:item.defaultCommand});
+      this.events.input?.({screenId:this.screen.id,id:item.id,activate:true,commandId:item.defaultCommand});
   }
 }

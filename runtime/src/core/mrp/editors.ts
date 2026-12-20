@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Original host adapter for the public mr_edit* ABI: UTF-16BE, dialog event 6.
+import {mrpTextOptions,validMrpText} from '../handset/text-input.js';
 const LIMIT=32767;
 function encode(text: string){
   const bytes=new Uint8Array((text.length+1)*2),view=new DataView(bytes.buffer);
@@ -23,7 +24,7 @@ export class MrpEditors {
   }
   publish(error?: string|undefined){
     const e=this.active;
-    this.vm.host.edit?.(e?{id:e.id,title:e.title,text:e.text,maxLength:e.maxLength,password:e.type===2,multiline:e.type===0,inputMode:e.type===1?'numeric':'text',...(error?{error}:{})}:null);
+    this.vm.host.edit?.(e?{id:e.id,title:e.title,text:e.text,maxLength:e.maxLength,...mrpTextOptions(e.type),...(error?{error}:{})}:null);
   }
   release(id: number){
     const e=this.handles.get(id);if(!e)return -1;
@@ -34,8 +35,8 @@ export class MrpEditors {
   async complete({id,accepted,value}: {id?: number; accepted?: boolean; value?: string}={}){
     const e=this.active;
     if(this.vm.stopped||!e||e.id!==id||e.pending||typeof accepted!=='boolean')return;
-    if(accepted&&(typeof value!=='string'||value.length>e.maxLength||value.includes('\0')||(e.type===1&&!/^\d*$/.test(value)))){this.publish('输入内容不符合要求。');return;}
-    e.pending={accepted,value};await this.drain();
+    if(accepted&&!validMrpText(value,{maxLength:e.maxLength,...mrpTextOptions(e.type)})){this.publish('输入内容不符合要求。');return;}
+    e.pending=accepted?{accepted,value}:{accepted};await this.drain();
   }
   async drain(){
     const v=this.vm,e=this.active;if(v.stopped||v.paused||!e?.pending)return;

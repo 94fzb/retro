@@ -4,6 +4,7 @@ import {identifyRgba, type HdTexturePack} from './hd-image-pack.js';
 import {normalizeImageMode} from './handset/settings.js';
 import {displayTexture} from './handset/texture.js';
 import {drawHandsetText} from '../core/handset/font.js';
+import {LcdUiCanvas} from './lcdui-canvas.js';
 const defaultCanvas=(w: number,h: number)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
 const equalBytes=(a: any,b: any)=>a.length===b.length&&a.every((v: any,i: string|number)=>v===b[i]);
 type BitmapSource = {
@@ -32,6 +33,7 @@ export class MrpRenderer {
   private readonly imagePack?:HdTexturePack|null;
   private pendingHd?:Promise<void>;
   private hdUnavailable=false;
+  private system?:LcdUiCanvas;
 
   constructor(canvas: HTMLCanvasElement,options: typeof defaultCanvas | MrpRendererOptions={}){
     if(typeof options==='function')options={createCanvas:options};
@@ -87,6 +89,12 @@ export class MrpRenderer {
   frame(frame: any){
     if(this.disposed)return;
     this.last=frame;this.drawings=frame.drawings||(frame.texts||[]).map((r: any)=>({...r,kind:'text'}));
+    if(frame.system&&this.canvas.ownerDocument){
+      this.assets.clear();
+      this.paint();
+      return;
+    }
+    this.closeSystem();
     this.put(this.raw,frame.width,frame.height,frame.rgba);
     const clean=frame.rgba.slice();
     // Undo canonical drawings backwards, then replay them forwards. Restoring
@@ -128,6 +136,15 @@ export class MrpRenderer {
   paint(){
     const frame=this.last;if(!frame||this.disposed)return;
     const {width,height}=frame,scale=this.scale,canvas=this.canvas;
+    if(frame.system&&canvas.ownerDocument){
+      canvas.dataset.lcdWindow='';
+      // The VM keeps native key ownership and supplies the visible page.
+      // It uses the same LCD layout, theme and drawing pass as a MIDP Form.
+      const lcd=this.system??=new LcdUiCanvas(canvas);
+      lcd.resize(width,height,scale);
+      lcd.update(frame.system.screen,frame.system.commands);
+      return;
+    }
     if(canvas.width!==width*scale||canvas.height!==height*scale){canvas.width=width*scale;canvas.height=height*scale;}
     const ctx=canvas.getContext('2d')!;ctx.setTransform(1,0,0,1,0,0);ctx.imageSmoothingEnabled=false;
     ctx.drawImage(this.sharp?this.base:this.raw,0,0,canvas.width,canvas.height);
@@ -165,5 +182,10 @@ export class MrpRenderer {
     }
     ctx.setTransform(1,0,0,1,0,0);
   }
-  dispose(){this.disposed=true;this.imagePack?.dispose();this.enhancer.dispose();this.last=null;this.drawings=[];this.assets.clear();this.sources.clear();this.sourceBytes=0;}
+  private closeSystem(){
+    if(!this.system)return;
+    this.system.dispose();this.system=undefined;
+    delete this.canvas.dataset.lcdWindow;
+  }
+  dispose(){this.disposed=true;this.closeSystem();this.imagePack?.dispose();this.enhancer.dispose();this.last=null;this.drawings=[];this.assets.clear();this.sources.clear();this.sourceBytes=0;}
 }

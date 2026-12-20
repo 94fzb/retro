@@ -62,7 +62,7 @@ export class MrpWap {
   show(vm:MrpVM){
     this.dialog.update(vm,'访问网页？',this.url.origin+this.url.pathname+(this.url.search?'?…':''));
   }
-  render(vm:MrpVM,rgba:Uint8ClampedArray){this.dialog.render(vm,rgba);}
+  model(){return this.dialog.model();}
   cancelPress(){this.pressed=undefined;this.dialog.cancelPress();}
   close(){this.controller.abort();this.ready=undefined;}
   tick(vm:MrpVM){

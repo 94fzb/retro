@@ -6,7 +6,7 @@ import {CaptureTools} from './CaptureTools';
 import {environments} from '../../web/shared/catalog';
 import mrpFace from '../../web/shared/phones/mtk.png';
 import {FrameRate} from './FrameRate';
-import {LcdDisplay} from 'retro-software-runtime/lcdui';
+import {LcdDisplay,LcdTextEditor,type LcdEditorHandle} from 'retro-software-runtime/lcdui';
 import {Alert,Button,Upload} from 'antd';
 import {
   CloseOutlined,
@@ -37,6 +37,7 @@ export function SoftwarePlayer({platform,settings,renderSettings,launch}:{platfo
   const [active,setActive]=useState(false),[paused,setPaused]=useState(false),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false);
   const [screen,setScreen]=useState<UIScreen|null>(null),[commands,setCommands]=useState<LcdCommand[]>([]);
   const [editor,setEditor]=useState<TextInputRequest|null>(null);
+  const lcdEditor=useRef<LcdEditorHandle|null>(null);
   const [artStatus,setArtStatus]=useState('');
   const [fast,setFast]=useState(false);
   const [fileError,setFileError]=useState('');
@@ -90,6 +91,7 @@ export function SoftwarePlayer({platform,settings,renderSettings,launch}:{platfo
     } catch(error){if(!signal.aborted)stop(error instanceof Error?error.message:String(error));}
   }
   function input(key:string,down:boolean) {
+    if(editor){lcdEditor.current?.key(key,down);return;}
     const code=playerKeyCode(platform,key);
     if(code===undefined)return;
     if(display.current)display.current.key(code,down);
@@ -160,7 +162,7 @@ export function SoftwarePlayer({platform,settings,renderSettings,launch}:{platfo
       </div>}
       gameKeyVibration={preferences.j2me.gameKeyVibration!==false} jarSha256={platform==='java'?softwareId:undefined}
       softwareId={active?softwareId:undefined}
-      lit={active} enabled={active&&!paused&&!editor} send={input} width={size[0]} height={size[1]}
+      lit={active} enabled={active&&!paused} send={input} width={size[0]} height={size[1]}
       status={<><p className="status" role="status">{status}</p>
         {platform==='java'&&preferences.display.imageMode==='hd'&&artStatus&&<p className="art-status" role="status">{artStatus}</p>}</>}>
         <canvas hidden={!active||!!screen} ref={canvas} style={{width:platform==='nes'?size[0]:'100%',maxWidth:'100%',imageRendering:platform==='nes'||!preferences.display.sharp?'pixelated':'auto'}} tabIndex={0} aria-label="软件屏幕"
@@ -168,9 +170,9 @@ export function SoftwarePlayer({platform,settings,renderSettings,launch}:{platfo
           onPointerUp={e=>canvasTouch(e,'pointerReleased',touch)} onPointerCancel={e=>canvasTouch(e,'pointerReleased',touch)}/>
         {active&&platform==='java'&&(screen||commands.length>0)&&<LcdDisplay onPaint={screenPainted} width={size[0]} height={size[1]} renderScale={preferences.display.sharp?undefined:1} screen={screen??{id:0,title:'',kind:'form',selected:-1,items:[]}} commandsOnly={!screen}
           commands={commands} disabled={paused} display={display} player={player}/>}
-        {editor&&<form key={editor.id} onSubmit={e=>{e.preventDefault();player.current?.edit?.(true,String(new FormData(e.currentTarget).get('text')),editor.id);}}>
-          <label>{editor.title}<input name="text" maxLength={editor.maxLength} defaultValue={editor.text} type={editor.password?'password':'text'}/></label>
-          <button>确定</button><button type="button" onClick={()=>player.current?.edit?.(false,'',editor.id)}>取消</button></form>}
+        {editor&&<LcdTextEditor ref={lcdEditor} key={editor.id} request={editor} disabled={!active||paused}
+          width={size[0]} height={size[1]} renderScale={preferences.display.sharp?undefined:1}
+          submit={(accepted,value)=>player.current?.edit?.(accepted,value,editor.id)}/>}
     </PlayerInstrument>
   </div>;
 }

@@ -21,6 +21,7 @@ import {MrpWap} from './wap.js';
 import {gray565,orientRecord,transformRegion,type Orientation} from './bitmap.js';
 import {MrpPlatformImage} from './platform-image.js';
 import {MrpEditors} from './editors.js';
+import {rasterSystemPage} from './system-screen.js';
 import {MrpNetwork} from './network.js';
 import {md5Init,md5Append,md5Finish} from './md5.js';
 import {formatMrp} from './format.js';
@@ -490,12 +491,18 @@ export class MrpVM {
   redraw(){
     if(!this.framebuffer||this.stopped)return;
     this.displayList.sync();
-    const rgba=rgb565Rgba(this.cpu.read(this.framebuffer,this.width*this.height*2),this.cpu.littleEndian);
-    if(this.wap)this.wap.render(this,rgba);
-    else if(this.dialog)this.dialog.render(this,rgba);
-    else if(this.menus.active)this.menus.render(this,rgba);
-    const drawings=this.wap||this.dialog||this.menus.active?[]:this.displayList.snapshot();
-    this.host.frame?.({width:this.width,height:this.height,rgba,drawings,texts:drawings.filter((r)=>r.kind==='text')});
+    const system=this.wap?.model()??this.dialog?.model()??this.menus.model(this);
+    // A host with the handset renderer consumes the model directly. Do not
+    // rasterize the same system page again, or copy a hidden guest screen.
+    if(system&&this.host.lcdPages===true){
+      this.host.frame?.({width:this.width,height:this.height,system,drawings:[],texts:[]});
+      return;
+    }
+    const rgba=system?new Uint8ClampedArray(this.width*this.height*4):
+      rgb565Rgba(this.cpu.read(this.framebuffer,this.width*this.height*2),this.cpu.littleEndian);
+    if(system)rasterSystemPage(this,rgba,system);
+    const drawings=system?[]:this.displayList.snapshot();
+    this.host.frame?.({width:this.width,height:this.height,rgba,drawings,texts:drawings.filter((r)=>r.kind==='text'),system});
   }
   nextRandom(){this.random=((this.random||12345)*1664525+1013904223)>>>0;return this.random>>>1;}
   private observeScreen(pointer: number, x: number, y: number, w: number, h: number) {

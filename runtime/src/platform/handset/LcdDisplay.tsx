@@ -1,55 +1,119 @@
-import {useLayoutEffect,useRef,type PointerEvent,type RefObject} from 'react';
+import {useLayoutEffect,useRef,type KeyboardEvent,type PointerEvent,type RefObject} from 'react';
 import {LcdUiCanvas,type LcdCommand} from '../lcdui-canvas';
 import type {UIScreen,UIInput,UIItem} from '../ui';
+import {editorKey,midpTextOptions,textCaret,validMidpText} from '../../core/handset/text-input.js';
+import {useHandsetText} from './useHandsetText.js';
 import './lcd-display.css';
-interface LcdHost {
+export interface LcdHost {
   input(key:number,down:boolean):void;
   command?(index:number):void;
   uiInput?(data:UIInput):void;
+  composition?(active:boolean):void;
   image?(id:number):Promise<HTMLCanvasElement|ImageBitmap|undefined>|undefined;
 }
 
 interface Props {
   onPaint?:()=>void;
+  /** A system editor keeps its draft locally until a softkey ends the dialog. */
+  modal?:boolean;
   width?:number; height?:number; renderScale?:number;
   screen:UIScreen; commands:LcdCommand[]; disabled:boolean; commandsOnly:boolean;
   display:RefObject<LcdUiCanvas|null>; player:RefObject<LcdHost|null>;
 }
-export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player,width=240,height=320,renderScale,onPaint}:Props) {
+export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player,width=240,height=320,renderScale,onPaint,modal=false}:Props) {
   const canvas=useRef<HTMLCanvasElement>(null),ime=useRef<HTMLTextAreaElement>(null);
-  const editing=useRef<UIItem|null>(null),composing=useRef(false);
+  const single=useRef<HTMLInputElement>(null);
+  const singleLine=modal&&screen.kind!=='textbox';
+  const editing=useRef<UIItem|null>(null);
   const contact=useRef<{id:number;x:number;y:number;lastY:number;drag:boolean;custom?:{id:number;x:number;y:number}}|null>(null);
-  function preview(send:boolean){
-    const node=ime.current,item=editing.current;
-    if(!node||!item)return;
-    display.current?.setDraft({id:item.id,value:node.value,caret:node.selectionEnd,start:node.selectionStart});
-    if(send&&!composing.current)player.current?.uiInput?.({screenId:screen.id,id:item.id,value:node.value,caret:node.selectionEnd});
-  }
+  const entry=useHandsetText({
+    onCompositionChange:active=>player.current?.composition?.(active),
+    onDraft(node){
+      const item=editing.current;
+      if(item)display.current?.setDraft({id:item.id,value:node.value,caret:node.selectionEnd??node.value.length,start:node.selectionStart??0});
+    },
+    onEdit(value,caret){
+      const item=editing.current;
+      if(!item||disabled||!modal&&item.kind==='text'&&!validMidpText(value,item.maxSize??65535,item.constraints??0))return;
+      player.current?.uiInput?.({screenId:screen.id,id:item.id,value,caret});
+    },
+  });
   function finish(){
-    if(editing.current)preview(true);
-    editing.current=null;display.current?.setDraft();
+    const item=editing.current;
+    if(!item)return;
+    const secret=midpTextOptions(item.constraints).password;
+    const node=secret||singleLine?single.current:ime.current;
+    if(node){
+      entry.publish(node);
+      if(secret)node.value='';
+    }
+    editing.current=null;entry.reset();display.current?.setDraft();
+  }
+  function handleKey(e:KeyboardEvent<HTMLTextAreaElement|HTMLInputElement>){
+    e.stopPropagation();
+    const action=editorKey(e.nativeEvent,entry.composing.current,screen.kind==='textbox'&&e.currentTarget!==single.current);
+    if(action==='compose'||action==='edit')return;
+    e.preventDefault();
+    if(!modal)canvas.current?.focus({preventScroll:true});
+    if(modal||e.key==='F1'||e.key==='F2'){
+      const code=action==='accept'?-6:-7;
+      display.current?.key(code,true);
+      display.current?.key(code,false);
+    }
   }
   useLayoutEffect(()=>{
     display.current=new LcdUiCanvas(canvas.current!,{
       painted:onPaint,
-      command:index=>player.current?.command?.(index),
+      command:index=>{if(!entry.composing.current)player.current?.command?.(index);},
       key:(code,down)=>player.current?.input(code,down),
       input:value=>player.current?.uiInput?.(value),
       image:id=>player.current?.image?.(id),
+      editKey(code){
+        const item=editing.current;
+        if(!item)return false;
+        if(entry.composing.current)return true;
+        const node=midpTextOptions(item.constraints).password||singleLine?single.current:ime.current;
+        if(!node||node.disabled||node.readOnly)return false;
+        const start=node.selectionStart??node.value.length,end=node.selectionEnd??start;
+        if(code===42||code===35||(code>=48&&code<=57)){
+          if(node.value.length-(end-start)<node.maxLength){
+            node.setRangeText(String.fromCharCode(code),start,end,'end');
+            node.dispatchEvent(new Event('input',{bubbles:true}));
+          }
+          return true;
+        }
+        if(code===-3||code===-4){
+          const at=textCaret(node.value,code===-3?start-Number(start===end):end+Number(start===end));
+          node.setSelectionRange(at,at);
+          node.dispatchEvent(new Event('select',{bubbles:true}));
+          return true;
+        }
+        if(modal&&(code===-1||code===-2)){
+          display.current?.scroll(code===-1?-18:18);
+          return true;
+        }
+        if(!modal&&(code===-1||code===-2||code===-6||code===-7))node.blur();
+        return false;
+      },
       edit(item){
-        const node=ime.current!;
+        const options=midpTextOptions(item.constraints);
+        if(options.readOnly)return;
+        const node=options.password||singleLine?single.current:ime.current;
+        if(!node)return;
+        if(editing.current?.id===item.id&&document.activeElement===node)return;
         editing.current=item;node.value=item.text??'';
         node.maxLength=item.maxSize??65535;
-        const kind=(item.constraints??0)&65535;
-        node.inputMode=item.kind==='date'?'text':kind===2?'numeric':kind===3?'tel':kind===4?'url':kind===5?'decimal':kind===1?'email':'text';
-        node.setAttribute('aria-label',item.label||'编辑文字');
-        const caret=item.caret??node.value.length;node.setSelectionRange(caret,caret);
-        node.focus({preventScroll:true});preview(false);
+        node.inputMode=item.kind==='date'?'text':options.inputMode;
+        node.setAttribute('aria-label',item.label||screen.title||'编辑文字');
+        const caret=textCaret(node.value,item.caret);
+        entry.reset(node.value,caret);
+        node.setSelectionRange(caret,caret);
+        node.focus({preventScroll:true});entry.publish(node);
       },
     },commandsOnly);
     if(!commandsOnly)canvas.current!.focus({preventScroll:true});
-    return ()=>{display.current?.dispose();display.current=null;editing.current=null;};
-  },[display,player,commandsOnly,screen.id,onPaint]);
+    return ()=>{display.current?.dispose();display.current=null;editing.current=null;entry.reset();if(single.current)single.current.value='';};
+  },[display,player,commandsOnly,screen.id,onPaint,singleLine]);
   useLayoutEffect(()=>{
     const node=canvas.current!;
     function resize(){
@@ -64,7 +128,11 @@ export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player
     return ()=>{observer.disconnect();window.removeEventListener('resize',resize);};
   },[display,width,height,renderScale,commandsOnly,screen.id]);
   useLayoutEffect(()=>{display.current?.update(screen,commands);},[display,screen,commands,commandsOnly,width,height]);
-  useLayoutEffect(()=>{contact.current=null;if(disabled)ime.current?.blur();},[screen.id,disabled]);
+  useLayoutEffect(()=>{
+    contact.current=null;
+    if(disabled){ime.current?.blur();single.current?.blur();}
+    else if(modal){display.current?.key(-5,true);display.current?.key(-5,false);}
+  },[screen.id,disabled,modal,display]);
   function coords(event:PointerEvent<HTMLCanvasElement>){
     const node=event.currentTarget,rect=node.getBoundingClientRect();
     return {x:(event.clientX-rect.left)*width/rect.width,y:(event.clientY-rect.top)*(display.current?.height??height)/rect.height};
@@ -78,10 +146,11 @@ export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player
       onPointerDown={e=>{
         if(disabled||e.button!==0||contact.current)return;
         // Suppress the synthetic mouse press after a tap so it cannot steal IME focus.
-        if(e.pointerType==="touch")e.preventDefault();
+        if(modal||e.pointerType==="touch")e.preventDefault();
         const {x,y}=coords(e);
         contact.current={id:e.pointerId,x,y,lastY:y,drag:false,custom:display.current?.customAt(x,y)};
-        e.currentTarget.setPointerCapture(e.pointerId);e.currentTarget.focus({preventScroll:true});
+        e.currentTarget.setPointerCapture(e.pointerId);
+        if(!modal)e.currentTarget.focus({preventScroll:true});
         customPointer('pointerPressed',x,y);
       }}
       onPointerMove={e=>{
@@ -105,13 +174,13 @@ export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player
       {screen.items.map(i=><span key={i.id}>{i.label} {(i.constraints??0)&65536?'•'.repeat(i.text?.length??0):i.text} {i.options?.join(' ')}</span>)}
       {commands.map((c,i)=><button key={i} disabled={disabled} onClick={()=>player.current?.command?.(i)}>{c.label}</button>)}
     </canvas>
-    <textarea ref={ime} className="lcd-ime" tabIndex={-1} disabled={disabled} aria-label="手机输入法"
-      autoComplete="off" spellCheck={false} onBlur={finish} onChange={()=>preview(true)} onSelect={()=>preview(false)}
-      onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;preview(true);}}
-      onKeyDown={e=>{
-        if(e.nativeEvent.isComposing)return;
-        if(e.key==='Escape'||e.key==='Enter'&&screen.kind!=='textbox'){e.preventDefault();canvas.current?.focus();}
-        if(e.key==='F1'||e.key==='F2'){e.preventDefault();canvas.current?.focus();display.current?.key(e.key==='F1'?-6:-7,true);}
-      }}/>
+    {/* A press on the canvas may move focus here before keyup. The host
+        releases only keys it already owns, including that opening press. */}
+    {!singleLine&&
+      <textarea ref={ime} className="lcd-ime" tabIndex={-1} disabled={disabled} aria-label="手机输入法"
+        {...entry.handlers} onBlur={finish} onKeyDown={handleKey}/>}
+    {(singleLine||screen.items.some(item=>midpTextOptions(item.constraints).password))&&
+      <input ref={single} type={singleLine&&!midpTextOptions(screen.items[0]?.constraints).password?'text':'password'} className="lcd-ime" tabIndex={-1} disabled={disabled} aria-label="手机输入法"
+        {...entry.handlers} onBlur={finish} onKeyDown={handleKey}/>}
   </>;
 }

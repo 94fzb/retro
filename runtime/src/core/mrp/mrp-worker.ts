@@ -6,10 +6,15 @@ import {MrpVM,MRP_VERSION} from './vm.js';
 import {browserDatagram,browserHttp} from '../../platform/http.js';
 const worker = self as unknown as DedicatedWorkerGlobalScope;
 let vm: MrpVM,queue=Promise.resolve(),queued=0,tickQueued=false,timer: ReturnType<typeof setInterval>|undefined,failed=false;
-let nextRequest=1,frame: {rgba:Uint8ClampedArray<ArrayBuffer>} | null=null;const pending=new Map();
+let nextRequest=1,frame: {rgba?:Uint8ClampedArray<ArrayBuffer>} | null=null;const pending=new Map();
 const send=(type: string,payload={})=>worker.postMessage({type,...payload});
 function fail(error: Error){if(failed)return;failed=true;clearInterval(timer);vm?.stop();frame=null;send('error',{message:error.message||String(error)});}
-function flush(){if(frame){const payload=frame;frame=null;worker.postMessage({type:'framebuffer',payload},[payload.rgba.buffer]);}}
+function flush(){
+  if(!frame)return;
+  const payload=frame;
+  frame=null;
+  worker.postMessage({type:'framebuffer',payload},payload.rgba?[payload.rgba.buffer]:[]);
+}
 function enqueue(task: () => any){
   if(failed)return;
   if(queued>=256){fail(new Error('MRP 输入队列超过上限'));return;}
@@ -58,6 +63,7 @@ worker.onmessage=({data})=>{
       vm=await MrpVM.create(wasm,{
         now:()=>performance.now(),vibrate,http:data.httpBridge?(request: any)=>browserHttp(request,data.httpBridge):undefined,
         datagram:browserDatagram(data.httpBridge),
+        lcdPages:data.lcdPages===true,
         decodeImage:decodeHandsetImage,createCanvas:(w:number,h:number)=>new OffscreenCanvas(w,h),
         frame:(payload: any)=>{frame=payload;},edit:(editor: unknown)=>send('editor',{editor}),store,
         text:(text:string,size:number,advances?:Uint8Array)=>textRaster(text,size,data.language,advances),

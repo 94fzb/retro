@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 import type {MrpVM} from './vm.js';
 import type {MrpWindows} from './windows.js';
-import {barHeight, softkeyAt, systemScreen} from './system-screen.js';
+import {softkeyAt} from './system-screen.js';
+import {lcdLayout,lcdPageRows,type LcdPage} from '../handset/lcd-ui.js';
 
 const rowHeight = 24;
 const maxMenus = 16;
@@ -16,7 +17,7 @@ type Menu = {
 };
 
 function pageSize(vm: MrpVM) {
-  return Math.max(1, Math.floor((vm.height - barHeight * 2) / rowHeight));
+  return lcdPageRows(vm.height,rowHeight);
 }
 
 export class MrpMenus {
@@ -91,7 +92,7 @@ export class MrpMenus {
     }
     const key = softkeyAt(vm, x, y);
     const rows = pageSize(vm);
-    const row = Math.floor((y - barHeight) / rowHeight);
+    const row = Math.floor((y - lcdLayout.title) / rowHeight);
     const index = x >= 0 && x < vm.width && row >= 0 && row < rows &&
       menu.first + row < menu.labels.length ? menu.first + row : -1;
     if (type === 2) {
@@ -117,22 +118,19 @@ export class MrpMenus {
     return index >= 0 && index === down.index ? [4, index] : null;
   }
 
-  render(vm: MrpVM, rgba: Uint8ClampedArray) {
-    const menu = this.menus.get(this.windows.menu!);
-    if (!menu) return;
-    const {fill, paint} = systemScreen(vm, rgba);
-    const rows = pageSize(vm);
-    const end = Math.min(menu.first + rows, menu.labels.length);
-    paint(menu.title, 6, 3);
-    for (let i = menu.first; i < end; i++) {
-      const y = barHeight + (i - menu.first) * rowHeight;
-      const current = i === menu.selected;
-      if (current) fill(y, y + rowHeight, 0xb1d8ff);
-      paint(menu.labels[i], 8, y + 2, current ? 0x102338 : 0x185994, vm.width - 5);
-    }
-    paint('选择', 6, vm.height - 22);
-    paint('返回', Math.max(0, vm.width - 40), vm.height - 22);
-    if (menu.labels.length > rows && vm.width >= 128)
-      paint((menu.selected + 1) + '/' + menu.labels.length, Math.floor(vm.width / 2) - 22, vm.height - 22, 0xffffff, vm.width - 42);
+  model(vm:MrpVM):LcdPage|undefined {
+    const id=this.windows.menu;
+    if(id===undefined)return;
+    const menu=this.menus.get(id);
+    if(!menu)return;
+    const rows=pageSize(vm);
+    const indicator=menu.labels.length>rows&&vm.width>=128?(menu.selected+1)+'/'+menu.labels.length:undefined;
+    const selected=menu.selected-menu.first;
+    return {
+      screen:{id,kind:'list',title:menu.title,selected,page:{rowHeight,indicator},items:[
+        {id,kind:'choice',label:'',type:3,selected,options:menu.labels.slice(menu.first,menu.first+rows),fitPolicy:2},
+      ]},
+      commands:[{label:'选择',type:4},{label:'返回',type:2}],
+    };
   }
 }

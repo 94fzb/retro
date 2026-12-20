@@ -19,9 +19,9 @@ function save(blob:Blob,name:string,extension:string){
 // LCDUI replaces the game canvas for a form or adds a softkey bar beside it.
 function paint(source:HTMLCanvasElement|null,output:HTMLCanvasElement,video=false){
   const device=source?.parentElement;
-  if(!source||!device||device.querySelector('form'))return false;
+  if(!source||!device)return false;
   const lcd=device.querySelector<HTMLCanvasElement>('canvas.lcd-display:not([hidden])');
-  const base=source.hidden?lcd:source;
+  const base=source.hidden||lcd?.closest('.lcd-editor')?lcd:source;
   if(!base?.width||!base.height||!base.getClientRects().length)return false;
   const bar=lcd!==base&&lcd?.getClientRects().length?lcd:null;
   if(!output.width){
