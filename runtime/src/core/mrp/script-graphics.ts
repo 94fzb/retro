@@ -56,6 +56,7 @@ export function scriptGraphics(vm: MrpVM) {
     b: number,
     wide = false
   ) {
+    if (s == null) return [];
     const text = decode(s, wide);
     this.spend(100 + text.length * 16);
     vm.drawText(text, x | 0, y | 0, color(r, g, b));
@@ -104,6 +105,7 @@ export function scriptGraphics(vm: MrpVM) {
       return rect.call(this, 0, 0, vm.width, vm.height, r, g, b);
     },
     _textWidth(this: ScriptContext, s: string, wide = false) {
+      if (s == null) return [0, 16];
       const t = decode(s, wide);
       this.spend(100 + t.length * 16);
       const glyph = vm.host.text(t, 16);

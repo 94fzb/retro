@@ -25,7 +25,7 @@ export function installFileSystem(vm: VM,files={},ringtones: any){
   }|undefined;
   const capacity=shared?rm303CardBytes:DISK_LIMIT;
   const maxFile=shared?capacity:FILE_LIMIT;
-  vm.fileProperties=volume?.properties;
+  vm.fileProperties={'fileconn.dir.music':'file:///MemoryCard/',...volume?.properties};
   vm.files={...validateFiles(files),...volume?.files};let pending: Promise<void> | null=null;const streams=new Set<FileStream | OutputStream>(),listeners=new Set();
   let mounted:Awaited<ReturnType<typeof import('../../platform/handset/java-card').openJavaCard>>|undefined;
   let mounting:Promise<void>|undefined;

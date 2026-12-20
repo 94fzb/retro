@@ -20,6 +20,7 @@ const gbk=new TextDecoder('gbk'),utf16=new TextDecoder('utf-16be');
 const s16=(n: number)=>(n<<16)>>16;
 const rgb565=(r: number,g: number,b: number)=>((r&248)<<8)|((g&252)<<3)|((b&248)>>3);
 export class MrpVM {
+  private readonly convertedStrings=new Map<number,number>();
   declare borrowedStrings: Map<any, any>;
   declare platformBuffers: Map<any, any>;
   declare package: any;
@@ -87,7 +88,10 @@ export class MrpVM {
       if(length!==this.borrowedStrings.get(address))throw new Error('MRP 固定字符串释放长度无效');
       return;
     }
-    this.heap.free(address,length);this.syncHeap();
+    // SDK variants subtract either one or two words before calling mr_free.
+    // Accept only the corresponding live UCS2GB result and exact size.
+    if(this.convertedStrings.has(address-4)&&length===this.convertedStrings.get(address-4)!+4)address-=4;
+    this.heap.free(address,length);this.convertedStrings.delete(address);this.syncHeap();
   }
   realloc(address: number,length: number,guest=false,oldLength?: number){this.readHeap();if(this.borrowedStrings?.has(address))throw new Error('MRP 不能 realloc 固定字符串');const p=this.heap.realloc(address,length,guest,oldLength);this.syncHeap();return p;}
   syncHeap(){if(!this.memoryInfo)return;const {start,end,cells}=this.memoryInfo,left=this.heap.left;this.heap.writeNative();this.memoryInfo.minimum=Math.min(this.memoryInfo.minimum??left,left);for(const [offset,value] of [[0x1bc,left+this.heap.nativeBias],[0x21c,this.memoryInfo.minimum],[0x220,end-start-this.memoryInfo.minimum]] as const)this.cpu.u32(cells.get(offset)!,value);}
@@ -118,6 +122,7 @@ export class MrpVM {
     if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>640||height>640)throw new Error('MRP 屏幕尺寸无效');
     this.filename=mrpPath(filename);this.startFile=mrpPath(start);bytes=new Uint8Array(bytes);this.packageBytes=bytes;this.package=await readMrp(bytes,{verifyCrc:false});for(const warning of this.package.warnings)this.log(warning);this.width=width;this.height=height;
     const names=[...this.package.files.keys()].filter(n=>n.endsWith('.ext'));
+    if(!entry&&!names.length&&this.startFile==='start.mr'&&!this.package.files.has(this.startFile)&&this.package.files.has('shell.mr'))this.startFile='shell.mr';
     const scriptBytes=!entry&&this.package.files.get(this.startFile);
     const script=scriptBytes?readMrScript(scriptBytes):null;
     const selected=entry||(names.includes('cfunction.ext')?'cfunction.ext':names.length===1?names[0]:null);
@@ -126,6 +131,7 @@ export class MrpVM {
     if(!script&&(!ext||ext.length<12||String.fromCharCode(...ext.subarray(0,8))!=='MRPGCMAP'))throw new Error('尚未支持此 EXT 格式：'+selected);
     if(ext?.length>4*1024*1024)throw new Error('MRP EXT 超过 4 MiB');
     if(ext)this.cpu.write(EXT_BASE,ext);
+    this.convertedStrings.clear();
     this.heap=new Heap(this.cpu,Math.ceil((EXT_BASE+(ext?.length||0))/16)*16,RAM_BASE+this.cpu.size-128*1024);
     this.table=RAM_BASE+0x1000;this.eventBuffer=RAM_BASE+0x2000;
     for(let offset=0;offset<0x400;offset+=4)this.cpu.u32(this.table+offset,TRAP_BASE+offset);
@@ -354,8 +360,10 @@ export class MrpVM {
           const lengthOut=a(4),callbackOut=a(5);c.range(s,4);if(lengthOut)c.range(lengthOut,4);if(callbackOut)c.range(callbackOut,4);
           const input=r?c.read(q,r):new Uint8Array();let bytes;
           try{bytes=encodeMrpFilename(new TextDecoder('utf-16be',{fatal:true}).decode(input).split('\0',1)[0]+'\0');}catch{return -1;}
-          const pointer=this.allocate(bytes.length+4,true);if(!pointer)return -1;
-          c.u32(pointer,bytes.length);c.write(pointer+4,bytes);c.u32(s,pointer+4);if(lengthOut)c.u32(lengthOut,bytes.length);if(callbackOut)c.u32(callbackOut,0);return 0;
+          const pointer=this.allocate(bytes.length+8);if(!pointer)return -1;
+          this.convertedStrings.set(pointer,bytes.length);
+          c.u32(pointer,bytes.length+4);
+          c.u32(pointer+4,bytes.length);c.write(pointer+8,bytes);c.u32(s,pointer+8);if(lengthOut)c.u32(lengthOut,bytes.length);if(callbackOut)c.u32(callbackOut,0);return 0;
         }
         if(p===1204||p===1305){
           if(r>2048||r&&!q)return -1;

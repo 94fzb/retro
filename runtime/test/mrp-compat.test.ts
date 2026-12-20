@@ -68,3 +68,69 @@ test('text prompt consumes keys and reports cancellation only on release', async
   assert.equal(await vm.api(0x124), 0);
   assert.equal(await vm.api(0x124), -1);
 });
+
+import { crc32, readMrp } from '../src/core/mrp/package';
+
+test('MRPG trailers are outside the resource address space', async () => {
+  const bytes = new Uint8Array(277);
+  const word = (offset: number, value: number) => new DataView(bytes.buffer).setUint32(offset, value, true);
+  bytes.set([77, 82, 80, 71]);
+  word(4, 252);
+  word(8, 261);
+  word(12, 240);
+  word(240, 4);
+  bytes.set([97, 98, 0, 0], 244);
+  word(248, 260);
+  word(252, 1);
+  bytes[260] = 42;
+  bytes[261] = 13;
+  assert.equal((await readMrp(bytes.slice(0, 262))).files.get('ab')[0], 42);
+  word(84, crc32(bytes.slice(0, 261), 84, 4));
+  assert.equal((await readMrp(bytes)).warnings.length, 1);
+  bytes[260]++;
+  await assert.rejects(readMrp(bytes, { verifyCrc: false }), /长度/);
+  word(84, 0);
+  word(252, 2);
+  await assert.rejects(readMrp(bytes.slice(0, 262)), /资源越界/);
+  word(252, 1);
+  bytes[245] = 0;
+  bytes[246] = 98;
+  await assert.rejects(readMrp(bytes.slice(0, 261)), /名称/);
+});
+
+test('directory returned to SDK uses searchable slashes and stays inside the virtual volume', () => {
+  const f = new MrpFiles({ version: 1, files: { a: [1] }, directories: ['dir'] });
+  assert.ok(f.diskSpace.free >= 16 * 1024 * 1024);
+  assert.equal(f.changeDirectory('dir'), 0);
+  assert.equal(f.currentDirectory, 'C:/mythroad/dir/');
+  assert.equal(f.resolve(f.currentDirectory + 'file'), 'dir/file');
+  assert.throws(() => f.resolve(f.currentDirectory + '../x'), /越界/);
+});
+
+test('absent softkey text and bounded GBK conversion', async () => {
+  const script = createMrScript(await MrpVM.create(await wasm));
+  assert.deepEqual(await script.event('_textWidth', [null]), [0, 16]);
+  assert.deepEqual(await script.event('_drawText', [null]), []);
+  assert.deepEqual(await script.event('c2u', ['\xd6\xd0']), ['\x4e\x2d']);
+  await assert.rejects(script.event('c2u', ['a'.repeat(65537)]), /编码/);
+});
+
+import { Heap } from '../src/core/mrp/heap';
+
+test('UCS2GB supports SDK headers of both sizes without accepting arbitrary interior frees', async () => {
+  const vm = await MrpVM.create(await wasm);
+  const c = vm.cpu;
+  vm.heap = new Heap(c, RAM_BASE + 4096, RAM_BASE + 8192);
+  c.reg(13, RAM_BASE + 128);
+  c.write(RAM_BASE, Uint8Array.of(0, 65, 0, 0));
+  for (const prefix of [4, 8]) {
+    [1207, RAM_BASE, 4, RAM_BASE + 16].forEach((v, i) => c.reg(i, v));
+    assert.equal(await vm.api(0x98), 0);
+    const address = c.u32(RAM_BASE + 16);
+    assert.deepEqual([...c.read(address, 2)], [65, 0]);
+    assert.throws(() => vm.free(address - 4, 1), /未知内存/);
+    vm.free(address - prefix, c.u32(address - prefix) + 4);
+    assert.equal(vm.heap.left, 4096);
+    assert.throws(() => vm.free(address - prefix, 2 + prefix), /未知内存/);
+  }
+});

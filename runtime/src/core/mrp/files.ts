@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-const MAX_FILE=8*1024*1024,MAX_TOTAL=16*1024*1024,MAX_ENTRIES=512;
+const MAX_FILE=8*1024*1024,MAX_TOTAL=32*1024*1024,MAX_ENTRIES=512;
 let gbkCharacters: Map<any, any>;
 export function encodeMrpFilename(text: string){
   if(/^[\x00-\x7f]*$/.test(text))return Uint8Array.from(text,c=>c.charCodeAt(0));
@@ -51,7 +51,7 @@ export class MrpFiles {
     const path=mrpPath(name),absolute=/^(?:(?:file:\/\/)?[a-z]:|[\\/]|mythroad[\\/])/i.test(name);
     return mrpPath(!absolute&&this.cwd?this.cwd+(path?'/'+path:''):path);
   }
-  get currentDirectory(){return 'C:\\mythroad\\'+(this.cwd?this.cwd.replaceAll('/','\\')+'\\':'');}
+  get currentDirectory(){return 'C:/mythroad/'+(this.cwd?this.cwd+'/':'');}
   changeDirectory(name: string){
     if(/^[a-z](?::|$)/i.test(name)&&!/^c(?::|$)/i.test(name))return -1;
     const path=/^c:?$/i.test(name)?'':this.resolve(name);

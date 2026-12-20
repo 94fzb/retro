@@ -1,3 +1,17 @@
+import { loadScene, sceneClasses } from './m3g-loader.js';
+export function inverse(m: number[]) {
+  const a = Array.from({ length: 4 }, (_, i) => [...m.slice(i * 4, i * 4 + 4), ...I().slice(i * 4, i * 4 + 4)]);
+  for (let i = 0; i < 4; i++) {
+    let pivot = i;
+    for (let j = i + 1; j < 4; j++) if (Math.abs(a[j][i]) > Math.abs(a[pivot][i])) pivot = j;
+    [a[i], a[pivot]] = [a[pivot], a[i]];
+    const k = a[i][i];
+    if (!k) throw Error('Singular M3G transform');
+    a[i] = a[i].map((x) => x / k);
+    for (let j = 0; j < 4; j++) if (j !== i) a[j] = a[j].map((x, l) => x - a[j][i] * a[i][l]);
+  }
+  return a.flatMap((row) => row.slice(4));
+}
 import type { VM, NativeMethod } from './vm.js';
 type Matrix = number[];
 const I = () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -54,7 +68,9 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
     ref = (t: string) => 'L' + root + t + ';';
   const N = (c: string, n: string, d: string, f: NativeMethod, stat = false) => vm.native(root + c, n, d, f, stat);
   const bad = () => vm.raise('java/lang/IllegalArgumentException');
-  for (const name of [
+  for (const name of new Set([
+    ...sceneClasses,
+    'Loader',
     'Object3D',
     'Transform',
     'Graphics3D',
@@ -72,7 +88,7 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
     'PolygonMode',
     'Appearance',
     'Background',
-  ]) {
+  ])) {
     const parents: Record<string, string> = {
       Node: 'Transformable',
       Mesh: 'Node',
@@ -231,26 +247,96 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
     s.target = vm.nonnull(g);
   });
   N(G, 'releaseTarget', '()V', (s) => {
+    s.depth = undefined;
     s.target = null;
   });
-  N(G, 'render', '(' + ref('World') + ')V', (s, [world]) => {
+  N(
+    'Loader',
+    'load',
+    '(Ljava/lang/String;)[L' + root + 'Object3D;',
+    (_, [name]) => {
+      const path = typeof name === 'string' ? name : vm.nonnull(name).value;
+      const data = vm.jar.files.get(path.replace(/^\//, ''));
+      if (!data) return vm.raise('java/io/IOException', path);
+      const nodes = loadScene(vm, data, rotation);
+      const result = vm.array(ref('Object3D'), nodes.length);
+      result.data = nodes;
+      return result;
+    },
+    true
+  );
+  N(
+    'World',
+    'find',
+    '(I)' + ref('Object3D'),
+    (s, [id]) => [s, ...s.children, s.camera].find((v) => v?.userID === id) ?? null
+  );
+  N('Mesh', 'getSubmeshCount', '()I', (s) => s.apps.length);
+  N('Mesh', 'getAppearance', '(I)' + ref('Appearance'), (s, [i]) => s.apps[i] ?? null);
+  N('Appearance', 'getTexture', '(I)' + ref('Texture2D'), (s, [i]) => s.textures?.[i] ?? null);
+  N('Appearance', 'setMaterial', '(' + ref('Material') + ')V', (s, [m]) => {
+    s.Material = m;
+  });
+  N('Texture2D', 'setBlending', '(I)V', (s, [b]) => {
+    s.blend = b;
+  });
+  N('Texture2D', 'setWrapping', '(II)V', (s, v) => {
+    s.wrap = v.slice();
+  });
+  for (const key of ['Color', 'Depth'])
+    N('Background', 'set' + key + 'ClearEnable', '(Z)V', (s, [v]) => {
+      s[key] = !!v;
+    });
+  N(G, 'clear', '(' + ref('Background') + ')V', (s, [bg]) => {
+    if (bg?.Depth !== false) s.depth?.fill(0);
+    if (bg?.Color !== false)
+      draw({ ...vm.nonnull(s.target), color: 0, alpha: 255 }, 'fillRect', [0, 0, vm.width, vm.height]);
+  });
+  N(G, 'resetLights', '()V', (s) => {
+    s.lights = [];
+  });
+  N(G, 'setCamera', '(' + ref('Camera') + ref('Transform') + ')V', (s, [camera, t]) => {
+    s.camera = camera;
+    s.view = inverse(t?.m ?? I());
+  });
+  N('Transform', 'invert', '()V', (s) => {
+    s.m = inverse(s.m);
+  });
+  N('Camera', 'getProjection', '(' + ref('Transform') + ')I', (s, [t]) => {
+    const [fov, aspect, n, f] = s.projection,
+      k = 1 / Math.tan((fov * Math.PI) / 360);
+    if (t) t.m = [k / aspect, 0, 0, 0, 0, k, 0, 0, 0, 0, (f + n) / (n - f), (2 * f * n) / (n - f), 0, 0, -1, 0];
+    return 50;
+  });
+  N(G, 'render', '(' + ref('Node') + ref('Transform') + ')V', (s, [node, t]) =>
+    render(s, { camera: s.camera, children: [vm.nonnull(node)] }, mul(s.view ?? I(), t?.m ?? I()))
+  );
+  N(G, 'render', '(' + ref('World') + ')V', (s, [world]) => render(s, world));
+  function render(s: any, world: any, transform?: Matrix) {
     const g = vm.nonnull(s.target),
       cam = vm.nonnull(world.camera),
       [fov, aspect, near, far] = cam.projection;
     const w = vm.width,
       h = vm.height,
       k = 0.5 / Math.tan((fov * Math.PI) / 360);
-    const view = cam.m.map((_: any, i: number) => cam.m[(i % 4) * 4 + (i >> 2)]);
+    const view = transform ?? cam.m.map((_: any, i: number) => cam.m[(i % 4) * 4 + (i >> 2)]);
     const triangles: { z: number; color: number; alpha: number; points: number[] }[] = [];
-    let budget = 100000;
+    let budget = 100000,
+      pixelBudget = 4000000;
+    let buffer: Int32Array | undefined;
+    if (s.depth?.length !== w * h) s.depth = new Float32Array(w * h);
     for (const mesh of world.children) {
       if (!mesh.vb || !mesh.opacity) continue;
       const { v, scale, bias, colors } = mesh.vb;
-      const project = (i: number) => {
+      const project = (i: number, strip: any) => {
+        i = strip.indices?.[i] ?? i;
         if (--budget < 0) throw Error('M3G vertex budget exceeded');
         if (i * v.n + 2 >= v.buf.length) bad();
-        const p = apply(mesh.m, [...bias.map((b: number, j: number) => b + scale * v.buf[i * v.n + j]), 1]);
-        for (let j = 0; j < 3; j++) p[j] += mesh.pos[j] - cam.pos[j];
+        const p = apply(transform ? I() : mesh.m, [
+          ...bias.map((b: number, j: number) => b + scale * v.buf[i * v.n + j]),
+          1,
+        ]);
+        if (!transform) for (let j = 0; j < 3; j++) p[j] += mesh.pos[j] - cam.pos[j];
         const [x, y, z] = apply(view, p);
         return [w * (0.5 - (k * x) / z / aspect), h * (0.5 + (k * y) / z), -z];
       };
@@ -259,10 +345,10 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
         if (!app) return;
         let i = strip.first;
         for (const count of strip.lengths) {
-          let a = project(i++),
-            b = project(i++);
+          let a = project(i++, strip),
+            b = project(i++, strip);
           for (let j = 2; j < count; j++) {
-            const c = project(i++),
+            const c = project(i++, strip),
               z = (a[2] + b[2] + c[2]) / 3;
             const area = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) * (j % 2 ? -1 : 1);
             const mode = app.PolygonMode?.cull ?? 160;
@@ -274,7 +360,7 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
             ) {
               let color = mesh.vb.color ?? -1;
               if (colors) {
-                const o = (i - 1) * colors.n,
+                const o = (strip.indices?.[i - 1] ?? i - 1) * colors.n,
                   t = colors.buf;
                 color =
                   ((colors.n === 4 ? t[o + 3] : 255) << 24) |
@@ -282,14 +368,61 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
                   ((t[o + 1] & 255) << 8) |
                   (t[o + 2] & 255);
               }
-              const alpha = (color >>> 24) * mesh.opacity;
-              if (alpha >= 255 * (app.CompositingMode?.threshold ?? 0))
-                triangles.push({
-                  z,
-                  color: color & 0xffffff,
-                  alpha: Math.round(alpha),
-                  points: [a[0], a[1], b[0], b[1], c[0], c[1]],
-                });
+              // Perspective correct UVs. Keep the depth buffer between node renders until clear.
+              const uv = mesh.vb.uv?.[0],
+                texture = app.textures?.[0];
+              if (texture && uv) {
+                const image = texture.image,
+                  { palette, pixels, channels } = image;
+                const left = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]))),
+                  right = Math.min(w, Math.ceil(Math.max(a[0], b[0], c[0]))),
+                  top = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1]))),
+                  bottom = Math.min(h, Math.ceil(Math.max(a[1], b[1], c[1])));
+                pixelBudget -= Math.max(0, right - left) * Math.max(0, bottom - top);
+                if (pixelBudget < 0) throw Error('M3G raster budget exceeded');
+                const det = area * (j % 2 ? -1 : 1);
+                const coords = (axis: number) =>
+                  [i - 3, i - 2, i - 1].map(
+                    (k) => uv.bias[axis] + uv.scale * uv.v.buf[(strip.indices?.[k] ?? k) * uv.v.n + axis]
+                  );
+                const u = coords(0),
+                  v = coords(1);
+                const sample = (f: number, size: number, wrap: number) =>
+                  Math.floor(size * (wrap === 241 ? f - Math.floor(f) : Math.min(0.999999, Math.max(0, f))));
+                for (let y = top; y < bottom; y++)
+                  for (let x = left; x < right; x++) {
+                    const dx = x + 0.5 - a[0],
+                      dy = y + 0.5 - a[1];
+                    const beta = (dx * (c[1] - a[1]) - dy * (c[0] - a[0])) / det,
+                      gamma = (dy * (b[0] - a[0]) - dx * (b[1] - a[1])) / det;
+                    if (beta < 0 || gamma < 0 || beta + gamma > 1) continue;
+                    const l = (1 - beta - gamma) / a[2],
+                      m = beta / b[2],
+                      n = gamma / c[2],
+                      depth = l + m + n,
+                      offset = y * w + x;
+                    if (depth < s.depth[offset]) continue;
+                    const tx = sample((l * u[0] + m * u[1] + n * u[2]) / depth, image.w, texture.wrap[0]);
+                    const ty = sample((l * v[0] + m * v[1] + n * v[2]) / depth, image.h, texture.wrap[1]);
+                    const pixel = ty * image.w + tx,
+                      data = palette.length ? palette : pixels,
+                      o = (palette.length ? pixels[pixel] : pixel) * channels;
+                    const alpha = Math.round((channels === 4 ? data[o + 3] : 255) * mesh.opacity);
+                    if (!alpha || alpha < 255 * (app.CompositingMode?.threshold ?? 0)) continue;
+                    s.depth[offset] = depth;
+                    buffer ??= new Int32Array(w * h);
+                    buffer[offset] = (alpha << 24) | (data[o] << 16) | (data[o + 1] << 8) | data[o + 2];
+                  }
+              } else {
+                const alpha = (color >>> 24) * mesh.opacity;
+                if (alpha >= 255 * (app.CompositingMode?.threshold ?? 0))
+                  triangles.push({
+                    z,
+                    color: color & 0xffffff,
+                    alpha: Math.round(alpha),
+                    points: [a[0], a[1], b[0], b[1], c[0], c[1]],
+                  });
+              }
             }
             a = b;
             b = c;
@@ -297,8 +430,9 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
         }
       });
     }
-    draw({ ...g, color: 0, alpha: 255 }, 'fillRect', [0, 0, w, h]);
+    if (!transform) draw({ ...g, color: 0, alpha: 255 }, 'fillRect', [0, 0, w, h]);
+    if (buffer) draw(g, 'drawRGB', [buffer, 0, 0, w, h, true]);
     for (const t of triangles.sort((a, b) => b.z - a.z))
       draw({ ...g, color: t.color, alpha: t.alpha }, 'fillTriangle', t.points);
-  });
+  }
 }

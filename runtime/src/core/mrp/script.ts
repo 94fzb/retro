@@ -14,8 +14,9 @@ export interface ScriptContext {
   call(fn: any, args: any[]): Promise<any[]>;
 }
 export function readMrScript(bytes: Uint8Array<ArrayBuffer>){
-  if(bytes.length>2*1024*1024||binaryString(bytes.subarray(0,6))!=='\x1bMRP\x80\x01')fail('尚未支持此 Lua/MR 格式');
-  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);let p=6,total=0;
+  const legacy=[27,77,82,80,80,1,4,4,4,6,8,9,9,4,118,94,223,1].every((b,i)=>bytes[i]===b);
+  if(bytes.length>2*1024*1024||!legacy&&binaryString(bytes.subarray(0,6))!=='\x1bMRP\x80\x01')fail('尚未支持此 Lua/MR 格式');
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);let p=legacy?18:6,total=0;
   const take=(n: number)=>{if(n<0||p>bytes.length-n)fail('字节码截断');const start=p;p+=n;return start;};
   const byte=()=>bytes[take(1)],word=()=>view.getUint32(take(4),true);
   const count=()=>{const n=word();total+=n;if(total>200000)fail('字节码项目超过上限');return n;};

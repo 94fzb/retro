@@ -28,25 +28,36 @@ export async function readMrp(input: Iterable<number>,{verifyCrc=true}={}){
   if(bytes.length<240||bytes.length>MAX_MRP_BYTES)throw new Error('MRP 文件大小无效（240 字节至 16 MiB）');
   if(String.fromCharCode(...bytes.subarray(0,4))!=='MRPG')throw new Error('不是 MRPG 格式的 MRP 文件');
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),u32=(p: number)=>view.getUint32(p,true);
-  if(u32(8)!==bytes.length)throw new Error('MRP 文件长度与包头不符');
+  const declared=u32(8),trailer=bytes.length-declared;
+  const warnings:string[]=[];
+  const checksum=u32(84),validCrc=!!checksum&&checksum===crc32(bytes.subarray(0,declared),84,4);
+  if(trailer){
+    if(declared<240||!(trailer===16&&validCrc ||
+      trailer===1&&bytes[declared]===13))throw new Error('MRP 文件长度与包头不符');
+    warnings.push('忽略包头声明范围外的尾部数据，长度 '+trailer);
+  }
   const begin=u32(12),end=u32(4)+8;
-  if(begin<240||begin>end||end>bytes.length)throw new Error('MRP 索引范围无效或使用尚未支持的旧包格式');
-  const warnings=[];
-  if(u32(84)&&u32(84)!==crc32(bytes,84,4)){if(verifyCrc)throw new Error('MRP CRC32 校验失败');warnings.push('MRP 包头 CRC32 不一致；继续按文件索引读取，请核对软件来源。');}
+  if(begin<240||begin>end||end>declared)throw new Error('MRP 索引范围无效或使用尚未支持的旧包格式');
+
+  if(checksum&&!validCrc){if(verifyCrc)throw new Error('MRP CRC32 校验失败');warnings.push('MRP 包头 CRC32 不一致；继续按文件索引读取，请核对软件来源。');}
   const entries=[],names=new Set();let p=begin;
   while(p<end){
     if(entries.length>=MAX_FILES||p+4>end)throw new Error('MRP 文件索引无效');
     const length=u32(p);p+=4;
-    if(length<2||length>MAX_NAME||p+length+12>end||bytes[p+length-1]!==0||bytes.subarray(p,p+length-1).includes(0))throw new Error('MRP 资源名称无效');
+    if(length<2||length>MAX_NAME||p+length+12>end||bytes[p+length-1]!==0)throw new Error('MRP 资源名称无效');
+    const nul=bytes.subarray(p,p+length).indexOf(0);
+    if(nul<1||nul<length-2)throw new Error('MRP 资源名称无效');
     const name=cstring(bytes.subarray(p,p+length));p+=length;
     if(!name||/[\x00-\x1f\\]/.test(name)||name.startsWith('/')||name.split('/').some(s=>!s||s==='.'||s==='..'))throw new Error('MRP 资源路径无效或重复：'+name);
     if(names.has(name))warnings.push('MRP 存在重复资源，使用首个索引：'+name);
     names.add(name);
     const offset=u32(p),size=u32(p+4);p+=12;
-    if(offset<end||offset>bytes.length||size>bytes.length-offset)throw new Error('MRP 资源越界：'+name);
+    if(offset<end||offset>declared||size>declared-offset)throw new Error('MRP 资源越界：'+name);
     entries.push({name,offset,size});
   }
   const ranges=entries.filter(e=>e.size).sort((a,b)=>a.offset-b.offset);
+  const last=ranges.at(-1);
+  if(trailer===1&&(!last||last.offset+last.size!==declared))throw new Error('MRP 文件长度与包头不符');
   for(let i=1;i<ranges.length;i++)if(ranges[i-1].offset+ranges[i-1].size>ranges[i].offset)throw new Error('MRP 资源范围重叠');
   const files=new Map();let expanded=0;
   for(const e of entries){if(files.has(e.name))continue;let data;try{data=await unpack(bytes.subarray(e.offset,e.offset+e.size),MAX_EXPANDED_BYTES-expanded);}catch(error){throw new Error('MRP 资源解压或校验失败：'+e.name+'（'+(error instanceof Error ? error.message || error.name : String(error))+'）',{cause:error});}expanded+=data.length;files.set(e.name,data);}

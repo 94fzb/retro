@@ -31,6 +31,14 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   vm.abstract(U+'CommandListener','commandAction',`(L${U}Command;L${U}Displayable;)V`);
   C(U+'Screen',U+'Displayable');C(U+'Form',U+'Screen');C(U+'List',U+'Screen');C(U+'Item');C(U+'StringItem',U+'Item');
   N(M,'<init>','()V',()=>{});N(M,'notifyDestroyed','()V',()=>vm.exit());
+  // Some SEMC suites have the module list in the JAR but its count only in the JAD.
+  if(vm.jar.properties.modulecount==null && vm.jar.properties.localindexfile){
+    const index=vm.jar.files.get(vm.jar.properties.localindexfile);
+    if(index && index.length<=256*1024){
+      const count=new TextDecoder().decode(index).match(/^=module=\r?$/gm)?.length;
+      if(count)vm.jar.properties.modulecount=String(count);
+    }
+  }
   N(M,'getAppProperty','(Ljava/lang/String;)Ljava/lang/String;',(_,[v])=>vm.jar.properties[string(v).toLowerCase()]??null);
   N(M,'notifyPaused','()V',()=>{vm.paused=true;});
   N(M,'checkPermission','(Ljava/lang/String;)I',(_,[permission])=>{
@@ -173,6 +181,9 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   C(DG);C(DU);C(DC);
   N(DU,'getDirectGraphics',`(L${G};)L${DG};`,(_,[g])=>({...O(DG),graphics:vm.nonnull(g)}),true);
   N(DC,'setLights','(II)V',(_,[target,level])=>{if(target!==0||level<0||level>100)vm.raise('java/lang/IllegalArgumentException');vm.backlight=level;},true);
+  // Virtual handset has no vibration motor. Validate requests without accessing host hardware.
+  N(DC,'startVibra','(IJ)V',(_,[strength,duration])=>{if(strength<0||strength>100||duration<0n)vm.raise('java/lang/IllegalArgumentException');},true);
+  N(DC,'stopVibra','()V',()=>{},true);
   N(G,'drawString','(Ljava/lang/String;III)V',(s,[v,x,y,anchor])=>draw(s,'drawString',[string(vm.nonnull(v)),x,y,anchor]));
   N(G,'drawChar','(CIII)V',(s,[v,x,y,anchor])=>draw(s,'drawString',[String.fromCharCode(v),x,y,anchor]));
   N(G,'drawChars','([CIIIII)V',(s,[v,off,len,x,y,anchor])=>draw(s,'drawString',[v.data.slice(off,off+len).map((x: number)=>String.fromCharCode(x)).join(''),x,y,anchor]));

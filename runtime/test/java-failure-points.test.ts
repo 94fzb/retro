@@ -117,3 +117,31 @@ test('uncaught Java task failure ends only its timer and logs the cause', () => 
   vm.spawn('BrokenTask', 'run', '()V', task);
   assert.throws(() => vm.tick(20), /NullPointerException/);
 });
+
+import { installMIDP } from '../src/core/j2me/midp';
+
+test('offline module count uses complete index markers only when omitted', () => {
+  for (const count of [undefined, '7']) {
+    const vm = runtime();
+    vm.jar.properties.localindexfile = 'index.data';
+    if (count) vm.jar.properties.modulecount = count;
+    vm.jar.files.set('index.data', new TextEncoder().encode('=module=\r\ntext=module=\n=module=\n'));
+    installMIDP(vm);
+    assert.equal(vm.jar.properties.modulecount, count ?? '2');
+    assert.equal(vm.fileProperties?.['fileconn.dir.music'], 'file:///MemoryCard/');
+  }
+});
+
+import { inverse } from '../src/core/j2me/m3g';
+import { loadScene } from '../src/core/j2me/m3g-loader';
+
+test('M3G camera inversion and Nokia vibration on block placement', () => {
+  assert.deepEqual(inverse([1,0,0,10, 0,2,0,4, 0,0,1,3, 0,0,0,1]), [1,0,0,-10, 0,.5,0,-2, 0,0,1,-3, 0,0,0,1]);
+  assert.throws(() => inverse(Array(16).fill(0)), /Singular/);
+  const vm = runtime();
+  installMIDP(vm);
+  const vibrate = vm.natives.get('com/nokia/mid/ui/DeviceControl.startVibra(IJ)V')!;
+  vibrate.fn(null, [100, 200n]);
+  assert.throws(() => vibrate.fn(null, [101, 200n]));
+  assert.throws(() => loadScene(vm, new Uint8Array(12), () => []), /M3G/);
+});
