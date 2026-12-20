@@ -1,11 +1,18 @@
 import {phoneResolutions} from '../../platform/handset/settings';
 import type {readMrp} from './package';
+import {readSplitPak, type SplitPak} from './split-pak';
 
-type ScreenMetadata = Pick<Awaited<ReturnType<typeof readMrp>>, 'width' | 'height' | 'files'>;
+type Package = Awaited<ReturnType<typeof readMrp>>;
+type ScreenMetadata = Pick<Package, 'width' | 'height' | 'files'> &
+  Partial<Pick<Package, 'duplicates' | 'packageFilename'>>;
 const supported = (w: number, h: number) => phoneResolutions.mrp.includes(w + 'x' + h);
 
-export function mrpScreen(pkg: ScreenMetadata) {
+export function mrpScreen(pkg: ScreenMetadata, archive?: SplitPak | null) {
   if (supported(pkg.width, pkg.height)) return {width: pkg.width, height: pkg.height, source: '包头'};
+  if (archive === undefined && pkg.packageFilename && pkg.duplicates)
+    archive = readSplitPak(pkg.packageFilename, pkg.files, pkg.duplicates);
+  const size = archive?.formSize;
+  if (size && supported(size.width, size.height)) return {...size, source: '包内界面布局'};
   const cover = pkg.files.get('cover.png');
   if (!cover || cover.length < 24) return;
   const view = new DataView(cover.buffer, cover.byteOffset, cover.byteLength);

@@ -4,6 +4,7 @@ import {test} from 'node:test';
 import {MrpFiles} from '../src/core/mrp/files';
 import {readMrp} from '../src/core/mrp/package';
 import {readSplitPak} from '../src/core/mrp/split-pak';
+import {mrpScreen} from '../src/core/mrp/screen';
 
 const ascii = (text: string) => new TextEncoder().encode(text);
 const archive = Uint8Array.of(
@@ -21,6 +22,45 @@ function entries(bytes = archive) {
 }
 const parse = (files = entries(), dup = '', filename = 'Game.mrp') =>
   readSplitPak(filename, files, new Set([dup]));
+
+function layoutArchive(width: number, height: number) {
+  const bytes = new Uint8Array(104), v = new DataView(bytes.buffer);
+  v.setUint32(0,64);
+  for (const id of [0,1]) {
+    const base = 4 + id*32;
+    bytes.set([id,2,4,0,255,1],base);
+    [width,height,4,7,width-8,height-14].forEach((value,i)=>v.setUint16(base+18+i*2,value,true));
+    v.setUint32(72+id*8,32);
+    v.setUint32(76+id*8,id*32);
+    v.setUint32(96+id*4,id);
+  }
+  v.setUint16(68,1);
+  v.setUint16(70,2);
+  bytes.set(ascii('0.f\n1.f\n'),88);
+  return bytes;
+}
+
+test('two matching root forms give a screen size only after the entire PAK has been validated', () => {
+  const pkg = (bytes: Uint8Array) => ({
+    files: entries(bytes), packageFilename: 'Game.mrp', width: 0, height: 0, duplicates: new Set<string>()
+  });
+  for (const [width,height] of [[176,220],[240,320]]) {
+    const app = pkg(layoutArchive(width,height));
+    assert.deepEqual(mrpScreen(app), {width,height,source:'包内界面布局'});
+    assert.deepEqual(mrpScreen({...app,width:320,height:240}), {width:320,height:240,source:'包头'});
+    app.duplicates.add('chk0.xchk');
+    assert.equal(mrpScreen(app),undefined);
+  }
+  assert.equal(mrpScreen(pkg(layoutArchive(170,210))),undefined);
+  for (const offset of [4,6,18,40,54,62,88,92,103]) {
+    const bytes = layoutArchive(176,220);
+    bytes[offset] ^= 1;
+    assert.equal(mrpScreen(pkg(bytes)),undefined,'changed byte '+offset);
+  }
+  const conflict = layoutArchive(176,220);
+  conflict.set(layoutArchive(240,320).subarray(36,68),36);
+  assert.equal(mrpScreen(pkg(conflict)),undefined);
+});
 
 test('header filename is separate from the display title and resource order follows res.list', async () => {
   const bytes = new Uint8Array(240);

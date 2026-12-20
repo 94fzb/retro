@@ -105,6 +105,22 @@ test('manual dimensions and declared package sizes take precedence over runtime 
   }
 });
 
+test('the scratch memory budget uses two full RGB565 screens before the first application frame', async () => {
+  for (const [width,height] of [[176,220],[240,320]]) {
+    const {vm,call} = await launch(app(width,height));
+    const out = RAM_BASE + 128, bytes = width*height*4;
+    vm.cpu.u32(out,0xffffffff);
+    vm.cpu.u32(out+4,0xffffffff);
+    assert.equal(await call(0x98,1014,0,bytes+1,out,out+4,0),0);
+    assert.equal(vm.cpu.u32(out),0);
+    assert.equal(vm.cpu.u32(out+4),0);
+    assert.equal(await call(0x98,1014,0,bytes,out,out+4,0),0);
+    assert.ok(vm.cpu.u32(out));
+    assert.equal(vm.cpu.u32(out+4),bytes);
+    assert.equal(await call(0x98,1015,vm.cpu.u32(out),0),0);
+  }
+});
+
 test('the probe never changes guest-provided SDK cells or counts offscreen presentations', async () => {
   const {vm,call,show} = await launch();
   const {cpu,framebuffer} = vm;

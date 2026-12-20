@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // A subset of MRP SDKs ships a single resource archive in numbered gzip
 // chunks. Input files here have already passed the container and gzip checks.
-export type SplitPak = {folder: string; name: string; bytes: Uint8Array<ArrayBuffer>};
+type FormSize = {width: number; height: number};
+export type SplitPak = {folder: string; name: string; bytes: Uint8Array<ArrayBuffer>; formSize?: FormSize};
 
 // The old loader uses a short C string for the target file. Its basename
 // need not match the package basename. Never guess it from a file request.
@@ -54,14 +55,32 @@ export function readSplitPak(filename: string, files: ReadonlyMap<string, Uint8A
     bytes.set(chunk, offset);
     offset += chunk.length;
   }
-  if (!isResourceArchive(bytes)) return;
-  return {folder, name, bytes};
+  const forms = new Map<string, FormSize>();
+  if (!isResourceArchive(bytes, forms)) return;
+  const pak: SplitPak = {folder, name, bytes};
+  const a = forms.get('0.f'), b = forms.get('1.f');
+  if (a && b && a.width === b.width && a.height === b.height) pak.formSize = a;
+  return pak;
+}
+
+// Some PAKs contain numbered, little-endian UI forms. Require the root at
+// (0,0) and an inset content rectangle centered inside it in BOTH initial
+// forms. Single forms can be popups, and sprite dimensions are unrelated.
+function formSize(bytes: Uint8Array, ordinal: number): FormSize | undefined {
+  if (bytes.length < 32 || bytes[0] !== ordinal || !bytes[1] || bytes[2] !== 4 ||
+      bytes[3] !== 0 || bytes[4] !== 255 || bytes[5] !== 1) return;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const word = (offset: number) => view.getUint16(offset, true);
+  if (word(14) || word(16)) return;
+  const width = word(18), height = word(20), x = word(22), y = word(24);
+  if (!x || !y || !word(26) || !word(28) || 2*x + word(26) !== width || 2*y + word(28) !== height) return;
+  return {width, height};
 }
 
 // This index is big-endian even in little-endian ARM applications.
 // It contains a contiguous data area, size/offset pairs, newline-terminated
 // names and one ordinal per entry. Never extract individual names as paths.
-function isResourceArchive(bytes: Uint8Array<ArrayBuffer>) {
+function isResourceArchive(bytes: Uint8Array<ArrayBuffer>, forms: Map<string, FormSize>) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const size = view.getUint32(0);
   const index = size + 4;
@@ -89,6 +108,12 @@ function isResourceArchive(bytes: Uint8Array<ArrayBuffer>) {
     }
     const name = String.fromCharCode(...bytes.subarray(start, pos));
     if (!name || name === '.' || name === '..' || seen.has(name) || seen.size >= count) return false;
+    if (name === '0.f' || name === '1.f') {
+      const field = index + 4 + seen.size * 8;
+      const offset = 4 + view.getUint32(field + 4);
+      const size = formSize(bytes.subarray(offset, offset + view.getUint32(field)), Number(name[0]));
+      if (size) forms.set(name, size);
+    }
     seen.add(name);
     start = pos + 1;
   }

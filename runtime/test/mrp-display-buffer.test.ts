@@ -121,28 +121,31 @@ test('platform screen memory is zeroed, exclusive and separate from the LCD on b
     const before = vm.heap.left;
     c.fill(out,255,12);
     c.u32(vm.framebuffer,42);
-    assert.equal(await call(1014,0,312320,out,out+4,out+8),0);
+    const frame = vm.width * vm.height * 2;
+    assert.equal(await call(1014,0,frame,out,out+4,out+8),0);
     const p = c.u32(out);
     assert.ok(p && p !== vm.framebuffer);
-    assert.equal(c.u32(out+4),312320);
+    assert.equal(c.u32(out+4),frame);
     assert.equal(c.u32(out+8),0);
-    c.fill(p,17,312320);
-    assert.equal(await call(1014,0,313344,out),0);
+    c.fill(p,17,frame);
+    assert.equal(await call(1014,0,frame,out),0);
     const q = c.u32(out);
     assert.notEqual(p,q);
     assert.equal(c.u32(q),0);
     assert.equal(c.u32(vm.framebuffer),42);
-    assert.throws(()=>vm.free(p,312320),/临时屏幕/);
+    assert.throws(()=>vm.free(p,frame),/临时屏幕/);
     assert.throws(()=>vm.realloc(q,16),/临时屏幕/);
     for (const ptr of [0,p+4,vm.framebuffer]) assert.equal(await call(1015,ptr,4),-1);
-    assert.equal(await call(1015,p,0),-1);
-    assert.equal(await call(1014,0,512*1024,out),-1);
-    assert.equal(await call(1015,p,4),0);
+    assert.equal(await call(1015,p,1),-1);
+    assert.equal(await call(1014,0,1,out,out+4),0);
+    assert.equal(c.u32(out),0);
+    assert.equal(c.u32(out+4),0);
+    assert.equal(await call(1015,p,0),0);
     assert.equal(await call(1015,p,4),-1);
     assert.equal(await call(1015,q,4),0);
     assert.equal(vm.heap.left,before);
-    assert.equal(await call(1014,0,312320,out),0);
-    assert.equal(c.read(c.u32(out),312320).some(Boolean),false);
+    assert.equal(await call(1014,0,2*frame,out),0);
+    assert.equal(c.read(c.u32(out),2*frame).some(Boolean),false);
   }
 });
 
@@ -154,15 +157,48 @@ test('invalid screen output fields, exhaustion and handle limits do not leak all
   assert.equal(await call(1014,0,8,out,out+2),-1);
   assert.equal(await call(1014,0,8,0),-1);
   assert.equal(await call(1014,out,8,out),-1);
-  for (const n of [0,65536,1024*1024+1]) assert.equal(await call(1014,0,n,out),-1);
+  for (const n of [0,0xffffffff]) assert.equal(await call(1014,0,n,out),-1);
+  for (const n of [65536,1024*1024+1]) {
+    vm.cpu.u32(out,0xffffffff);
+    assert.equal(await call(1014,0,n,out),0);
+    assert.equal(vm.cpu.u32(out),0);
+  }
   assert.equal(vm.heap.left,before);
   const pointers = [];
   for(let i=0;i<16;i++) {
     assert.equal(await call(1014,0,32,out),0);
     pointers.push(vm.cpu.u32(out));
   }
-  assert.equal(await call(1014,0,32,out),-1);
+  assert.equal(await call(1014,0,32,out),0);
+  assert.equal(vm.cpu.u32(out),0);
   for (const ptr of pointers) assert.equal(await call(1015,ptr,4),0);
+  assert.equal(vm.heap.left,before);
+});
+
+test('platform cache and secondary LCD have distinct owners and release rules', async () => {
+  const vm = await setup();
+  const {call,out} = screenApi(vm);
+  const frame = vm.width * vm.height * 2;
+  const before = vm.heap.left;
+  assert.equal(await call(1001,0,0,out,out+4),0);
+  const second = vm.cpu.u32(out);
+  assert.ok(second && second !== vm.framebuffer);
+  assert.equal(vm.cpu.u32(out+4),frame);
+  assert.equal(await call(1001,0,0,out,out+4),-1);
+  assert.equal(vm.cpu.u32(out),0);
+  assert.equal(await call(1012,0,1024,out),0);
+  const cache = vm.cpu.u32(out);
+  assert.ok(cache && cache !== second);
+  assert.equal(await call(1014,0,2*frame,out),0);
+  const extra = vm.cpu.u32(out);
+  assert.ok(extra && extra !== cache && extra !== second);
+  assert.equal(await call(1013,extra,0),-1);
+  assert.equal(await call(1015,cache,0),-1);
+  assert.equal(await call(1015,second,0),-1);
+  assert.equal(await call(1002,second,frame-1),-1);
+  assert.equal(await call(1002,second,frame),0);
+  assert.equal(await call(1013,cache,0),0);
+  assert.equal(await call(1015,extra,0),0);
   assert.equal(vm.heap.left,before);
 });
 

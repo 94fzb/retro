@@ -9,6 +9,7 @@ import {readSplitPak} from './split-pak.js';
 import {mapCmapLiterals} from './cmap-literals.js';
 import {mrpScreen,MrpScreenProbe} from './screen.js';
 import {Heap} from './heap.js';
+import {MrpPlatformMemory} from './platform-memory.js';
 import {MrpMenus} from './menu.js';
 import {MrpDialog} from './dialog.js';
 import {MrpEditors} from './editors.js';
@@ -32,7 +33,7 @@ const rgb565=(r: number,g: number,b: number)=>((r&248)<<8)|((g&252)<<3)|((b&248)
 type DrawTarget = {framebuffer:number; width:number; height:number};
 export class MrpVM {
   private readonly convertedStrings=new Map<number,number>();
-  private readonly screenRam=new Map<number,number>();
+  private readonly platformMemory=new MrpPlatformMemory();
   private screenProbe?: MrpScreenProbe;
   private screenCells?: number[];
   private get lcdBytes(): number {
@@ -104,7 +105,7 @@ export class MrpVM {
   allocate(length: number,guest=false){this.readHeap();const p=this.heap.alloc(length,guest);this.syncHeap();return p;}
   free(address: number,length?: number){
     this.readHeap();
-    if(this.screenRam.has(address))throw new Error('MRP 临时屏幕内存须通过平台接口释放');
+    if(this.platformMemory.owns(address))throw new Error('MRP 临时屏幕内存须通过平台接口释放');
     // Some SDK resource loaders borrow the LCD as an unpacking buffer and
     // return it via mrc_free. Only the VM owns the backing framebuffer.
     if(address && address===this.framebuffer){
@@ -127,7 +128,7 @@ export class MrpVM {
   }
   realloc(address: number,length: number,guest=false,oldLength?: number){
     this.readHeap();
-    if(this.screenRam.has(address))throw new Error('MRP 不能 realloc 临时屏幕内存');
+    if(this.platformMemory.owns(address))throw new Error('MRP 不能 realloc 临时屏幕内存');
     if(address && address===this.framebuffer)throw new Error('MRP 不能 realloc 屏幕缓冲区');
     if(this.borrowedStrings?.has(address))throw new Error('MRP 不能 realloc 固定字符串');
     const p=this.heap.realloc(address,length,guest,oldLength);this.syncHeap();return p;
@@ -151,36 +152,6 @@ export class MrpVM {
     }
     c.write(buffer.pointer,bytes);c.u32(output,buffer.pointer);if(lengthOut)c.u32(lengthOut,bytes.length);if(callbackOut)c.u32(callbackOut,0);return 0;
   }
-  // MR_MALLOC_SCRRAM uses input_len as a byte count with no input
-  // buffer. These blocks are distinct from both the LCD and mr_malloc.
-  private allocateScreenRam(size: number, output: number, lengthOut: number, callbackOut: number) {
-    if (!size || !output || this.screenRam.size >= 16) return -1;
-    let available = 1024 * 1024;
-    for (const length of this.screenRam.values()) available -= length;
-    if (size > available) return -1;
-    const c = this.cpu;
-    const fields = [output, lengthOut, callbackOut].filter(Boolean).sort((a,b) => a-b);
-    for (let i = 0; i < fields.length; i++) {
-      c.range(fields[i], 4);
-      if (i && fields[i] - fields[i-1] < 4) return -1;
-    }
-    const pointer = this.allocate(size);
-    if (!pointer) return -1;
-    this.screenRam.set(pointer, size);
-    c.fill(pointer, 0, size);
-    c.u32(output, pointer);
-    if (lengthOut) c.u32(lengthOut, size);
-    if (callbackOut) c.u32(callbackOut, 0);
-    return 0;
-  }
-  private releaseScreenRam(pointer: number) {
-    const length = this.screenRam.get(pointer);
-    if (!length) return -1;
-    this.screenRam.delete(pointer);
-    try { this.free(pointer); }
-    catch (error) { this.screenRam.set(pointer, length); throw error; }
-    return 0;
-  }
   findResult(handle: number,output: any,length: number){
     const name=this.files.findName(handle);if(name===null)return -1;
     const bytes=encodeMrpFilename(name);if(bytes.length>=length)return -1;
@@ -189,7 +160,8 @@ export class MrpVM {
   async load(bytes: Uint8Array<ArrayBuffer>,{width,height,autoResolution,stores={},entry,filename='application.mrp',start='start.mr'}: {width?: number; height?: number; autoResolution?:boolean; stores?: Record<string, unknown>; entry?: string; filename?: string; start?: string}={}){
     this.filename=mrpPath(filename);this.startFile=mrpPath(start);bytes=new Uint8Array(bytes);this.packageBytes=bytes;this.package=await readMrp(bytes,{verifyCrc:false});for(const warning of this.package.warnings)this.log(warning);
     const automatic=autoResolution??(width===undefined&&height===undefined);
-    const detected=automatic?mrpScreen(this.package):undefined;
+    const pak=readSplitPak(this.package.packageFilename,this.package.files,this.package.duplicates);
+    const detected=automatic?mrpScreen(this.package,pak??null):undefined;
     width=detected?.width??width??240;
     height=detected?.height??height??320;
     if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>640||height>640)throw new Error('MRP 屏幕尺寸无效');
@@ -232,7 +204,6 @@ export class MrpVM {
     this.memoryInfo={start:this.heap.start,end:this.heap.end,cells:new Map([0x1b0,0x1b4,0x1b8,0x1bc,0x21c,0x220].map(offset=>[offset,this.cpu.u32(this.table+offset)]))};for(const [offset,value] of [[0x1b0,this.memoryInfo.start],[0x1b4,this.memoryInfo.end-this.memoryInfo.start],[0x1b8,this.memoryInfo.end]] as const)this.cpu.u32(this.memoryInfo.cells.get(offset)!,value);this.syncHeap();
     this.files=new MrpFiles(stores,(data: any)=>this.host.store?.(data),(message: string)=>this.log(message));
     this.files.mount(this.filename,bytes);
-    const pak=readSplitPak(this.package.packageFilename,this.package.files,this.package.duplicates);
     if(pak&&this.files.mountResource(pak))this.log('MRP 只读分块资源：'+pak.folder+'/'+pak.name);
     if(script){
       this.script=createMrScript(this);
@@ -473,7 +444,7 @@ export class MrpVM {
         throw new Error('MRP 绘图超出屏幕缓冲区');
     };
     check(this.framebuffer, this.lcdBytes);
-    for (const [start,length] of this.screenRam) check(start,length);
+    this.platformMemory.checkDrawing(check);
     return {framebuffer,width,height};
   }
   point(x: number,y: number,color: number,target: DrawTarget=this){if(x>=0&&x<target.width&&y>=0&&y<target.height)this.cpu.u16(target.framebuffer+(y*target.width+x)*2,color);}
@@ -629,8 +600,8 @@ export class MrpVM {
         if(p===1206)return 1000;
         return p===1001?this.network.state(q):p===1218?1001:-1;
       case 0x98:{
-        if(p===1014)return q ? -1 : this.allocateScreenRam(r,s,a(4),a(5));
-        if(p===1015)return r===4 ? this.releaseScreenRam(q) : -1;
+        if(p===1001||p===1012||p===1014)return q ? -1 : this.platformMemory.allocate(this,p,r,s,a(4),a(5));
+        if(p===1002||p===1013||p===1015)return this.platformMemory.release(this,p,q,r);
         if(p===1207){
           // MR_UCS2GB returns an SDK-owned string: mrc_free reads its length
           // from the preceding word. It must not share a platform query cache.
