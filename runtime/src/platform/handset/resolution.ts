@@ -13,11 +13,11 @@ export type HandsetScreen={
 // The package defines logical coordinates. Browser zoom and the handset shell
 // only scale the selected LCD. A manual choice lasts until auto is re-enabled.
 export async function resolveHandsetScreen(
-  platform:Platform,bytes:Uint8Array,settings:Pick<RuntimePreferences,'j2me'|'mrp'>,
+  platform:Platform,bytes:Uint8Array,settings:Pick<RuntimePreferences,'screen'>,
   {fallback='240x320',jad=''}:{fallback?:string;jad?:string}={},
 ):Promise<HandsetScreen>{
-  const preference=settings[platform];
-  const manual=preference.autoResolution===false;
+  const preference=settings.screen;
+  const manual=preference.resolution!=='auto';
   const choice=manual?preference.resolution:fallback;
   if(!phoneResolutions[platform].includes(choice))throw new Error('不支持此手机分辨率');
   const size=platform==='j2me'?await readJavaScreen(bytes,jad):

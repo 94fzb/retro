@@ -82,7 +82,7 @@ export class RemoteHdImagePack {
     const {manifest, payload} = readHdContainer(bytes);
     const pack = new HdImagePack(manifest, {gameSha256: this.gameSha256, baseUrl: this.url,
       decodeImage: this.options.decodeImage ?? (png => createImageBitmap(new Blob([png]))),
-      onError: reason => this.notify('重绘包不可用，已使用 xBR · ' + reason),
+      onError: reason => this.notify('重绘包不可用，使用原始像素 · ' + reason),
       cacheStorage: null, readBytes: async () => payload});
     if (!await pack.preload()) { pack.dispose();throw new Error('高清素材包校验失败'); }
     if (signal.aborted) { pack.dispose();signal.throwIfAborted(); }
@@ -99,7 +99,7 @@ export class RemoteHdImagePack {
       const reason = error instanceof Error ? error.message : String(error);
       if (!this.disposed) {
         this.options.onError?.(reason);
-        this.notify('重绘包不可用，已使用 xBR · ' + reason);
+        this.notify('重绘包不可用，使用原始像素 · ' + reason);
       }
       return false;
     }).finally(() => { clearTimeout(timer);this.pending = null; });
@@ -137,7 +137,7 @@ export class RemoteHdImagePack {
     const response = await fetchImpl(url, {signal, credentials: 'omit', cache: 'no-cache'});
     if (response.status === 404 || response.status === 410) {
       await response.body?.cancel();this.unavailable = true;
-      if (!this.disposed) this.notify('此版本没有重绘包，已使用 xBR');
+      if (!this.disposed) this.notify('此版本没有重绘包，使用原始像素');
       return false;
     }
     const bytes = await readBytes(response, signal, onProgress);

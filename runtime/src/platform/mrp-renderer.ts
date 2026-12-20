@@ -176,16 +176,12 @@ export class MrpRenderer {
         const entry=this.assets.get(record);
         let source:CanvasImageSource=entry?.canvas??this.patch;
         if(!entry)this.put(this.patch,w,h,record.rgba);
-        // HD replaces matched sprites only. Filtering is an explicit user choice.
-        if(this.wantsHd&&entry?.hdKey){
-          source=this.imagePack?.get(entry.hdKey,[0,0,w,h])?.source??source;
-        }else if(entry&&this.imageMode==='xbr'){
-          const display=displayTexture({
-            source,id:entry.id,region:[0,0,w,h],mode:this.imageMode,scale,
-            protectSmall:this.protectSmall,enhancer:this.enhancer,allowFilter,
-          });
-          if(display)source=display.texture.source;
-        }
+        const display=entry&&displayTexture({
+          source,id:entry.id,region:[0,0,w,h],mode:this.imageMode,scale,
+          protectSmall:this.protectSmall,pack:this.wantsHd?this.imagePack:null,
+          key:entry.hdKey,enhancer:this.enhancer,allowFilter,
+        });
+        if(display)source=display.texture.source;
         if(record.transform){ctx.transform(...record.transform as [number, number, number, number, number, number]);ctx.drawImage(source,-w/2,-h/2,w,h);}
         else ctx.drawImage(source,x,y,w,h);
       }

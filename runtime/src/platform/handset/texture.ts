@@ -24,12 +24,14 @@ type Request = {
 // encoded asset. Look up the reviewed region before applying size heuristics.
 export function displayTexture(request:Request):{texture:Texture;crop?:VisibleCrop}|null {
   const {mode,scale,pack,key,protectSmall,source,id,enhancer}=request;
-  if(mode==='original'||scale<=1)return null;
+  if(scale<=1)return null;
   let region=request.region;
-  if(mode==='hd'&&key&&pack){
-    const texture=pack.get(key,region);
-    if(texture)return {texture};
+  if(mode==='hd'){
+    const texture=key&&pack?.get(key,region);
+    return texture?{texture}:null;
   }
+  // Only an explicit xBR selection may schedule filtering.
+  if(mode!=='xbr')return null;
   let crop:VisibleCrop|undefined;
   if(protectSmall){
     const visible=request.visible?.();

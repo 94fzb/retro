@@ -41,7 +41,7 @@ export function PlayerSettings({settings,platform}:{settings:RuntimeSettingsStor
   return <Form layout="vertical" component="div" className="settings-form">
     {platform!=='nes'&&<>
       <Form.Item label="下次启动分辨率" htmlFor="resolution">
-        <HandsetResolution id="resolution" settings={settings} platform={platform==='java'?'j2me':'mrp'}/>
+        <HandsetResolution id="resolution" settings={settings}/>
       </Form.Item>
       {platform==='java'&&<Form.Item label="下次启动机型" htmlFor="java-profile">
         <Select<RuntimePreferences['j2me']['profile']> id="java-profile" value={j2me.profile}

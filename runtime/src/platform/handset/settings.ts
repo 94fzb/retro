@@ -35,15 +35,29 @@ export function loadDisplayPreferences(initialImageMode: InitialImageMode): Disp
 export interface RuntimePreferences {
   display: DisplayPreferences;
   audio: { volume: number; muted: boolean };
-  j2me: { autoResolution?: boolean; resolution: string; profile: 'auto' | 'generic' | 'nokia'; gameKeyVibration?: boolean };
-  mrp: { autoResolution?: boolean; resolution: string; vibration?: boolean };
+  screen: { resolution: string };
+  j2me: { profile: 'auto' | 'generic' | 'nokia'; gameKeyVibration?: boolean };
+  mrp: { vibration?: boolean };
   nes: { player: number };
 }
 const storageKey = 'retro-runtime:preferences:v1';
-export const phoneResolutions = {
-  j2me: ['128x160','176x208','176x220','240x320','320x240','360x640'],
-  mrp: ['128x160','176x208','176x220','240x320','320x240','240x400','320x480','360x640'],
-};
+export const handsetSizes = ['128x160','176x208','176x220','240x320','320x240','240x400','320x480','360x640'];
+export const phoneResolutions = {j2me: handsetSizes, mrp: handsetSizes};
+
+function readResolution(saved: Record<string, unknown>) {
+  const current = record(saved.screen).resolution;
+  if (typeof current === 'string' && (current === 'auto' || handsetSizes.includes(current))) return current;
+  // Older settings stored one size per platform. An implicit 240x320 was
+  // the old default, and conflicting manual choices have no timestamp.
+  const manual = new Set<string>();
+  for (const legacy of [record(saved.j2me), record(saved.mrp)]) {
+    const {resolution, autoResolution} = legacy;
+    if (typeof resolution !== 'string' || !handsetSizes.includes(resolution)) continue;
+    if (autoResolution === false || (autoResolution === undefined && resolution !== '240x320')) manual.add(resolution);
+  }
+  return manual.size === 1 ? [...manual][0] : 'auto';
+}
+
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
@@ -51,7 +65,7 @@ function readPreferences(value: unknown, imageMode: InitialImageMode): RuntimePr
   // Keep existing Java display choices when upgrading to shared preferences.
   const defaults: RuntimePreferences = {
     display: loadDisplayPreferences(imageMode || 'original'), audio: { volume: 70, muted: false },
-    j2me: { autoResolution:true, resolution: '240x320', profile: 'auto', gameKeyVibration: true }, mrp: { autoResolution:true, resolution: '240x320' }, nes: { player: 1 },
+    screen: { resolution: 'auto' }, j2me: { profile: 'auto', gameKeyVibration: true }, mrp: {}, nes: { player: 1 },
   };
   try {
     const saved = record(value);
@@ -68,13 +82,12 @@ function readPreferences(value: unknown, imageMode: InitialImageMode): RuntimePr
         volume: typeof audio.volume === 'number' && Number.isFinite(audio.volume) && audio.volume >= 0 && audio.volume <= 100 ? audio.volume : 70,
         muted: typeof audio.muted === 'boolean' ? audio.muted : false,
       },
+      screen: { resolution: readResolution(saved) },
       j2me: {
-        autoResolution: typeof j2me.autoResolution==='boolean'?j2me.autoResolution:!phoneResolutions.j2me.includes(String(j2me.resolution))||j2me.resolution==='240x320',
-        resolution: typeof j2me.resolution === 'string' && phoneResolutions.j2me.includes(j2me.resolution) ? j2me.resolution : defaults.j2me.resolution,
         profile: j2me.profile === 'generic' || j2me.profile === 'nokia' ? j2me.profile : 'auto',
         gameKeyVibration: j2me.gameKeyVibration !== false,
       },
-      mrp: { ...(mrp.vibration===true?{vibration:true}:{}), autoResolution: typeof mrp.autoResolution==='boolean'?mrp.autoResolution:!phoneResolutions.mrp.includes(String(mrp.resolution))||mrp.resolution==='240x320', resolution: typeof mrp.resolution === 'string' && phoneResolutions.mrp.includes(mrp.resolution) ? mrp.resolution : defaults.mrp.resolution },
+      mrp: mrp.vibration === true ? {vibration:true} : {},
       nes: { player: nes.player === 2 ? 2 : 1 },
     };
   } catch { return defaults; }
@@ -101,6 +114,12 @@ export function createRuntimeSettings(options: {
   try { saved = JSON.parse(localStorage.getItem(storageKey) || 'null'); }
   catch { stored = false; }
   let state = readPreferences(saved, options.imageMode);
+  // Persist migrations once, without saving host defaults on a first visit.
+  try {
+    if (stored && (saved || localStorage.getItem(displayStorageKey)) && JSON.stringify(saved) !== JSON.stringify(state)) {
+      localStorage.setItem(storageKey, JSON.stringify(state));
+    }
+  } catch { stored = false; }
   const changes = new Set<() => void>();
   const panels = new Set<(section: SettingsSection) => void>();
   const store: RuntimeSettingsStore = {

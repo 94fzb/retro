@@ -37,7 +37,7 @@ test('text replay preserves guest origins, optional font ascent and fixed cells'
   assert.deepEqual(calls,[['Hello',5,23],['W',-1,7,8],['中',7,7,16],['i',23,7,8],['g',12,1]]);
 });
 
-test('reviewed textures precede filtering for full images and clipped Java atlases',()=>{
+test('HD misses preserve originals and only xBR filters full images or clipped Java atlases',()=>{
   const texture={source:{},factor:4};
   let lookups=0,filters=0,crops=0;
   const request={
@@ -55,10 +55,14 @@ test('reviewed textures precede filtering for full images and clipped Java atlas
   assert.equal(crops+filters,0);
   assert.equal(displayTexture({...request,key:null,visible:undefined}),null);
   assert.equal(filters,0);
-  assert.deepEqual(displayTexture({...request,key:null})?.crop?.region,[0,0,8,8]);
+  assert.equal(displayTexture({...request,key:null}),null);
+  assert.equal(displayTexture({...request,pack:null,protectSmall:false}),null);
+  assert.equal(displayTexture({...request,mode:'unknown'}),null);
+  assert.equal(crops+filters,0);
+  assert.deepEqual(displayTexture({...request,mode:'xbr'})?.crop?.region,[0,0,8,8]);
   assert.equal(filters,1);
   assert.equal(displayTexture({...request,mode:'xbr',protectSmall:false,allowFilter:()=>false}),null);
   assert.equal(filters,1);
-  assert.equal(displayTexture({...request,key:null,visible:undefined,protectSmall:false})?.texture,texture);
+  assert.equal(displayTexture({...request,mode:'xbr',visible:undefined,protectSmall:false})?.texture,texture);
   assert.equal(filters,2);
 });

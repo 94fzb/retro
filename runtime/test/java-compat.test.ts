@@ -99,17 +99,19 @@ test('the plugin and standalone loader use manual, package, then host dimensions
   assert.equal((await resolveHandsetScreen('j2me',jar,settings.getSnapshot(),{
     ...options,jad:'MIDlet-Screen-Size: 132x176',
   })).resolution,'132x176');
-  settings.update('j2me',{autoResolution:false,resolution:'128x160'});
+  settings.update('screen',{resolution:'128x160'});
   assert.equal((await resolveHandsetScreen('j2me',jar,settings.getSnapshot(),options)).resolution,'128x160');
   const mrp=app(176,208);
+  assert.equal((await resolveHandsetScreen('mrp',mrp,settings.getSnapshot(),options)).resolution,'128x160');
+  settings.update('screen',{resolution:'auto'});
   const declared=await resolveHandsetScreen('mrp',mrp,settings.getSnapshot(),options);
   assert.equal(declared.resolution,'176x208');
   assert.equal(declared.allowResize,false);
-  settings.update('mrp',{autoResolution:false,resolution:'240x320'});
+  settings.update('screen',{resolution:'240x320'});
   const manual=await resolveHandsetScreen('mrp',mrp,settings.getSnapshot(),options);
   assert.equal(manual.resolution,'240x320');
   assert.equal(manual.allowResize,false);
-  settings.update('mrp',{autoResolution:true});
+  settings.update('screen',{resolution:'auto'});
   assert.deepEqual(await resolveHandsetScreen('mrp',mrp,settings.getSnapshot(),options),declared);
   const fallback=await resolveHandsetScreen('mrp',app(),settings.getSnapshot(),options);
   assert.equal(fallback.resolution,'320x240');
@@ -157,12 +159,22 @@ test('Java starts in automatic mode and explicit overrides survive reopening set
     },
   });
   try {
+    for(const [j2me,mrp,expected] of [
+      [{resolution:'176x208'}, {}, '176x208'],
+      [{autoResolution:true,resolution:'320x240'}, {autoResolution:false,resolution:'240x320'}, '240x320'],
+      [{resolution:'320x240'}, {resolution:'320x240'}, '320x240'],
+      [{resolution:'320x240'}, {resolution:'240x400'}, 'auto'],
+    ]){
+      saved.set('retro-runtime:preferences:v1',JSON.stringify({j2me,mrp}));
+      assert.equal(createRuntimeSettings().getSnapshot().screen.resolution,expected);
+    }
+    saved.clear();
     const settings = createRuntimeSettings();
-    assert.equal(settings.getSnapshot().j2me.autoResolution, true);
-    settings.update('j2me', { autoResolution: false, resolution: '240x320' });
-    assert.equal(createRuntimeSettings().getSnapshot().j2me.autoResolution, false);
-    settings.update('j2me', { autoResolution: true });
-    assert.equal(createRuntimeSettings().getSnapshot().j2me.autoResolution, true);
+    assert.equal(settings.getSnapshot().screen.resolution, 'auto');
+    settings.update('screen', { resolution: '240x320' });
+    assert.equal(createRuntimeSettings().getSnapshot().screen.resolution, '240x320');
+    settings.update('screen', { resolution:'auto' });
+    assert.equal(createRuntimeSettings().getSnapshot().screen.resolution, 'auto');
   } finally {
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
     else Reflect.deleteProperty(globalThis, 'localStorage');

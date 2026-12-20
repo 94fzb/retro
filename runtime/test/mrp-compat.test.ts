@@ -199,9 +199,9 @@ test('MRP declares dimensions before inferring from a complete indexed cover', (
   pkg.files.set('cover.png', cover.slice(0, -1));
   assert.equal(mrpScreen(pkg), undefined);
   const settings = createRuntimeSettings();
-  assert.equal(settings.getSnapshot().mrp.autoResolution, true);
-  settings.update('mrp', {autoResolution:false, resolution:'240x400'});
-  assert.deepEqual(settings.getSnapshot().mrp, {autoResolution:false, resolution:'240x400'});
+  assert.equal(settings.getSnapshot().screen.resolution, 'auto');
+  settings.update('screen', {resolution:'240x400'});
+  assert.deepEqual(settings.getSnapshot().screen, {resolution:'240x400'});
 });
 
 test('oversize native clears cannot overwrite the next allocation', async () => {
