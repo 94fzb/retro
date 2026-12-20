@@ -263,9 +263,16 @@ export class MrpVM {
     // SDK digit atlases may encode the same linear offset with a negative column.
     if(stride>0&&sx<0&&sy>=0){
       const offset=sy*stride+sx;
-      if(offset>=0){sx=offset%stride;sy=Math.floor(offset/stride);}
+      if(offset>=0){
+        sx=offset%stride;sy=Math.floor(offset/stride);
+        if(sx+w>stride)throw new Error('MRP 位图源尺寸无效');
+      }
     }
-    if(stride<=0||sx<0||sy<0||sx+w>stride)throw new Error('MRP 位图源尺寸无效');
+    // Some SDKs pass the destination clip width for a narrower source strip.
+    // Clip to the source row and keep the destination aligned with its pixels.
+    if(stride<=0||sy<0||sx>=stride||sx+w<=0)throw new Error('MRP 位图源尺寸无效');
+    if(sx<0){x-=sx;w+=sx;sx=0;}
+    w=Math.min(w,stride-sx);
     const c=this.cpu;c.range(address,((sy+h-1)*stride+sx+w)*2);
     const left=Math.max(0,x),top=Math.max(0,y),width=Math.max(0,Math.min(this.width,x+w)-left),height=Math.max(0,Math.min(this.height,y+h)-top);
     const record=this.displayList.prepare({kind:'bitmap',x:left,y:top,width,height,rgba:new Uint8ClampedArray(width*height*4)},left,top,width,height);

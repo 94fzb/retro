@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { RAM_BASE } from '../src/core/mrp/cpu';
+import { MrpVM } from '../src/core/mrp/vm';
+import { MrpDisplayList } from '../src/core/mrp/text-display';
+const wasm = readFile(new URL('../src/core/mrp/arm.wasm', import.meta.url));
+test('clip source strips without crossing rows or shifting the visible pixels', async () => {
+  const vm = await MrpVM.create(await wasm);
+  vm.width = 3;
+  vm.height = 2;
+  vm.framebuffer = RAM_BASE + 128;
+  vm.displayList = new MrpDisplayList(vm.cpu, vm.framebuffer, 3, 2);
+  for (let i = 0; i < 6; i++) vm.cpu.u16(RAM_BASE + i * 2, i + 1);
+  const pixels = () => Array.from({length:6}, (_, i) => vm.cpu.u16(vm.framebuffer + i * 2));
+  vm.bitmap(RAM_BASE, 0, 0, 3, 2, 2, 0, -1, 0, 2);
+  assert.deepEqual(pixels(), [0,1,2,0,3,4]);
+  vm.bitmap(RAM_BASE, 0, 0, 3, 2, 2, 0, 0, 0, 2);
+  assert.deepEqual(pixels(), [1,2,2,3,4,4]);
+  assert.throws(() => vm.bitmap(0, 0, 0, 3, 2, 2, 0, 0, 0, 2));
+  assert.throws(() => vm.bitmap(RAM_BASE, 0, 0, 3, 2, 2, 0, 2, 0, 2), /尺寸/);
+});
