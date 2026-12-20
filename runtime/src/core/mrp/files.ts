@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import type {SplitPak} from './split-pak.js';
 const MAX_FILE=8*1024*1024,MAX_TOTAL=32*1024*1024,MAX_ENTRIES=512;
 let gbkCharacters: Map<any, any>;
 export function encodeMrpFilename(text: string){
@@ -45,6 +46,10 @@ export class MrpFiles {
   declare mounted: Map<any, any>;
   declare next: number;
   declare cwd: string;
+  private resourceDirectory?: string;
+  private get directories() {
+    return this.resourceDirectory ? [...this.data.directories, this.resourceDirectory] : this.data.directories;
+  }
 
   constructor(saved: any,store: MrpFiles['store']=async()=>{},log: MrpFiles['log']=()=>{}){this.data=validateMrpSave(saved);this.store=store;this.log=log;this.handles=new Map();this.searches=new Map();this.mounted=new Map();this.next=1;this.cwd='';}
   resolve(name: string){
@@ -52,18 +57,18 @@ export class MrpFiles {
     const full=mrpPath(!absolute&&this.cwd?this.cwd+(path?'/'+path:''):path);
     // FAT-style lookup. Keep existing spelling on disk and leave the archive
     // index, script strings and non-ASCII characters untouched.
-    if(!full||this.mounted.has(full)||Object.hasOwn(this.data.files,full)||this.data.directories.includes(full))return full;
+    if(!full||this.mounted.has(full)||Object.hasOwn(this.data.files,full)||this.directories.includes(full))return full;
     const fold=(s:string)=>s.replace(/[A-Z]/g,c=>c.toLowerCase());
     let resolved='';
     for(const component of full.split('/')){
       const candidate=resolved?resolved+'/'+component:component;
-      if(this.data.directories.includes(candidate)||Object.hasOwn(this.data.files,candidate)||this.mounted.has(candidate)){
+      if(this.directories.includes(candidate)||Object.hasOwn(this.data.files,candidate)||this.mounted.has(candidate)){
         resolved=candidate;
         continue;
       }
       const prefix=resolved?resolved+'/':'';
       const key=fold(component);
-      const matches=new Set([...this.data.directories,...Object.keys(this.data.files),...this.mounted.keys()]
+      const matches=new Set([...this.directories,...Object.keys(this.data.files),...this.mounted.keys()]
         .filter(name=>name.startsWith(prefix)&&fold(name.slice(prefix.length))===key));
       if(matches.size>1)throw new Error('MRP 文件名大小写不唯一');
       resolved=matches.values().next().value??candidate;
@@ -74,27 +79,51 @@ export class MrpFiles {
   changeDirectory(name: string){
     if(/^[a-z](?::|$)/i.test(name)&&!/^c(?::|$)/i.test(name))return -1;
     const path=/^c:?$/i.test(name)?'':this.resolve(name);
-    if(path&&!this.data.directories.includes(path))return -1;this.cwd=path;return 0;
+    if(path&&!this.directories.includes(path))return -1;this.cwd=path;return 0;
   }
   get diskSpace(){const used=Object.values(this.data.files).reduce((total,bytes)=>total+bytes.length,0);return {total:MAX_TOTAL,free:MAX_TOTAL-used};}
   list(name: string){
-    const directory=this.resolve(name);if(directory&&!this.data.directories.includes(directory))return null;
+    const directory=this.resolve(name);if(directory&&!this.directories.includes(directory))return null;
     const prefix=directory?directory+'/':'';
-    return [...new Set([...this.data.directories,...Object.keys(this.data.files),...this.mounted.keys()].filter(p=>p.startsWith(prefix)&&p!==directory).map(p=>p.slice(prefix.length).split('/')[0]))].sort();
+    return [...new Set([...this.directories,...Object.keys(this.data.files),...this.mounted.keys()].filter(p=>p.startsWith(prefix)&&p!==directory).map(p=>p.slice(prefix.length).split('/')[0]))].sort();
   }
   findStart(name: string){const entries=this.list(name);if(!entries?.length||this.searches.size>=64)return -1;const id=this.next++;this.searches.set(id,{entries,index:0});return id;}
   findName(id: number){const search=this.searches.get(id);return search?.entries[search.index]??null;}
   findAdvance(id: number){const search=this.searches.get(id);if(search)search.index++;}
   findStop(id: number){return this.searches.delete(id)?0:-1;}
-  mount(name: string,bytes: Uint8Array<ArrayBuffer>){name=mrpPath(name);if(!name||this.data.directories.includes(name))throw new Error("MRP 挂载路径无效");this.mounted.set(name,new Uint8Array(bytes));}
+  mount(name: string,bytes: Uint8Array<ArrayBuffer>){name=mrpPath(name);if(!name||this.directories.includes(name))throw new Error("MRP 挂载路径无效");this.mounted.set(name,new Uint8Array(bytes));}
+  mountResource({folder, name, bytes}: SplitPak) {
+    if (this.resourceDirectory || !/^[a-z0-9_-]{1,8}$/i.test(folder) || !/^[a-z0-9_-]{1,8}\.pak$/i.test(name) ||
+        !bytes.length || bytes.length > MAX_FILE || mrpPath(folder) !== folder) return false;
+    const same = (a: string, b: string) => a.replace(/[A-Z]/g, c => c.toLowerCase()) === b.toLowerCase();
+    const dirs = this.data.directories.filter(d => same(d, folder));
+    if (dirs.length > 1) return false;
+    const target = (dirs[0] ?? folder) + '/' + name;
+    // Existing saves, directories and mounted files always win, including
+    // a conflicting parent file and ambiguous legacy FAT spellings.
+    if ([...Object.keys(this.data.files), ...this.mounted.keys()].some(x => same(x, folder) || same(x, target)) ||
+        this.data.directories.some(x => same(x, target))) return false;
+    this.mount(target, bytes);
+    if (!dirs.length) this.resourceDirectory = folder;
+    return true;
+  }
   async commit(next: any){
-    try{const valid=validateMrpSave(next);await this.store(valid);this.data=valid;return true;}
+    try{
+      // Materialize a virtual parent only when a real save needs it. The
+      // archive itself never enters the save, even on unrelated writes.
+      const dir=this.resourceDirectory;
+      if(dir && [...next.directories,...Object.keys(next.files)].some(x=>x.startsWith(dir+'/')))
+        next={...next,directories:[...next.directories,dir]};
+      const valid=validateMrpSave(next);await this.store(valid);this.data=valid;
+      if(dir && valid.directories.includes(dir))this.resourceDirectory=undefined;
+      return true;
+    }
     catch(e){this.log('MRP 文件保存失败：'+((e instanceof Error ? e.message : String(e))||e));return false;}
   }
   async rename(from: string,to: string){
     const source=this.resolve(from),target=this.resolve(to);
     if(!target||!Object.hasOwn(this.data.files,source)||this.mounted.has(source)||this.mounted.has(target)
-      ||this.data.directories.includes(target)||[...this.handles.values()].some(h=>h.name===source||h.name===target))return -1;
+      ||this.directories.includes(target)||[...this.handles.values()].some(h=>h.name===source||h.name===target))return -1;
     if(source===target)return 0;
     if(Object.hasOwn(this.data.files,target))return -1;
     const files={...this.data.files,[target]:this.data.files[source]};
@@ -102,7 +131,7 @@ export class MrpFiles {
     return await this.commit({...this.data,files})?0:-1;
   }
   async open(name: string,mode: number){
-    name=this.resolve(name);if(!name||this.handles.size>=64||this.data.directories.includes(name)||![1,2,4].includes(mode&7)||mode&~63)return 0;
+    name=this.resolve(name);if(!name||this.handles.size>=64||this.directories.includes(name)||![1,2,4].includes(mode&7)||mode&~63)return 0;
     if(this.mounted.has(name)){if((mode&7)!==1)return 0;const id=this.next++;this.handles.set(id,{name,position:0,read:true,write:false,mounted:this.mounted.get(name)});return id;}
     // Some SDKs alias SHARD and RECREATE to bit 16. Never truncate
     // a read-only open, mounted package or file held by another handle.
@@ -124,7 +153,7 @@ export class MrpFiles {
   }
   seek(id: number,offset: number,whence: number){const h=this.handles.get(id);if(!h||!Number.isInteger(offset)||!Number.isInteger(whence)||whence<0||whence>2)return -1;const pos=(whence===0?0:whence===1?h.position:h.mounted?.length||this.data.files[h.name]?.length||0)+offset;if(pos<0||pos>Math.max(MAX_FILE,h.mounted?.length||0))return -1;h.position=pos;return 0;}
   close(id: number){return this.handles.delete(id)?0:-1;}
-  info(name: string){name=this.resolve(name);return !name||this.data.directories.includes(name)?2:this.mounted.has(name)||Object.hasOwn(this.data.files,name)?1:8;}
+  info(name: string){name=this.resolve(name);return !name||this.directories.includes(name)?2:this.mounted.has(name)||Object.hasOwn(this.data.files,name)?1:8;}
   length(name: string){name=this.resolve(name);return this.mounted.get(name)?.length??this.data.files[name]?.length??-1;}
   async remove(name: string,directory=false){
     name=this.resolve(name);if(this.mounted.has(name))return -1;if([...this.handles.values()].some(h=>h.name===name))return -1;

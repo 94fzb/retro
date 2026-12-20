@@ -40,7 +40,7 @@ export async function readMrp(input: Iterable<number>,{verifyCrc=true}={}){
   if(begin<240||begin>end||end>declared)throw new Error('MRP 索引范围无效或使用尚未支持的旧包格式');
 
   if(checksum&&!validCrc){if(verifyCrc)throw new Error('MRP CRC32 校验失败');warnings.push('MRP 包头 CRC32 不一致；继续按文件索引读取，请核对软件来源。');}
-  const entries=[],names=new Set();let p=begin;
+  const entries=[],names=new Set<string>(),duplicates=new Set<string>();let p=begin;
   while(p<end){
     if(entries.length>=MAX_FILES||p+4>end)throw new Error('MRP 文件索引无效');
     const length=u32(p);p+=4;
@@ -49,7 +49,7 @@ export async function readMrp(input: Iterable<number>,{verifyCrc=true}={}){
     if(nul<1||nul<length-2)throw new Error('MRP 资源名称无效');
     const name=cstring(bytes.subarray(p,p+length));p+=length;
     if(!name||/[\x00-\x1f\\]/.test(name)||name.startsWith('/')||name.split('/').some(s=>!s||s==='.'||s==='..'))throw new Error('MRP 资源路径无效或重复：'+name);
-    if(names.has(name))warnings.push('MRP 存在重复资源，使用首个索引：'+name);
+    if(names.has(name)){duplicates.add(name);warnings.push('MRP 存在重复资源，使用首个索引：'+name);}
     names.add(name);
     const offset=u32(p),size=u32(p+4);p+=12;
     if(offset<end||offset>declared||size>declared-offset)throw new Error('MRP 资源越界：'+name);
@@ -61,7 +61,7 @@ export async function readMrp(input: Iterable<number>,{verifyCrc=true}={}){
   for(let i=1;i<ranges.length;i++)if(ranges[i-1].offset+ranges[i-1].size>ranges[i].offset)throw new Error('MRP 资源范围重叠');
   const files=new Map();let expanded=0;
   for(const e of entries){if(files.has(e.name))continue;let data;try{data=await unpack(bytes.subarray(e.offset,e.offset+e.size),MAX_EXPANDED_BYTES-expanded);}catch(error){throw new Error('MRP 资源解压或校验失败：'+e.name+'（'+(error instanceof Error ? error.message || error.name : String(error))+'）',{cause:error});}expanded+=data.length;files.set(e.name,data);}
-  return {files,warnings,name:cstring(bytes.subarray(28,52)),vendor:cstring(bytes.subarray(88,128)),description:cstring(bytes.subarray(128,192)),appId:u32(68),version:u32(72),width:view.getUint16(204,true),height:view.getUint16(206,true),platform:bytes[208]};
+  return {files,warnings,duplicates,packageFilename:cstring(bytes.subarray(16,28)),name:cstring(bytes.subarray(28,52)),vendor:cstring(bytes.subarray(88,128)),description:cstring(bytes.subarray(128,192)),appId:u32(68),version:u32(72),width:view.getUint16(204,true),height:view.getUint16(206,true),platform:bytes[208]};
 }
 
 // SDK loaders also construct compact sequential MRPG buffers in guest RAM:
