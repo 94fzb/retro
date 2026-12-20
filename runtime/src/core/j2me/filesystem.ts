@@ -68,22 +68,31 @@ export function installFileSystem(vm: VM,files={},ringtones: any){
     const match=Object.keys(mounted.files).find(name=>name.toUpperCase()===path.toUpperCase());
     return match??(canonical(parentPath(path))+'/'+fileName(path));
   }
+  // SEMC javaapp: is private to the installed MIDlet suite. Never redirect
+  // its writes to a handset's shared SD card.
+  const appRoot=FILE_ROOT+'/.javaapp';
   const parse=(value: string)=>{
     const raw=str(value),query=raw.indexOf('?');
     const preview=volume && ['?drm=preview','?drm=dec+play+preview'].includes(raw.slice(query));
     const locator=preview?raw.slice(0,query):raw;
     const match=/^file:\/\/(?:localhost)?(\/.*)$/i.exec(locator);if(!match)vm.raise('javax/microedition/io/ConnectionNotFoundException','Only local virtual file URLs are supported');
     let parts;try{parts=match[1].replace(/\/$/,'').slice(1).split('/').map(decodeURIComponent);}catch{vm.raise('java/lang/IllegalArgumentException','Invalid file URL escape');}
-    const drive=(volume && /^c:$/i.test(parts[0]) || (volume||shared) && /^e:$/i.test(parts[0]))?parts[0].toUpperCase():null;
+    const app=/^javaapp:$/i.test(parts[0]);
+    if(app&&shared)io('Private application storage is unavailable on the shared card');
+    const drive=app?'javaapp:':(volume && /^c:$/i.test(parts[0]) || (volume||shared) && /^e:$/i.test(parts[0]))?parts[0].toUpperCase():null;
     if(drive)parts.shift();
     if(/[?#]/.test(match[1])||parts.some(p=>!validFileName(p))||match[1].length>3072)vm.raise('java/lang/IllegalArgumentException','Invalid file URL path');
-    const root=drive==='C:'?'/C:':FILE_ROOT;
+    const root=app?appRoot:drive==='C:'?'/C:':FILE_ROOT;
+    if(app){
+      if(vm.files[root]&&!vm.files[root].directory)io('Private application storage is not a directory');
+      vm.files[root]??={directory:true,hidden:true,readable:true,writable:true,modified:0};
+    }
     const path=drive?[root,...parts].join('/'):'/'+parts.join('/');if(!drive && path!==FILE_ROOT&&!path.startsWith(FILE_ROOT+'/'))vm.raise('javax/microedition/io/ConnectionNotFoundException','Unknown virtual memory card');
     if(preview && (drive!=='C:' || !vm.files[path]?.load))io('No unprotected tone at this path');
     if(path.length>1024)vm.raise('java/lang/IllegalArgumentException','File path is too long');return {path:canonical(path),drive,directoryHint:match[1].endsWith('/')};
   };
   vm.openFile=(url: string,access=3)=>after(()=>withCard(()=>{if(![1,2,3].includes(access))vm.raise('java/lang/IllegalArgumentException');return {...O(F),...parse(url),mode:access,closed:false};}));
-  const rootOf=(s: any)=>s.drive==='C:'?'/C:':FILE_ROOT;
+  const rootOf=(s: any)=>s.drive==='javaapp:'?appRoot:s.drive==='C:'?'/C:':FILE_ROOT;
   const devicePath=(s: any)=>s.drive?'/'+s.drive+s.path.slice(rootOf(s).length):s.path;
   const url=(s: any)=>'file://'+devicePath(s).split('/').map((part: any,i: number)=>i===1 && s.drive?s.drive:encodeURIComponent(part)).join('/')+((vm.files[s.path]?.directory??s.directoryHint)?'/':'');
   const enumerate=(values: any[])=>({...O('java/util/Enumeration'),data:values,pos:0});
@@ -115,11 +124,11 @@ export function installFileSystem(vm: VM,files={},ringtones: any){
   const invalidate=(items: any[])=>{for(const stream of items){stream.closed=true;stream.buffer=null;stream.snapshot=null;streams.delete(stream);}};
   const staged=(items: any[])=>{const next={...vm.files};for(const stream of items)if(stream.writeBytes&&stream.dirty){const old=next[stream.path];if(!old||old.directory)io('Output target no longer exists');next[stream.path]={...old,data:stream.buffer.slice(0,stream.length),modified:Math.max(0,Math.trunc(vm.clock))};}return next;};
   N(F,'delete','()V',s=>{
-    const n=node(s,true);if(s.path===FILE_ROOT)io('Cannot delete memory card root');if(n.directory&&Object.keys(vm.files).some(p=>p.startsWith(s.path+'/')))io('Directory is not empty');
+    const n=node(s,true);if(s.path===rootOf(s))io('Cannot delete memory card root');if(n.directory&&Object.keys(vm.files).some(p=>p.startsWith(s.path+'/')))io('Directory is not empty');
     const items=active(s.path),next=staged(items);delete next[s.path];return commit(next,()=>invalidate(items));
   });
   N(F,'rename','(Ljava/lang/String;)V',(s,[name])=>{
-    node(s,true);name=leaf(name);if(s.path===FILE_ROOT)io('Cannot rename memory card root');const dest=parentPath(s.path)+'/'+name;if(vm.files[dest])io('Destination already exists');
+    node(s,true);name=leaf(name);if(s.path===rootOf(s))io('Cannot rename memory card root');const dest=parentPath(s.path)+'/'+name;if(vm.files[dest])io('Destination already exists');
     const items=active(s.path),next=staged(items),original=s.path;
     for(const path of Object.keys(next))if(path===original||path.startsWith(original+'/')){const moved=dest+path.slice(original.length);if(moved.length>1024)io('File path is too long');next[moved]=next[path];delete next[path];}
     return commit(next,()=>{invalidate(items);s.path=dest;});

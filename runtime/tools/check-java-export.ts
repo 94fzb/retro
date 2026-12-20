@@ -33,9 +33,38 @@ try {
   });
   await page.addInitScript('globalThis.__name = fn => fn');
   await page.goto('https://local.test/');
+  // Replay the original failure steps. Timings are relative to worker readiness.
+  // Frame counters are diagnostic only. A reviewer must still verify each screen.
+  const paths = new Map<string, number[][]>();
+  for (const id of [
+    'owoemu-151',
+    'owoemu-157',
+    'owoemu-1169',
+    'fantasy-warring-states',
+    'fantasy-warring-states-2',
+    'castlevania-rpg-blood-summon',
+  ])
+    paths.set(id, [
+      [12500, id.startsWith('owoemu') ? -7 : -5],
+      [17500, -5],
+    ]);
+  for (const id of ['tiangua-fumolu-2', 'owoemu-575', 'owoemu-2686']) paths.set(id, [[4700, -6]]);
+  paths.set('owoemu-2056', [
+    [8200, -6],
+    [13500, -5],
+    [17400, -5],
+    [21200, -5],
+    [24700, -5],
+    [27700, -5],
+  ]);
+  const replay = process.argv.includes('--replay');
   const ids = rows
     .map((r) => r[1])
-    .filter((id) => process.argv.length === 3 || process.argv.slice(3).includes(id));
+    .filter((id) =>
+      replay
+        ? paths.has(id) && (process.argv.length === 4 || process.argv.slice(4).includes(id))
+        : process.argv.length === 3 || process.argv.slice(3).includes(id)
+    );
   const pool = async () => {
     while (ids.length) {
       const id = ids.shift()!;
@@ -44,7 +73,9 @@ try {
         height: 320,
       };
       const result = await page.evaluate(
-        async ({ worker, id, width, height }) => {
+        async ({ worker, id, width, height, steps }) => {
+          const checkpoints: number[] = [];
+          const pending: number[] = [];
           const bytes = await (await fetch('/' + id + '.jar')).arrayBuffer();
           const w = new Worker('/' + worker, { type: 'module' });
           let frames = 0,
@@ -53,8 +84,9 @@ try {
           return new Promise((resolve) => {
             const finish = (status: string, message = '') => {
               clearTimeout(timer);
+              pending.forEach((t) => clearTimeout(t));
               w.terminate();
-              resolve({ id, width, height, status, ready, frames, message, last });
+              resolve({ id, width, height, checkpoints, status, ready, frames, message, last });
             };
             let timer = setTimeout(() => finish('timeout'), 20000);
             w.onerror = (e) => finish('error', e.message);
@@ -62,7 +94,21 @@ try {
               if (d.type === 'ready') {
                 ready = true;
                 clearTimeout(timer);
-                timer = setTimeout(() => finish('observed'), 3000);
+                for (const [ms, key] of steps) {
+                  pending.push(
+                    window.setTimeout(() => {
+                      checkpoints.push(frames);
+                      w.postMessage({ type: 'input', key, pressed: true });
+                    }, ms)
+                  );
+                  pending.push(
+                    window.setTimeout(() => w.postMessage({ type: 'input', key, pressed: false }), ms + 110)
+                  );
+                }
+                timer = setTimeout(
+                  () => finish(steps.length ? 'review' : 'observed'),
+                  steps.length ? steps[steps.length - 1][0] + 10000 : 3000
+                );
               }
               if (d.type === 'error' || d.type === 'exited') finish(d.type, d.message);
               if (d.type === 'frame' || d.type === 'ui') frames++;
@@ -73,7 +119,7 @@ try {
             w.postMessage({ type: 'load', bytes, width, height }, [bytes]);
           });
         },
-        { id, worker, width, height }
+        { id, worker, width, height, steps: replay ? paths.get(id)! : [] }
       );
       console.log(JSON.stringify(result));
     }

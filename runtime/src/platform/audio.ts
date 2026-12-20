@@ -79,7 +79,7 @@ export class AudioEngine {
           p.song={kind:'encoded',bytes};
         }else{
           p.song=parseAudio(data);
-          if(p.song.kind==='encoded')p.format='AAC';
+          if(p.song.kind==='encoded')p.format=data.type==='audio/amr'?'AMR':'AAC';
         }
         this.status();return;
       }

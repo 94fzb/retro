@@ -55,7 +55,10 @@ export function installLibrary(vm: VM) {
     yield {initialize:s.name};const object=O(s.name);yield {self:object,name:'<init>',desc:'()V'};return object;
   })());
   N('java/lang/Class','getResourceAsStream','(Ljava/lang/String;)Ljava/io/InputStream;',(s,[v])=>{
-    const path=str(v),prefix=s.name.slice(0,s.name.lastIndexOf('/')+1),data=vm.jar.files.get(path.startsWith('/')?path.slice(1):prefix+path);
+    const path=str(v),prefix=s.name.slice(0,s.name.lastIndexOf('/')+1);
+    const name=path.startsWith('/')?path.slice(1):prefix+path;
+    // Some localized suites use different case for a locale key and its resource.
+    const data=vm.jar.files.get(name)??(/^[a-z]{2}-[A-Z]{2}$/.test(name)?vm.jar.files.get(name.toLowerCase()):undefined);
     return data?{...O('java/io/ByteArrayInputStream'),data:Array.from(data),pos:0}:null;
   });
   N('java/lang/System','currentTimeMillis','()J',()=>BigInt(Math.floor(vm.clock)),true);
@@ -190,11 +193,47 @@ export function installLibrary(vm: VM) {
   N('java/util/Stack','peek','()Ljava/lang/Object;',s=>{if(!s.data.length)vm.raise('java/util/EmptyStackException');return s.data.at(-1);});
   const H='java/util/Hashtable',key=(v: any)=>vm.nameOf(v)==='java/lang/String'?'s:'+str(v):['java/lang/Byte','java/lang/Short','java/lang/Integer','java/lang/Long','java/lang/Character'].includes(vm.nameOf(v))?v.className+':'+v.value:v;
   for(const desc of ['()V','(I)V'])N(H,'<init>',desc,(s,[capacity=11])=>{if(capacity<0)vm.raise('java/lang/IllegalArgumentException');s.map=new Map();});
-  N(H,'get','(Ljava/lang/Object;)Ljava/lang/Object;',(s,[k])=>s.map.get(key(vm.nonnull(k)))?.value??null);
-  N(H,'put','(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;',(s,[k,v])=>{const old=s.map.get(key(vm.nonnull(k)));s.map.set(key(k),{key:k,value:vm.nonnull(v)});return old?.value??null;});
-  N(H,'containsKey','(Ljava/lang/Object;)Z',(s,[k])=>s.map.has(key(vm.nonnull(k)))?1:0);
-  N(H,'clear','()V',s=>s.map.clear());N(H,'isEmpty','()Z',s=>s.map.size?0:1);
-  N(H,'remove','(Ljava/lang/Object;)Ljava/lang/Object;',(s,[k])=>{const id=key(vm.nonnull(k)),old=s.map.get(id);s.map.delete(id);return old?.value??null;});
+  // Object keys can implement value semantics in guest bytecode. Keep the
+  // string/boxed-number fast path, and dispatch both methods for other keys.
+  function access(table:any,k:any,operation:string,value?:any){
+    const direct=key(vm.nonnull(k));
+    if(operation==='put')vm.nonnull(value);
+    function finish(id:any,hash?:number){
+      const old=table.map.get(id);
+      if(operation==='containsKey')return old?1:0;
+      if(operation==='put'){
+        if(old){const previous=old.value;old.value=value;return previous;}
+        table.map.set(id,{key:k,value,hash});
+        if(hash!==undefined){
+          table.buckets??=new Map();
+          if(!table.buckets.has(hash))table.buckets.set(hash,new Set());
+          table.buckets.get(hash).add(id);
+        }
+      }else if(operation==='remove'&&old){
+        table.map.delete(id);
+        if(hash!==undefined){
+          const bucket=table.buckets.get(hash);
+          bucket.delete(id);if(!bucket.size)table.buckets.delete(hash);
+        }
+      }
+      return old?.value??null;
+    }
+    if(typeof direct==='string')return finish(direct);
+    return (function*():Generator<any,any,any>{
+      const hash=yield {self:k,name:'hashCode',desc:'()I',args:[]};
+      const bucket=table.buckets?.get(hash);
+      if(bucket)for(const id of bucket){
+        const entry=table.map.get(id);
+        if(entry&&(entry.key===k||(yield {self:entry.key,name:'equals',desc:'(Ljava/lang/Object;)Z',args:[k]})))return finish(id,hash);
+      }
+      return operation==='put'?finish({},hash):operation==='containsKey'?0:null;
+    })();
+  }
+  for(const op of ['get','put','containsKey','remove']){
+    const desc=op==='put'?'(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;':op==='containsKey'?'(Ljava/lang/Object;)Z':'(Ljava/lang/Object;)Ljava/lang/Object;';
+    N(H,op,desc,(s,[k,v])=>access(s,k,op,v));
+  }
+  N(H,'clear','()V',s=>{s.map.clear();s.buckets?.clear();});N(H,'isEmpty','()Z',s=>s.map.size?0:1);
   N(H,'size','()I',s=>s.map.size);
   N(H,'keys','()Ljava/util/Enumeration;',s=>({...O('java/util/Enumeration'),data:[...s.map.values()].map(e=>e.key),pos:0}));
   N(H,'elements','()Ljava/util/Enumeration;',s=>({...O('java/util/Enumeration'),data:[...s.map.values()].map(e=>e.value),pos:0}));

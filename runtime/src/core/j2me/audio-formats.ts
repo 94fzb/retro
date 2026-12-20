@@ -4,7 +4,7 @@ import {parseNokiaTone} from './nokia-tone.js';
 export const MIDI_TYPES=['audio/midi','audio/x-midi','audio/mid','audio/sp-midi'];
 export const WAV_TYPES=['audio/wav','audio/x-wav','audio/wave'];
 export const AAC_TYPES=['audio/aac','audio/aacp','audio/x-aac'];
-export const AUDIO_TYPES=[...MIDI_TYPES,...WAV_TYPES,...AAC_TYPES];
+export const AUDIO_TYPES=[...MIDI_TYPES,...WAV_TYPES,...AAC_TYPES,'audio/amr'];
 
 // ADTS declares sample rate and raw data blocks for each AAC frame.
 function parseAdts(bytes: Uint8Array<ArrayBuffer>){
@@ -66,10 +66,26 @@ export function parseWave(input: Uint8Array<ArrayBuffer>,{decode=true}={}){
   return song;
 }
 
+// RFC 4867 single-channel AMR-NB storage. Each frame spans 20 ms.
+// Actual decoding remains with Web Audio, as for other compressed clips.
+export function parseAmr(bytes:Uint8Array<ArrayBuffer>){
+  if(bytes.length<=6||String.fromCharCode(...bytes.subarray(0,6))!=='#!AMR\n')throw Error('无效的 AMR 文件头');
+  const lengths=[12,13,15,17,19,20,26,31,5,6,5,5,-1,-1,-1,0];
+  let frames=0;
+  for(let offset=6;offset<bytes.length;){
+    const header=bytes[offset++],length=lengths[(header>>3)&15];
+    if((header&0x83)||length<0||offset+length>bytes.length)throw Error('无效的 AMR 帧');
+    offset+=length;
+    if(++frames>180000)throw Error('AMR 音频过长');
+  }
+  return {kind:'encoded',bytes,duration:frames/50};
+}
+
 export function parseAudio({bytes,type='audio/midi',tone}: {bytes?: Uint8Array<ArrayBuffer>; type?: string; tone?: {frequency:number;duration:number}},options?: any){
   type=type.toLowerCase().split(';')[0].trim();
   if(type!=='audio/x-retro-tone'&&!bytes)throw new Error('缺少音频数据');
   if(bytes && MIDI_TYPES.includes(type))return {kind:'midi',...parseMidi(bytes)};
+  if(bytes && type==='audio/amr')return parseAmr(bytes);
   if(bytes && AAC_TYPES.includes(type))return parseAdts(bytes);
   if(bytes && WAV_TYPES.includes(type))return parseWave(bytes,options);
   if(bytes && type==='audio/x-nokia-ota')return parseNokiaTone(bytes);
