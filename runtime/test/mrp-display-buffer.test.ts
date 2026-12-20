@@ -5,6 +5,7 @@ import {test} from 'node:test';
 import {RAM_BASE} from '../src/core/mrp/cpu';
 import {Heap} from '../src/core/mrp/heap';
 import {MrpVM} from '../src/core/mrp/vm';
+import {MrpDisplayList} from '../src/core/mrp/text-display';
 
 const wasm = readFile(new URL('../src/core/mrp/arm.wasm', import.meta.url));
 
@@ -29,6 +30,87 @@ function screenApi(vm: MrpVM) {
   };
   return {out,call};
 }
+
+function drawingApi(vm: MrpVM) {
+  const c = vm.cpu;
+  vm.table = vm.allocate(0x400);
+  vm.displayList = new MrpDisplayList(c,vm.framebuffer,vm.width,vm.height);
+  const cells = [vm.framebuffer,vm.width,vm.height,16].map(value=>vm.cell(value));
+  cells.forEach((addr,i)=>c.u32(vm.table+0x16c+i*4,addr));
+  const target = (addr: number,w=vm.width,h=vm.height,bits=16) =>
+    [addr,w,h,bits].forEach((v,i)=>c.u32(cells[i],v));
+  const call = (offset: number,...args: number[]) => {
+    const sp = RAM_BASE+c.size-64;
+    c.reg(13,sp);
+    args.forEach((v,i)=>i<4 ? c.reg(i,v) : c.u32(sp+(i-4)*4,v));
+    return vm.api(offset);
+  };
+  return {target,call};
+}
+
+test('SDK screen pointer redirects every primitive until an explicit LCD presentation', async () => {
+  for(const big of [true,false]) {
+    const vm = await setup();
+    const c = vm.cpu;
+    c.setBigEndian(big);
+    const {target,call} = drawingApi(vm);
+    const {out,call:plat} = screenApi(vm);
+    assert.equal(await plat(1014,0,vm.width*vm.height*2+8,out),0);
+    const addr = c.u32(out)+8;
+    const source = vm.allocate(4);
+    c.u16(source,0x1234);
+    c.u16(source+2,0x5678);
+    const text = vm.putString('X');
+    vm.host.text = ()=>({width:1,height:1,rgba:Uint8Array.of(0,0,0,255)});
+    target(addr,3,2);
+    await call(0x1dc,0,0,0xf00d);
+    await call(0x1dc,3,0,0x1234);
+    await call(0x1e0,source,1,0,2,1,2,0,0,0,2);
+    await call(0x1e8,1,1,5,2,255,0,0);
+    await call(0x1ec,text,0,1,0,255,0,0);
+    assert.deepEqual(Array.from({length:7},(_,i)=>c.u16(addr+i*2)),[0xf00d,0x1234,0x5678,0x07e0,0xf800,0xf800,0]);
+    assert.equal(c.read(vm.framebuffer,vm.width*vm.height*2).some(Boolean),false);
+    assert.deepEqual(vm.displayList.snapshot(),[]);
+    target(addr);
+    await call(0x74,addr,0,0,2,1);
+    assert.equal(c.u16(vm.framebuffer),0xf00d);
+    assert.equal(c.u16(vm.framebuffer+2),0x1234);
+    assert.equal(c.u16(vm.framebuffer+4),0);
+    target(vm.framebuffer);
+    await call(0x1dc,2,0,0xaaaa);
+    assert.equal(c.u16(vm.framebuffer+4),0xaaaa);
+    assert.equal(c.u16(addr+4),0x5678);
+  }
+});
+
+test('screen geometry and output spans are checked before a drawing operation', async () => {
+  const vm = await setup();
+  const {target,call} = drawingApi(vm);
+  const {out,call:plat} = screenApi(vm);
+  assert.equal(await plat(1014,0,16,out),0);
+  for (const [addr,w,h,bits] of [
+    [vm.framebuffer,0,1,16],[vm.framebuffer,641,1,16],[vm.framebuffer,1,1,32],
+    [vm.framebuffer+2,vm.width,vm.height,16],[vm.cpu.u32(out)+2,2,4,16],
+    [0,1,1,16],[RAM_BASE+vm.cpu.size-1,1,1,16],
+  ]) {
+    target(addr,w,h,bits);
+    await assert.rejects(call(0x1dc,0,0,0xff),/绘图|越界/);
+  }
+  assert.equal(vm.cpu.u16(vm.framebuffer),0);
+});
+
+test('the ARM word view survives a buffer change with the same endian and range checks', async () => {
+  const {cpu} = await setup();
+  cpu.setBigEndian(true);
+  cpu.u32(RAM_BASE+1,0x12345678);
+  cpu.exports.memory.grow(0);
+  assert.equal(cpu.u16(RAM_BASE+1),0x1234);
+  cpu.u16(RAM_BASE+3,0xabcd);
+  cpu.setBigEndian(false);
+  assert.equal(cpu.u32(RAM_BASE+1),0xcdab3412);
+  assert.throws(()=>cpu.u16(RAM_BASE-1),/越界/);
+  assert.throws(()=>cpu.u32(RAM_BASE+cpu.size-3),/越界/);
+});
 
 test('platform screen memory is zeroed, exclusive and separate from the LCD on both ARM byte orders', async () => {
   for (const big of [false,true]) {

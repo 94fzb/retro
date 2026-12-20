@@ -22,6 +22,15 @@ export class ArmCpu {
   get littleEndian(){return !this.bigEndian;}
   setBigEndian(enabled:boolean){this.exports.mrp_big_endian(Number(enabled));this.bigEndian=enabled;}
   get bytes(){return new Uint8Array(this.exports.memory.buffer,this.ramPointer,this.size);}
+  // Reuse a bounded view for primitive reads in the drawing loop. Grow
+  // can detach the previous WebAssembly buffer, so don't retain it across
+  // a buffer change. range() still checks every address before access.
+  private data?: DataView;
+  private get words(){
+    const buffer=this.exports.memory.buffer;
+    if(this.data?.buffer!==buffer)this.data=new DataView(buffer,this.ramPointer,this.size);
+    return this.data;
+  }
   range(address: number,length=1){
     if(!Number.isInteger(address)||!Number.isInteger(length)||address<RAM_BASE||length<0||address-RAM_BASE>this.size-length)throw new Error(`MRP 内存越界：0x${Number(address).toString(16)}，${length} 字节`);
     return address-RAM_BASE;
@@ -42,10 +51,10 @@ export class ArmCpu {
   }
   u32(address: number): number;
   u32(address: number, value: number): void;
-  u32(address: number,value?: number){const p=this.range(address,4),v=new DataView(this.bytes.buffer,this.ramPointer+p,4);if(value===undefined)return v.getUint32(0,this.littleEndian);v.setUint32(0,value>>>0,this.littleEndian);this.markWritten(address,4);}
+  u32(address: number,value?: number){const p=this.range(address,4),v=this.words;if(value===undefined)return v.getUint32(p,this.littleEndian);v.setUint32(p,value>>>0,this.littleEndian);this.markWritten(address,4);}
   u16(address: number): number;
   u16(address: number, value: number): void;
-  u16(address: number,value?: number){const p=this.range(address,2),v=new DataView(this.bytes.buffer,this.ramPointer+p,2);if(value===undefined)return v.getUint16(0,this.littleEndian);v.setUint16(0,value,this.littleEndian);this.markWritten(address,2);}
+  u16(address: number,value?: number){const p=this.range(address,2),v=this.words;if(value===undefined)return v.getUint16(p,this.littleEndian);v.setUint16(p,value,this.littleEndian);this.markWritten(address,2);}
   reg(index: number): number;
   reg(index: number, value: number): void;
   reg(index: number,value?: number){if(value===undefined)return this.exports.mrp_reg_get(index)>>>0;this.exports.mrp_reg_set(index,value>>>0);}

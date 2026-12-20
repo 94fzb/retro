@@ -22,6 +22,7 @@ export const EXT_BASE=RAM_BASE+0x10000;
 const gbk=new TextDecoder('gbk'),utf16=new TextDecoder('utf-16be');
 const s16=(n: number)=>(n<<16)>>16;
 const rgb565=(r: number,g: number,b: number)=>((r&248)<<8)|((g&252)<<3)|((b&248)>>3);
+type DrawTarget = {framebuffer:number; width:number; height:number};
 export class MrpVM {
   private readonly convertedStrings=new Map<number,number>();
   private readonly screenRam=new Map<number,number>();
@@ -340,11 +341,33 @@ export class MrpVM {
     this.host.frame?.({width:this.width,height:this.height,rgba,drawings,texts:drawings.filter((r)=>r.kind==='text')});
   }
   nextRandom(){this.random=((this.random||12345)*1664525+1013904223)>>>0;return this.random>>>1;}
-  point(x: number,y: number,color: number){if(x>=0&&x<this.width&&y>=0&&y<this.height)this.cpu.u16(this.framebuffer+(y*this.width+x)*2,color);}
-  rectangle(x: number,y: number,w: number,h: number,color: number){
-    const record=this.displayList.prepare({kind:'rect',x,y,width:w,height:h,color:rgb565Css(color)},x,y,w,h);
-    for(let yy=Math.max(0,y);yy<Math.min(this.height,y+h);yy++)for(let xx=Math.max(0,x);xx<Math.min(this.width,x+w);xx++)this.point(xx,yy,color);
-    this.displayList.commit(record,true);
+  // SDK drawing primitives use *mr_screenBuf and the current dimensions.
+  // mr_drawBitmap still presents to the physical LCD. Games redirect these
+  // cells to compose a background off screen before showing it.
+  private sdkTarget(): DrawTarget {
+    if (!this.table) return this;
+    const c = this.cpu;
+    const field = (offset: number) => c.u32(c.u32(this.table + offset));
+    const framebuffer = field(0x16c), width = field(0x170), height = field(0x174);
+    if (field(0x178) !== 16 || !width || !height || width > 640 || height > 640)
+      throw new Error('MRP 绘图画布尺寸或色深无效');
+    if (framebuffer === this.framebuffer && width === this.width && height === this.height) return this;
+    const size = width * height * 2;
+    c.range(framebuffer, size);
+    const check = (start: number, length: number) => {
+      if (framebuffer < start + length && framebuffer + size > start &&
+          (framebuffer < start || framebuffer + size > start + length))
+        throw new Error('MRP 绘图超出屏幕缓冲区');
+    };
+    check(this.framebuffer, this.width * this.height * 2);
+    for (const [start,length] of this.screenRam) check(start,length);
+    return {framebuffer,width,height};
+  }
+  point(x: number,y: number,color: number,target: DrawTarget=this){if(x>=0&&x<target.width&&y>=0&&y<target.height)this.cpu.u16(target.framebuffer+(y*target.width+x)*2,color);}
+  rectangle(x: number,y: number,w: number,h: number,color: number,target: DrawTarget=this){
+    const record=target===this && this.displayList.prepare({kind:'rect',x,y,width:w,height:h,color:rgb565Css(color)},x,y,w,h);
+    for(let yy=Math.max(0,y);yy<Math.min(target.height,y+h);yy++)for(let xx=Math.max(0,x);xx<Math.min(target.width,x+w);xx++)this.point(xx,yy,color,target);
+    if(target===this)this.displayList.commit(record,true);
   }
   character(code: number,widthPointer: number,heightPointer: number){
     const width=code<128?8:16,height=16,c=this.cpu;
@@ -363,7 +386,7 @@ export class MrpVM {
     const ptr=this.allocate(bits.length);if(!ptr)return 0;c.write(ptr,bits);this.glyphs.set(code,{ptr,bits,ascent:glyph.ascent});
     this.displayList.trackGlyph(String.fromCharCode(code),bits,width,height,glyph.ascent);return ptr;
   }
-  bitmap(address: number,x: number,y: number,w: number,h: number,rop: number,transparent: number,sx: number,sy: number,stride: number){
+  bitmap(address: number,x: number,y: number,w: number,h: number,rop: number,transparent: number,sx: number,sy: number,stride: number,target: DrawTarget=this){
     if(rop>9)throw new Error('MRP 未支持的位图操作：'+rop);
     if(!w||!h)return;
     // SDK digit atlases may encode the same linear offset with a negative column.
@@ -380,10 +403,10 @@ export class MrpVM {
     if(sx<0){x-=sx;w+=sx;sx=0;}
     w=Math.min(w,stride-sx);
     const c=this.cpu;c.range(address,((sy+h-1)*stride+sx+w)*2);
-    const left=Math.max(0,x),top=Math.max(0,y),width=Math.max(0,Math.min(this.width,x+w)-left),height=Math.max(0,Math.min(this.height,y+h)-top);
-    const record=this.displayList.prepare({kind:'bitmap',x:left,y:top,width,height,rgba:new Uint8ClampedArray(width*height*4)},left,top,width,height);
+    const left=Math.max(0,x),top=Math.max(0,y),width=Math.max(0,Math.min(target.width,x+w)-left),height=Math.max(0,Math.min(target.height,y+h)-top);
+    const record=target===this && this.displayList.prepare({kind:'bitmap',x:left,y:top,width,height,rgba:new Uint8ClampedArray(width*height*4)},left,top,width,height);
     for(let yy=top;yy<top+height;yy++)for(let xx=left;xx<left+width;xx++){
-      const src=c.u16(address+((sy+yy-y)*stride+sx+xx-x)*2),dest=this.framebuffer+(yy*this.width+xx)*2,old=c.u16(dest);let color=src;
+      const src=c.u16(address+((sy+yy-y)*stride+sx+xx-x)*2),dest=target.framebuffer+(yy*target.width+xx)*2,old=c.u16(dest);let color=src;
       if(rop===6&&src===transparent)continue;
       if(rop===0)color=src|old;else if(rop===1)color=src^old;else if(rop===3||rop===9)color=~src;
       else if(rop===4)color=old|~src;else if(rop===5)color=old&~src;else if(rop===7)color=old&src;
@@ -391,7 +414,7 @@ export class MrpVM {
       c.u16(dest,color);
       if(record)writeRgb565(record.rgba,((yy-top)*width+xx-left)*4,color);
     }
-    this.displayList.commit(record,rop!==6&&rop!==8);
+    if(target===this)this.displayList.commit(record,rop!==6&&rop!==8);
   }
   transformBitmap(source: any,destination: number,w: number,h: number,matrix: number,transparent: number){
     const c=this.cpu,descriptor=(p: number)=>({p:c.u32(p),w:c.u16(p+4),h:c.u16(p+6),x:c.u16(p+8),y:c.u16(p+10)}),src=descriptor(source),dst=descriptor(destination);
@@ -417,11 +440,11 @@ export class MrpVM {
     }
     if(record)this.displayList.commit(record);
   }
-  drawText(text: string,x: number,y: number,color: number){
+  drawText(text: string,x: number,y: number,color: number,target: DrawTarget=this){
     if(!this.host.text)throw new Error('MRP 中文/文字绘制服务不可用');
-    const glyph=this.host.text(text,16),record=this.displayList.prepare({kind:'text',text,x,y,color:rgb565Css(color),font:mrpFont()},x,y,glyph.width,glyph.height);
-    for(let yy=0;yy<glyph.height;yy++)for(let xx=0;xx<glyph.width;xx++)if(glyph.rgba[(yy*glyph.width+xx)*4+3]>=128)this.point(x+xx,y+yy,color);
-    this.displayList.commit(record);
+    const glyph=this.host.text(text,16),record=target===this && this.displayList.prepare({kind:'text',text,x,y,color:rgb565Css(color),font:mrpFont()},x,y,glyph.width,glyph.height);
+    for(let yy=0;yy<glyph.height;yy++)for(let xx=0;xx<glyph.width;xx++)if(glyph.rgba[(yy*glyph.width+xx)*4+3]>=128)this.point(x+xx,y+yy,color,target);
+    if(target===this)this.displayList.commit(record);
   }
   formatted(format: string,argStart: number){
     let index=argStart;
@@ -597,11 +620,11 @@ export class MrpVM {
       case 0x1c8:if((r|0)<0)throw new Error('MRP MD5 数据长度无效');md5Append(c,p,r?c.read(q,r):new Uint8Array());return 0;
       case 0x1cc:md5Finish(c,p,q);return 0;
       case 0x1d8:this.redraw();return 0;
-      case 0x1dc:this.point(s16(p),s16(q),r&65535);return 0;
-      case 0x1e0:this.bitmap(p,s16(q),s16(r),s&65535,a(4)&65535,a(5)&65535,a(6)&65535,s16(a(7)),s16(a(8)),s16(a(9)));return 0;
+      case 0x1dc:this.point(s16(p),s16(q),r&65535,this.sdkTarget());return 0;
+      case 0x1e0:this.bitmap(p,s16(q),s16(r),s&65535,a(4)&65535,a(5)&65535,a(6)&65535,s16(a(7)),s16(a(8)),s16(a(9)),this.sdkTarget());return 0;
       case 0x1e4:this.transformBitmap(p,q,r&65535,s&65535,a(4),a(5)&65535);return 0;
-      case 0x1e8:this.rectangle(s16(p),s16(q),s16(r),s16(s),rgb565(a(4),a(5),a(6)));return 0;
-      case 0x1ec:this.drawText(this.string(p,!!a(6)),s16(q),s16(r),rgb565(s,a(4),a(5)));return 0;
+      case 0x1e8:this.rectangle(s16(p),s16(q),s16(r),s16(s),rgb565(a(4),a(5),a(6)),this.sdkTarget());return 0;
+      case 0x1ec:this.drawText(this.string(p,!!a(6)),s16(q),s16(r),rgb565(s,a(4),a(5)),this.sdkTarget());return 0;
       case 0x1f4:{let pkg=this.package;
         if(this.string(c.u32(this.table+0x190)).startsWith('$')){
           const address=c.u32(c.u32(this.table+0x1a0)),length=c.u32(c.u32(this.table+0x1a4));
