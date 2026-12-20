@@ -23,7 +23,8 @@ import {MrpPlatformImage} from './platform-image.js';
 import {MrpEditors} from './editors.js';
 import {MrpNetwork} from './network.js';
 import {md5Init,md5Append,md5Finish} from './md5.js';
-import {readMrScript} from './script.js';
+import {formatMrp} from './format.js';
+import {binaryBytes,binaryString,readMrScript} from './script.js';
 import {createMrScript} from './script-host.js';
 import {openScriptCatalogue} from './script-menu.js';
 import {MrpDisplayList,rgb565Css,rgb565Rgba,writeRgb565} from './text-display.js';
@@ -649,15 +650,7 @@ export class MrpVM {
     if(target===this)this.displayList.commit(record);
   }
   formatted(format: string,argStart: number){
-    let index=argStart;
-    return format.replace(/%([-+ 0]*)(\d{0,4})(?:\.(\d{1,4}))?(?:hh|h|ll|l|z)?([%scdiuxX])/g,(_,flags: string|string[],width,precision: undefined,type: string)=>{
-      if(type==='%')return '%';const n=this.cpu.argument(index++);let value;
-      if(type==='s')value=String.fromCharCode(...this.rawString(n));
-      else if(type==='c')value=String.fromCharCode(n&255);
-      else value=(type==='d'||type==='i'?n|0:n>>>0).toString(type==='x'||type==='X'?16:10);
-      if(type==='X')value=value.toUpperCase();if(precision!==undefined&&type==='s')value=value.slice(0,Number(precision));
-      return flags.includes('-')?value.padEnd(Number(width),' '):value.padStart(Number(width),flags.includes('0')?'0':' ');
-    }).slice(0,65535);
+    return formatMrp(format,argStart,this.cpu,(address,limit)=>this.rawString(address,limit));
   }
   async api(offset: number){
     if(this.displayList?.glyph)this.displayList.sync();
@@ -682,7 +675,7 @@ export class MrpVM {
         if(r)c.fill(p,q&255,r);return p;
       case 0x3c:return this.rawString(p).length;
       case 0x40:{const hay=String.fromCharCode(...this.rawString(p)),needle=String.fromCharCode(...this.rawString(q)),i=hay.indexOf(needle);return i<0?0:p+i;}
-      case 0x44:{const value=this.formatted(String.fromCharCode(...this.rawString(q)),2),bytes=Uint8Array.from(value+'\0',ch=>ch.charCodeAt(0));c.write(p,bytes);return bytes.length-1;}
+      case 0x44:{const value=this.formatted(binaryString(this.rawString(q)),2),bytes=binaryBytes(value+'\0');c.write(p,bytes);return bytes.length-1;}
       case 0x48:return parseInt(this.string(p),10)|0;
       case 0x4c:{
         const text=String.fromCharCode(...this.rawString(p));let i=0,negative=false,radix=r,value=0,overflow=false;
@@ -697,7 +690,7 @@ export class MrpVM {
       }
       case 0x50:return this.nextRandom();
       case 0x64:{if(this.helper)throw new Error('MRP 重复注册 EXT 回调');c.range(p&~1,2);const state=this.allocate(q);if(!state)return -1;this.helper=p;this.state=state;c.u32(this.loadingBase+4,state);return 0;}
-      case 0x68:this.log(this.formatted(this.string(p),1));return 0;
+      case 0x68:this.log(gbk.decode(binaryBytes(this.formatted(binaryString(this.rawString(p)),1))));return 0;
       case 0x6c:return this.engineMemory.get(p,q);
       case 0x70:return this.engineMemory.release(p,q);
       case 0x74:{
