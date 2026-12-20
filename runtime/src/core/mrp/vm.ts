@@ -37,6 +37,9 @@ export class MrpVM {
   private clockBase = 0;
   private clockStart = 0;
   timerDue: number | null = null;
+  private readonly frameKeys = new Map<number, {until: number; released: boolean; sampled: boolean}>();
+  private presented = false;
+  private frameLoop = false;
   private dialog:MrpDialog|null=null;
   private nextDialog=0;
   private readonly menus=new MrpMenus();
@@ -262,6 +265,42 @@ export class MrpVM {
     this.log('MRP 启动内嵌应用：'+filename);
     await this.load(Uint8Array.from(bytes),{width,height,stores,filename,start});
   }
+  // Games that poll a key state once per frame can miss a complete tap
+  // between timers. Defer only the key-up, at most through the next frame.
+  // Keep raw event() available for SDK events and system UI.
+  async key(key: number, pressed: boolean) {
+    if (this.stopped || this.paused) return;
+    const tracked = this.frameKeys.get(key);
+    if (!pressed && tracked) {
+      tracked.released = true;
+      await this.flushKeys();
+      return;
+    }
+    if (pressed) {
+      if (tracked && !tracked.released) return;
+      // A second press must not overtake a real release from a previous tap.
+      const current = this.frameKeys;
+      await this.flushKeys(true);
+      if (this.stopped || this.frameKeys !== current) return;
+      if (this.frameLoop && this.timerDue !== null && this.timerDue <= this.clock + 100 &&
+          !this.dialog && !this.menus.active && !this.editors.active &&
+          Number.isInteger(key) && key >= 0 && key <= 30)
+        this.frameKeys.set(key,{until:this.clock+100,released:false,sampled:false});
+    }
+    await this.event(pressed ? 0 : 1,key,0);
+  }
+  private async flushKeys(force = false) {
+    const current = this.frameKeys;
+    for (const [key,state] of current) {
+      if (!force && !state.sampled && this.clock < state.until && this.timerDue !== null && this.timerDue <= state.until) continue;
+      if (!state.released) { state.sampled = true; continue; }
+      current.delete(key);
+      // Pair with the original guest press, even if the frame just opened
+      // a dialog. Never turn a pending release into a dialog confirmation.
+      await this.guestEvent(1,key,0);
+      if (this.stopped || this.frameKeys !== current) return;
+    }
+  }
   async event(type: number,a=0,b=0){
     if(this.paused||this.stopped||this.editors.active&&[0,1,2,3,12].includes(type))return;
     if(this.dialog&&[0,1,2,3,12].includes(type)){
@@ -273,6 +312,9 @@ export class MrpVM {
       if(!choice)return;
       [type,a]=choice;b=0;
     }
+    await this.guestEvent(type,a,b);
+  }
+  private async guestEvent(type: number,a: number,b: number){
     if(this.script)await this.script.event('dealevent',[type,a,b,0]);
     else{this.cpu.u32(this.eventBuffer,type);this.cpu.u32(this.eventBuffer+4,a);this.cpu.u32(this.eventBuffer+8,b);await this.callback(1,this.eventBuffer,12);}
     await this.settleRestart();
@@ -298,10 +340,21 @@ export class MrpVM {
       this.scriptTimers.delete(id);if(!this.script.globals.has(timer.callback))throw new Error('MRP 脚本定时回调不存在：'+timer.callback);
       await this.script.event(timer.callback);await this.settleRestart();if(this.stopped||this.script!==script)return;
     }
-    if(this.timerDue!==null&&deadline>=this.timerDue){this.timerDue=null;if(this.script)await this.script.event('dealtimer');else await this.callback(2);await this.settleRestart();}
+    const sample = this.timerDue!==null && deadline>=this.timerDue;
+    if(sample){
+      this.timerDue=null;this.presented=false;
+      if(this.script)await this.script.event('dealtimer');else await this.callback(2);
+      await this.settleRestart();
+      if(network!==this.network||this.stopped)return;
+      this.frameLoop=this.presented;
+    }
+    if(this.frameKeys.size)await this.flushKeys(sample);
   }
   async pause(){
     if(this.paused||this.stopped)return;
+    for(const state of this.frameKeys.values())state.released=true;
+    await this.flushKeys(true);
+    if(this.stopped)return;
     if(this.script)await this.script.event('suspend');else await this.callback(4);
     await this.settleRestart();
     if(this.stopped)return;
@@ -324,6 +377,7 @@ export class MrpVM {
     if(this.stopped)return;
     this.clockBase=this.clock;
     this.timerDue=null;
+    this.frameKeys.clear();
     this.scriptTimers?.clear();
     this.network.close();
     this.editors.clear();
@@ -493,7 +547,7 @@ export class MrpVM {
       case 0x50:return this.nextRandom();
       case 0x64:{if(this.helper)throw new Error('MRP 重复注册 EXT 回调');c.range(p&~1,2);const state=this.allocate(q);if(!state)return -1;this.helper=p;this.state=state;c.u32(this.loadingBase+4,state);return 0;}
       case 0x68:this.log(this.formatted(this.string(p),1));return 0;
-      case 0x74:{const x=s16(q),y=s16(r),w=s&65535,h=a(4)&65535,left=Math.max(0,x),top=Math.max(0,y),width=Math.min(this.width,x+w)-left,height=Math.min(this.height,y+h)-top;if(p!==this.framebuffer&&width>0&&height>0)this.bitmap(p,left,top,width,height,2,0,left,top,this.width);this.redraw();return 0;}
+      case 0x74:{const x=s16(q),y=s16(r),w=s&65535,h=a(4)&65535,left=Math.max(0,x),top=Math.max(0,y),width=Math.min(this.width,x+w)-left,height=Math.min(this.height,y+h)-top;if(p!==this.framebuffer&&width>0&&height>0)this.bitmap(p,left,top,width,height,2,0,left,top,this.width);this.presented=true;this.redraw();return 0;}
       case 0x78:return this.character(p&65535,r,s);
       case 0x7c:this.timerDue=this.elapsedClock()+Math.max(1,p&65535);return 0;
       case 0x80:this.timerDue=null;return 0;

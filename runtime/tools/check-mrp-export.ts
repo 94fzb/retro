@@ -54,10 +54,10 @@ if (!values['verify-only']) for (const row of selected) {
     await vm.load(bytes);
     for (const {key, delay} of path) {
       if (vm.stopped) break;
-      if (key !== undefined) await vm.event(0, key);
+      if (key !== undefined) await vm.key(key,true);
       const until = vm.clock + delay;
       while (!vm.stopped && vm.clock < until) await vm.tick(Math.min(until, vm.clock + 20));
-      if (key !== undefined && !vm.stopped) await vm.event(1, key);
+      if (key !== undefined && !vm.stopped) await vm.key(key,false);
       checkpoints.push({key, delay, time: vm.clock, frames});
     }
   } catch (e) {

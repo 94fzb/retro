@@ -52,7 +52,7 @@ worker.onmessage=({data})=>{
       },16);
     }else if(!vm)return;
     else if(data.type==='editResult')await vm.editors.complete(data.result);
-    else if(data.type==='input')await vm.event(data.pressed?0:1,data.key,0);
+    else if(data.type==='input')await vm.key(data.key,data.pressed);
     else if(data.type==='pointer'){const event=({pointerPressed:2,pointerReleased:3,pointerDragged:12} as Record<string,number>)[data.name];if(event===undefined||!Number.isFinite(data.x)||!Number.isFinite(data.y))throw new Error('MRP 触屏事件无效');await vm.event(event,data.x,data.y);}
     else if(data.type==='pause'){await vm.pause();if(!vm.stopped)send('paused');}
     else if(data.type==='resume'){await vm.resume();if(!vm.stopped)send('resumed');}
