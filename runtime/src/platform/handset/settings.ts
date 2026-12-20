@@ -36,7 +36,7 @@ export interface RuntimePreferences {
   display: DisplayPreferences;
   audio: { volume: number; muted: boolean };
   j2me: { autoResolution?: boolean; resolution: string; profile: 'auto' | 'generic' | 'nokia'; gameKeyVibration?: boolean };
-  mrp: { autoResolution?: boolean; resolution: string };
+  mrp: { autoResolution?: boolean; resolution: string; vibration?: boolean };
   nes: { player: number };
 }
 const storageKey = 'retro-runtime:preferences:v1';
@@ -74,7 +74,7 @@ function readPreferences(value: unknown, imageMode: InitialImageMode): RuntimePr
         profile: j2me.profile === 'generic' || j2me.profile === 'nokia' ? j2me.profile : 'auto',
         gameKeyVibration: j2me.gameKeyVibration !== false,
       },
-      mrp: { autoResolution: typeof mrp.autoResolution==='boolean'?mrp.autoResolution:!phoneResolutions.mrp.includes(String(mrp.resolution))||mrp.resolution==='240x320', resolution: typeof mrp.resolution === 'string' && phoneResolutions.mrp.includes(mrp.resolution) ? mrp.resolution : defaults.mrp.resolution },
+      mrp: { ...(mrp.vibration===true?{vibration:true}:{}), autoResolution: typeof mrp.autoResolution==='boolean'?mrp.autoResolution:!phoneResolutions.mrp.includes(String(mrp.resolution))||mrp.resolution==='240x320', resolution: typeof mrp.resolution === 'string' && phoneResolutions.mrp.includes(mrp.resolution) ? mrp.resolution : defaults.mrp.resolution },
       nes: { player: nes.player === 2 ? 2 : 1 },
     };
   } catch { return defaults; }

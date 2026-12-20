@@ -36,6 +36,9 @@ const s16=(n: number)=>(n<<16)>>16;
 export class MrpVM {
   private rom?:MrpRom;
   private fileError=0;
+  private vibrationEnabled=false;
+  private vibrationFlag=0;
+  private vibrating=false;
   private readonly convertedStrings=new Map<number,number>();
   private readonly platformMemory=new MrpPlatformMemory();
   private readonly engineMemory:MrpEngineMemory;
@@ -97,6 +100,30 @@ export class MrpVM {
     this.network=new MrpNetwork(host.http,(message: string)=>this.log(message));this.nextEditorId=0;this.editors=new MrpEditors(this);
   }
   log(message: string){this.host.log?.(message);}
+  setVibration(enabled:boolean){
+    this.vibrationEnabled=enabled===true&&typeof this.host.vibrate==='function';
+    // mr_shakeOn is an int8*, including on big-endian platforms.
+    if(this.vibrationFlag)this.cpu.write(this.vibrationFlag,Uint8Array.of(Number(this.vibrationEnabled)));
+    if(!this.vibrationEnabled)this.cancelVibration();
+  }
+  private cancelVibration(){
+    if(!this.vibrating)return;
+    this.vibrating=false;
+    void this.vibrate(0);
+  }
+  private async vibrate(ms:number){
+    try{return await this.host.vibrate(ms)===true?0:-1;}catch{return -1;}
+  }
+  private async shake(ms:number){
+    if(!this.vibrationEnabled||this.paused||this.stopped||ms<0||ms>2000)return -1;
+    if(ms&&this.vibrationFlag&&!this.cpu.read(this.vibrationFlag,1)[0])return -1;
+    const result=await this.vibrate(ms);
+    if(result===0){
+      this.vibrating=ms>0;
+      if(!this.vibrationEnabled||this.stopped||this.paused){this.cancelVibration();return -1;}
+    }
+    return result;
+  }
   string(address: number,unicode=false){
     if(!address)return '';
     const step=unicode?2:1;let length=0;
@@ -226,7 +253,11 @@ export class MrpVM {
     for(const offset of [0x17c,0x180,0x184,0x188,0x18c])data(offset,this.allocate(2048));
     data(0x190,this.putString(this.filename,128,true));data(0x194,this.putString(this.startFile,128,true));data(0x198,this.putString('',128,true));data(0x19c,this.putString('',128,true));
     for(const offset of [0x1a0,0x1a4,0x1b0,0x1b4,0x1b8,0x1bc,0x21c,0x220,0x22c,0x230,0x238,0x23c])data(offset,this.cell());
-    data(0x1a8,this.cell(1));data(0x1ac,this.cell(0));data(0x1c0,this.allocate(4096));data(0x228,this.putString('',128,true));data(0x240,this.putString(selected||'',128,true));
+    data(0x1a8,this.cell(1));
+    this.vibrationFlag=this.cell();
+    data(0x1ac,this.vibrationFlag);
+    this.setVibration(this.vibrationEnabled);
+    data(0x1c0,this.allocate(4096));data(0x228,this.putString('',128,true));data(0x240,this.putString(selected||'',128,true));
     this.memoryInfo={start:this.heap.start,end:this.heap.end,cells:new Map([0x1b0,0x1b4,0x1b8,0x1bc,0x21c,0x220].map(offset=>[offset,this.cpu.u32(this.table+offset)]))};for(const [offset,value] of [[0x1b0,this.memoryInfo.start],[0x1b4,this.memoryInfo.end-this.memoryInfo.start],[0x1b8,this.memoryInfo.end]] as const)this.cpu.u32(this.memoryInfo.cells.get(offset)!,value);this.syncHeap();
     this.files=new MrpFiles(stores,(data: any)=>this.host.store?.(data),(message: string)=>this.log(message));
     this.files.mount(this.filename,bytes);
@@ -278,11 +309,13 @@ export class MrpVM {
     if(this.cpu.busy)throw new Error('MRP 不能在原生回调中重启');
     for(const id of [1,2,3])this.host.audio?.({action:'close',id,serial:++this.audioSerial});
     this.network.close();this.editors.clear();
-    const {host,width,height,clock,audioSerial,nextEditorId}=this,stores=this.files.data,depth=(this.restartDepth||0)+1;
+    this.cancelVibration();
+    const {host,width,height,clock,audioSerial,nextEditorId,vibrationEnabled}=this,stores=this.files.data,depth=(this.restartDepth||0)+1;
     const cpu=new ArmCpu({exports:this.cpu.exports},this.cpu.size);
     for(const key of Object.keys(this) as (keyof this)[])if(typeof this[key]!=='function')delete this[key];
     Object.assign(this,new MrpVM(cpu,host));this.editors.vm=this;this.restartDepth=depth;this.clock=clock;this.audioSerial=audioSerial;this.nextEditorId=nextEditorId;
     this.log('MRP 启动内嵌应用：'+filename);
+    this.setVibration(vibrationEnabled);
     await this.load(Uint8Array.from(bytes),{width,height,stores,filename,start});
   }
   // Games that poll a key state once per frame can miss a complete tap
@@ -382,6 +415,7 @@ export class MrpVM {
     this.dialog?.cancelPress();
     this.clockBase=this.clock;
     this.paused=true;
+    this.cancelVibration();
     this.cpu.u32(this.statePointer,2);
   }
   async resume(){
@@ -403,6 +437,7 @@ export class MrpVM {
     this.editors.clear();
     if(this.statePointer)this.cpu.u32(this.statePointer,4);
     this.stopped=true;
+    this.cancelVibration();
     this.engineMemory.close();
     this.cpu.stopped=true;
   }
@@ -739,7 +774,8 @@ export class MrpVM {
       case 0xd0:if(!r)return this.fileResult(-1,22);c.range(q,r);return this.fileResult(this.findResult(p,q,r),this.files.searches.has(p)?2:9);
       case 0xd4:return this.fileResult(this.files.findStop(p),9);
       case 0xd8:this.stop();this.host.exited?.({reason:'mr_exit',status:0});return 0;
-      case 0xdc:case 0xe0:return -1;
+      case 0xdc:return (p|0)>0?this.shake(p|0):-1;
+      case 0xe0:return this.shake(0);
       case 0xe4:{if(p>2){this.log('MRP 暂不支持此声音格式：'+p);return -1;}const id=p+1,serial=++this.audioSerial,bytes=c.read(q,r).slice();this.host.audio?.({action:'create',id,serial,type:['audio/midi','audio/x-wav','audio/mpeg'][p],bytes});this.host.audio?.({action:'start',id,serial,position:0,loops:s?-1:1});return 0;}
       case 0xe8:this.host.audio?.({action:'close',id:p+1,serial:++this.audioSerial});return 0;
       case 0xec:case 0xf0:case 0xf8:return -1;

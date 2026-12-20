@@ -12,7 +12,7 @@ test('MRP public function table is distinct from data, reserved and platform com
   assert.equal(rows.some(f=>[0x108,0x16c,0x224,0x234].includes(f.offset)),false);
   assert.deepEqual(rows.filter(f=>f.status==='未接入').map(f=>f.name),['_mr_load_sms_cfg','_mr_save_sms_cfg']);
   assert.deepEqual(rows.filter(f=>f.status==='固定返回').map(f=>f.name),
-    ['mr_startShake','mr_stopShake','mr_sendSms','mr_call','mr_connectWAP','mr_recvfrom','mr_sendto']);
+    ['mr_sendSms','mr_call','mr_connectWAP','mr_recvfrom','mr_sendto']);
   assert.deepEqual(plat,[1001,1205,1206,1218]);
   assert.deepEqual(platEx,[1001,1002,1012,1013,1014,1015,1201,1204,1207,1305,1307]);
 });

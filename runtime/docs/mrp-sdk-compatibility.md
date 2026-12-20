@@ -8,7 +8,7 @@
 
 在 runtime 目录执行 `npm run check:mrp-sdk` 查看缺口，追加 `-- --list` 按偏移列出所有函数和已知限制。依据 [mr_table 的 32 位声明](https://github.com/vmrp/vmrp/blob/ffe01e9fc203a830ad55b6b9636500e0fdc971b4/mythroad/include/mr_helper.h)，146 个槽中有 109 个明确标注 T_ 函数类型。其余 37 个包括指针、保留位置和未标明函数类型的 void*。独立清单核对 MrpVM.api 的语法树，合并连续 case，单列固定返回及缺失分支。限制说明由人工维护，已接入仅说明存在处理逻辑，不能直接推算程序可用率。
 
-本次绘图与引擎服务接入后，有处理逻辑的函数从 92 个增加至 100 个，其中 38 个已标注限制。固定返回失败的 7 个为开停震动、短信、电话、WAP 和 UDP 收发。短信配置读写 2 个入口未接入。测试排除保留槽，并验证去掉分支或改为直接返回常量会降低覆盖数。
+绘图与引擎服务使有处理逻辑的函数从 92 个增加至 100 个，震动再增加 2 个。目前 102 个中有 40 个已标注限制。短信、电话、WAP 和 UDP 收发 5 个入口固定返回失败。短信配置读写 2 个入口未接入。测试排除保留槽，并验证去掉分支或改为直接返回常量会降低覆盖数。
 
 mr_plat 目前分发 1001、1205、1206、1218。mr_platEx 分发 1001、1002、1012、1013、1014、1015、1201、1204、1207、1305、1307。数字相同的两个命令分属不同入口。平台子命令、脚本库及厂商扩展另计。
 
@@ -120,6 +120,12 @@ core/handset/font.ts 负责 Java 的字母基线和 MRP 的顶部定位。扩展
 按 [mr_registerAPP](https://github.com/open-skyengine/official-wiki/blob/1560d01452cc032f504122e066ebe8bdb7790659/docs/api/core/mr_registerAPP.md) 的 1922 及以上版本，0x1fc 可将完整 MRPG 或紧凑 RAM 资源注册到当前实例的 0 至 19 号槽。注册总量限制为 16 MiB，累计展开上限 64 MiB，解压时即按剩余额度限制。读取 *A 至 *T 时核对表项和原始字节。只支持本实例的只读资源，不执行其他应用。
 
 0x9c 报告当前虚拟卷最近失败操作。按 [mr_ferrno](https://github.com/open-skyengine/official-wiki/blob/1560d01452cc032f504122e066ebe8bdb7790659/docs/api/core/mr_ferrno.md) 由平台选择错误码。2、5、9、22 分别表示不存在、读写失败、无效句柄和无效参数。test/mrp-engine-services.test.ts 覆盖独占、错误归还、槽位、数据更改、展开上限和实例隔离。
+
+## 可选设备震动
+
+按 [mr_startShake](https://github.com/open-skyengine/official-wiki/blob/1560d01452cc032f504122e066ebe8bdb7790659/docs/api/core/mr_startShake.md) 和 mr_stopShake 接入 0xdc 和 0xe0。独立的 MRP 震动开关默认关闭，与 Java 的按键反馈分开。在支持该能力的浏览器中可从 MRP 运行设置开启。两种端序均用一个字节表示 mr_shakeOn。只有用户和应用都允许时才请求设备，浏览器拒绝或一秒内未响应均返回失败。
+
+宿主限制为前台单次 1 至 2000 毫秒，每次结束后至少间隔 100 毫秒。取消时只停止本次会话仍在进行的请求。暂停、停止、页面隐藏、关闭设置和应用切换都会取消。test/mrp-vibration.test.ts 覆盖设备不可用、超时长、迟到的确认和生命周期。插件的浏览器回归用自制 ARM 测试包和模拟设备验证关闭、开启、再次关闭的完整流程，不依赖真实马达。
 
 ## 后续任务
 
