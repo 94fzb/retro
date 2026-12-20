@@ -64,6 +64,15 @@ export class RemoteHdImagePack {
   }
   get url() { return this.currentUrl; }
   async identify(bytes: Uint8Array<ArrayBuffer>, width: number, height: number, encoding = 'png') {
+    // Once the index is available, keep only matching identities. Dynamic
+    // renderers may encounter a different bitmap on every frame.
+    if (this.disposed || this.unavailable) return null;
+    if (this.pack) {
+      const hash = await this.pack.identify(bytes, width, height, encoding);
+      if (!hash || this.disposed) return null;
+      this.sources.set(hash, {width,height});
+      return hash;
+    }
     // Identify without fetching HD; switching modes can reuse native images.
     const hash = imageSourceKey(await imageDigest(bytes), encoding);
     if (this.disposed) return null;

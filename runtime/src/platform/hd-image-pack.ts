@@ -5,6 +5,15 @@ import {fillMatches, validateFillRules} from './hd-fill.js';
 const keyOf = (hash: string, region: any) => [hash, ...region].join(':');
 export const imageSourceKey = (hash: string, encoding = 'png') => encoding === 'png' ? hash : encoding + ':' + hash;
 
+export type HdTexturePack = Pick<HdImagePack, 'identify' | 'preload' | 'load' | 'get' | 'dispose'>;
+
+// Immutable Java RGB images and MRP sprite snapshots have the same identity.
+// Hash just the view, including its alpha channel, without serializing a PNG.
+export function identifyRgba(pack: HdTexturePack, pixels: Uint8Array<ArrayBuffer> | Uint8ClampedArray<ArrayBuffer>, width: number, height: number) {
+  if (pixels.byteLength !== width * height * 4) throw new Error('高清素材原图尺寸不符');
+  return pack.identify(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), width, height, 'rgba8');
+}
+
 export class HdImagePack {
   declare decodeImage: any;
   declare readBytes: typeof fetchImageBytes;

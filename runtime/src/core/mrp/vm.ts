@@ -500,7 +500,19 @@ export class MrpVM {
     w=Math.min(w,stride-sx);
     const c=this.cpu;c.range(address,((sy+h-1)*stride+sx+w)*2);
     const left=Math.max(0,x),top=Math.max(0,y),width=Math.max(0,Math.min(target.width,x+w)-left),height=Math.max(0,Math.min(target.height,y+h)-top);
-    const record=target===this && this.displayList.prepare({kind:'bitmap',x:left,y:top,width,height,rgba:new Uint8ClampedArray(width*height*4)},left,top,width,height);
+    if(!width||!height)return;
+    // Retain the same sprite when it scrolls through an LCD edge. Only
+    // source-copy and transparent-copy have independent offscreen pixels.
+    // Keep large blits and destination-dependent ROPs on the clipped path.
+    const whole=target===this&&(rop===2||rop===6)&&(width!==w||height!==h)&&w*h<=256*1024;
+    const rw=whole?w:width,rh=whole?h:height,rx=whole?x:left,ry=whole?y:top;
+    const record=target===this && this.displayList.prepare({kind:'bitmap',x:rx,y:ry,width:rw,height:rh,rgba:new Uint8ClampedArray(rw*rh*4)},left,top,width,height);
+    if(whole&&record){
+      for(let yy=0;yy<h;yy++)for(let xx=0;xx<w;xx++){
+        const color=c.u16(address+((sy+yy)*stride+sx+xx)*2);
+        if(rop===2||color!==transparent)writeRgb565(record.rgba,(yy*w+xx)*4,color);
+      }
+    }
     for(let yy=top;yy<top+height;yy++)for(let xx=left;xx<left+width;xx++){
       const src=c.u16(address+((sy+yy-y)*stride+sx+xx-x)*2),dest=target.framebuffer+(yy*target.width+xx)*2,old=c.u16(dest);let color=src;
       if(rop===6&&src===transparent)continue;
@@ -508,7 +520,7 @@ export class MrpVM {
       else if(rop===4)color=old|~src;else if(rop===5)color=old&~src;else if(rop===7)color=old&src;
       else if(rop===8){if(src===transparent)continue;const gray=Math.round(((src>>11)*255/31*299+(src>>5&63)*255/63*587+(src&31)*255/31*114)/1000);color=rgb565(gray,gray,gray);}
       c.u16(dest,color);
-      if(record)writeRgb565(record.rgba,((yy-top)*width+xx-left)*4,color);
+      if(record&&!whole)writeRgb565(record.rgba,((yy-top)*width+xx-left)*4,color);
     }
     if(target===this)this.displayList.commit(record,rop!==6&&rop!==8);
   }

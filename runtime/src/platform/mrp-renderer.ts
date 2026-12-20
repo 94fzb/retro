@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: MIT
 import {ImageEnhancer} from './image-enhancer.js';
+import {identifyRgba, type HdTexturePack} from './hd-image-pack.js';
+import {normalizeImageMode} from './handset/settings.js';
 const defaultCanvas=(w: number,h: number)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
 const equalBytes=(a: any,b: any)=>a.length===b.length&&a.every((v: any,i: string|number)=>v===b[i]);
+type BitmapSource = {
+  key:string; id:number; canvas:HTMLCanvasElement; rgba:Uint8ClampedArray<ArrayBuffer>;
+  hdKey?:string|null;
+};
+type MrpRendererOptions = Partial<ConstructorParameters<typeof ImageEnhancer>[0]> & {imagePack?:HdTexturePack|null};
 export class MrpRenderer {
   declare canvas: HTMLCanvasElement;
   declare createCanvas: any;
@@ -14,16 +21,20 @@ export class MrpRenderer {
   declare base: any;
   declare raw: any;
   declare patch: any;
-  declare sources: Map<any, any>;
-  declare assets: Map<any, any>;
+  declare sources: Map<number, BitmapSource>;
+  declare assets: Map<unknown, BitmapSource>;
   declare nextId: number;
   declare sourceBytes: number;
   declare enhancer: ImageEnhancer;
   declare drawings: any[];
+  private readonly imagePack?:HdTexturePack|null;
+  private pendingHd?:Promise<void>;
+  private hdUnavailable=false;
 
-  constructor(canvas: HTMLCanvasElement,options: typeof defaultCanvas | Partial<ConstructorParameters<typeof ImageEnhancer>[0]>={}){
+  constructor(canvas: HTMLCanvasElement,options: typeof defaultCanvas | MrpRendererOptions={}){
     if(typeof options==='function')options={createCanvas:options};
     const {createCanvas=defaultCanvas,createProcessor,onError=()=>{}}=options;
+    this.imagePack=options.imagePack;
     Object.assign(this,{canvas,createCanvas});this.scale=1;this.sharp=true;this.imageMode='original';this.protectSmall=true;this.last=null;this.disposed=false;
     this.base=createCanvas(1,1);this.raw=createCanvas(1,1);this.patch=createCanvas(1,1);
     this.sources=new Map();this.assets=new Map();this.nextId=1;this.sourceBytes=0;
@@ -31,9 +42,36 @@ export class MrpRenderer {
   }
   resize(scale: number,sharp=true){this.scale=Math.max(1,Math.min(8,Math.ceil(scale)));this.sharp=sharp;this.paint();}
   setImageMode(mode: string,protectSmall=true){
-    mode=mode==='xbr'||mode==='xbrz'||mode==='hd'?'xbr':'original';
+    mode=normalizeImageMode(mode);
     if(mode!==this.imageMode||protectSmall!==this.protectSmall){this.imageMode=mode;this.protectSmall=protectSmall;this.enhancer.clear();this.paint();}
   }
+  private get wantsHd(){
+    return !this.disposed && !this.hdUnavailable && this.imageMode==='hd' && this.sharp && this.scale>1;
+  }
+  // Gameplay and timers never wait on an optional texture. Only the current,
+  // bounded source set is retained while a previous batch finishes.
+  private prepareHd(){
+    const pack=this.imagePack;
+    if(!pack||!this.wantsHd||this.pendingHd||!this.assets.size)return;
+    if(!Array.from(this.assets.values()).some(entry=>entry.hdKey===undefined))return;
+    this.pendingHd=this.loadHd(pack).catch(()=>{this.hdUnavailable=true;}).finally(()=>{
+      this.pendingHd=undefined;
+      this.prepareHd();
+    });
+  }
+  private async loadHd(pack:HdTexturePack){
+    if(!await pack.preload()){this.hdUnavailable=true;return;}
+    if(!this.wantsHd)return;
+    const batch=[...new Set(this.assets.values())].filter(entry=>entry.hdKey===undefined);
+    const keys=await Promise.all(batch.map(({rgba,canvas})=>identifyRgba(pack,rgba,canvas.width,canvas.height)));
+    if(!this.wantsHd)return;
+    const matches=new Set(keys.filter((key):key is string=>!!key));
+    if(matches.size&&!await pack.load(matches)){this.hdUnavailable=true;return;}
+    if(this.disposed)return;
+    for(const [i,entry] of batch.entries())entry.hdKey=keys[i]??null;
+    if(matches.size&&this.wantsHd)this.paint();
+  }
+  async hdIdle(){while(this.pendingHd)await this.pendingHd;}
   source(record: any){
     const {width,height,rgba}=record;let hash=2166136261;
     for(const b of rgba)hash=Math.imul(hash^b,16777619);
@@ -92,6 +130,7 @@ export class MrpRenderer {
     const ctx=canvas.getContext('2d')!;ctx.setTransform(1,0,0,1,0,0);ctx.imageSmoothingEnabled=false;
     ctx.drawImage(this.sharp?this.base:this.raw,0,0,canvas.width,canvas.height);
     if(!this.sharp)return;
+    this.prepareHd();
     ctx.scale(scale,scale);
     const factor=Math.min(4,Math.max(2,scale)),requested=new Set();let filterBytes=0;
     for(const record of this.drawings){
@@ -106,12 +145,15 @@ export class MrpRenderer {
       }
       else if(kind==='rect'){ctx.fillStyle=record.color;ctx.fillRect(x,y,w,h);}
       else if(kind==='bitmap'){
-        const entry=this.assets.get(record);let source=entry?.canvas;
-        if(!source){this.put(this.patch,w,h,record.rgba);source=this.patch;}
+        const entry=this.assets.get(record);
+        let source:CanvasImageSource=entry?.canvas??this.patch;
+        if(!entry)this.put(this.patch,w,h,record.rgba);
         const bytes=w*h*factor*factor*4;
         // Keep the requested live set below the enhancer's capacity, avoiding
         // asynchronous eviction/requeue loops on scenes containing many sprites.
-        if(entry&&this.imageMode==='xbr'&&scale>1&&!(this.protectSmall&&w<=24&&h<=24)&&(requested.has(entry.id)||filterBytes+bytes<=24*1024*1024)){
+        const texture=this.wantsHd&&entry?.hdKey ? this.imagePack?.get(entry.hdKey,[0,0,w,h]) : null;
+        if(texture)source=texture.source;
+        else if(entry&&this.imageMode!=='original'&&scale>1&&!(this.protectSmall&&w<=24&&h<=24)&&(requested.has(entry.id)||filterBytes+bytes<=24*1024*1024)){
           if(!requested.has(entry.id)){requested.add(entry.id);filterBytes+=bytes;}
           source=this.enhancer.get(source,entry.id,[0,0,w,h],factor)?.source||source;
         }
@@ -122,5 +164,5 @@ export class MrpRenderer {
     }
     ctx.setTransform(1,0,0,1,0,0);
   }
-  dispose(){this.disposed=true;this.enhancer.dispose();this.last=null;this.drawings=[];this.assets.clear();this.sources.clear();this.sourceBytes=0;}
+  dispose(){this.disposed=true;this.imagePack?.dispose();this.enhancer.dispose();this.last=null;this.drawings=[];this.assets.clear();this.sources.clear();this.sourceBytes=0;}
 }

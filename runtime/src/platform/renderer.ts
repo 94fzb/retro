@@ -2,6 +2,8 @@ import {VideoLayer} from './video.js';
 import { paintCommand } from './drawing.js';
 import { ImageEnhancer } from './image-enhancer.js';
 import { visibleImageRegion } from './image-region.js';
+import { identifyRgba, type HdTexturePack, type HdImagePack } from './hd-image-pack.js';
+import {normalizeImageMode} from './handset/settings.js';
 export class Renderer {
   private video?:VideoLayer;
   declare canvas: HTMLCanvasElement;
@@ -27,7 +29,7 @@ export class Renderer {
   constructor(canvas: HTMLCanvasElement,{
     createCanvas=(w: number,h: number)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;},
     decodeImage=(bytes: Uint8Array<ArrayBuffer>)=>createImageBitmap(new Blob([bytes])),
-    createProcessor=undefined,onEnhanced=()=>{},onFilterError=(message: string)=>{},maxBufferBytes=32*1024*1024,imagePack=null as Pick<import('./hd-image-pack.js').HdImagePack,'identify'|'preload'|'load'|'get'|'dispose'|'beginFrame'|'getFill'|'fillSourceHashes'>|null,
+    createProcessor=undefined,onEnhanced=()=>{},onFilterError=(message: string)=>{},maxBufferBytes=32*1024*1024,imagePack=null as (HdTexturePack & Pick<HdImagePack,'beginFrame'|'getFill'|'fillSourceHashes'>)|null,
   }={}){
     this.canvas=canvas;this.ctx=canvas.getContext('2d')!;this.width=canvas.width;this.height=canvas.height;this.scale=1;this.images=new Map();this.mutableImages=new Set();this.createCanvas=createCanvas;this.decodeImage=decodeImage;this.disposed=false;this.imageMode='original';this.protectSmall=true;
     this.enhancer=new ImageEnhancer({createCanvas,createProcessor,onReady:onEnhanced,onError:onFilterError});
@@ -35,7 +37,7 @@ export class Renderer {
     this.imagePack=imagePack;this.imageKeys=new Map();this.imageTokens=new Map();
   }
   setImageMode(mode: string,protectSmall=true){
-    mode=mode==='hd'?'hd':mode==='xbr'||mode==='xbrz'?'xbr':'original';
+    mode=normalizeImageMode(mode);
     if(this.imageMode!==mode||this.protectSmall!==protectSmall){this.imageMode=mode;this.protectSmall=protectSmall;this.enhancer.clear();this.clearBuffers();}
   }
   resize(scale: number){
@@ -68,7 +70,7 @@ export class Renderer {
         const data=ctx.createImageData(payload.width,payload.height);data.data.set(payload.rgba);ctx.putImageData(data,0,0);
         // createRGBImage can publish a palette-swapped immutable source. Its
         // exact native RGBA fingerprint is distinct from encoded PNG identity.
-        const key=await this.imagePack?.identify(payload.rgba,payload.width,payload.height,'rgba8');
+        const key=this.imagePack ? await identifyRgba(this.imagePack,payload.rgba,payload.width,payload.height) : null;
         if(!this.disposed&&this.imageTokens.get(id)===token&&key)this.imageKeys.set(id,key);
       }
       else{ctx.fillStyle='#ffffff';ctx.fillRect(0,0,payload.width,payload.height);}

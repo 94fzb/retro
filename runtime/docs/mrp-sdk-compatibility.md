@@ -87,6 +87,14 @@ mr_plat(1205) 返回 1001，表示虚拟手机支持触摸。mr_platEx(1201) 用
 
 部分 SDK 把 0x214 用作 [Arm RTABI32](https://github.com/ARM-software/abi-aa/blob/main/rtabi32/rtabi32.rst) 的有符号双结果除法。商放在 r0，余数放在 r1。只取商的调用仍读 r0，0x218 仍按取模接口在 r0 返回余数。除零继续报错。test/mrp-arm.test.ts 用 ARM 和 Thumb 入口校验正负操作数、溢出边界、除零和大小端。
 
+## Java 和 MRP 共用高清素材
+
+两种平台都使用 RemoteHdImagePack、HdImagePack 的容器、游戏 SHA-256、图片校验、缓存和解码限制。素材选择器共用 normalizeImageMode。原始像素和 xBR 两种模式均不请求重绘包。MRP 仅在高清模式下异步准备可见位图，切换模式、重启、下载失败时继续绘制原图或 xBR。
+
+MRP 条目使用 sourceEncoding 为 rgba8，sourceSha256 取绘制时由 RGB565 转换得到的 RGBA 字节序列的 SHA-256。透明像素四个通道均为零。宽高与绘制的源图一致，region 为 [0, 0, 宽, 高]。与 Java 的不可变 RGBA 图片共用 identifyRgba。源指针可能复用，不能用内存地址或坐标匹配。独立复制和透明复制的源图至多 262144 像素时，保留整幅精灵的身份，显示时按可见区域和后续覆盖遮罩裁剪。其他混合操作按实际输出区域匹配。屏幕直接写入、未保留的离屏图层及已合成场景不能据此还原出独立精灵。
+
+插件的 check-toolbox-browser 使用自制 MR 字节码和双色素材，在 1360 与 390 像素视口验证完整图、越过左边缘的图、裁剪外背景、模式切换及重启命中缓存。hd-discovery.test.ts 还覆盖指针内容变化、缺包和迟到的结果。测试包只验证替换流程，具体游戏需要单独制作并审核素材。重绘图不写回客户机显存。
+
 ## 后续任务
 
 1. 核对内存服务的两个入口与 SDK 版本差异。保留既有隔离和用户指定跳过的实验范围。
