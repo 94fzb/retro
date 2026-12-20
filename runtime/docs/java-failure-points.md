@@ -92,3 +92,9 @@ v2 的 137 个 JAR 与初版逐个比对，内容相同。仅对仍有问题的�
 ### 生化危机教学模式
 
 owoemu-1795 自带 FullCanvas，依赖其父类 CanvasPlus 转发按键。内置同名类遮挡了这条路径。改为优先加载 JAR 内 FullCanvas 后，桌面 240×320 确定进入卧室教学，按右键推进。原包描述为 for ngage QD，readJavaScreen 在没有显式尺寸时返回 176×208。旧壳测试事件传 auto 没有安装，390 像素视口显式指定 176×208 后，右、左键令指引从右移依次进入左移和上移。未验证线上自动选择、实机触摸和后续关卡。
+
+### 微信 S40 2.0.2 空间提示
+
+站点 54d02d2588f6f386eaa7721fe2d65239.jar 与 v2 wechat-s40 的 SHA-256 均为 03527f2cfd20cdcdf97f7cec0bc4c305f31ca2a17d906a2a14254533e2508892。32 MiB 和临时 256 MiB 均弹出空间不足。AccountMgr 记录 disk free space =0，od.run 用 fileconn.dir.private 匹配 FileSystemRegistry.listRoots，匹配失败按零计算，剩余不超过 3 MiB 就进入告警逻辑。
+
+独立套件公布已有 javaapp:/ 私有根，按原配额和实际占用返回空间。共享卡不开放私有目录。离线 Chrome 插件壳配本地构建，240×320 画布，1360 和 390 宽视口均无警告，点击登录进入 QQ号/微信号和密码表单。未输入凭据、未验证联网登录。未部署。

@@ -104,7 +104,13 @@ export function installFileSystem(vm: VM,files={},ringtones: any){
   const devicePath=(s: any)=>s.drive?'/'+s.drive+s.path.slice(rootOf(s).length):s.path;
   const url=(s: any)=>'file://'+devicePath(s).split('/').map((part: any,i: number)=>i===1 && s.drive?s.drive:encodeURIComponent(part)).join('/')+((vm.files[s.path]?.directory??s.directoryHint)?'/':'');
   const enumerate=(values: any[])=>({...O('java/util/Enumeration'),data:values,pos:0});
-  N(R,'listRoots','()Ljava/util/Enumeration;',()=>enumerate(volume?['C:/','E:/']:shared?['E:/',FILE_ROOT.slice(1)+'/']:[FILE_ROOT.slice(1)+'/']),true);
+  const roots=volume?['C:/','E:/']:shared?['E:/',FILE_ROOT.slice(1)+'/']:[FILE_ROOT.slice(1)+'/'];
+  // MIDlets match the private URL against enumerated roots before querying free space.
+  if(!shared){
+    vm.fileProperties['fileconn.dir.private']='file:///javaapp:/';
+    roots.push('javaapp:/');
+  }
+  N(R,'listRoots','()Ljava/util/Enumeration;',()=>enumerate(roots.slice()),true);
   const L=U+'FileSystemListener';vm.nativeClass(L);vm.abstract(L,'rootChanged','(ILjava/lang/String;)V');
   N(R,'addFileSystemListener',`(L${L};)Z`,(_,[listener])=>{vm.nonnull(listener);if(listeners.has(listener)||listeners.size>=64)return 0;listeners.add(listener);return 1;},true);
   N(R,'removeFileSystemListener',`(L${L};)Z`,(_,[listener])=>{vm.nonnull(listener);return listeners.delete(listener)?1:0;},true);

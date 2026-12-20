@@ -179,3 +179,24 @@ test('MOTO E2 softkeys use device codes only in auto mode', () => {
     assert.equal(vm.keys.size, 0);
   }
 });
+
+test('private file URL has an enumerable root and reports remaining suite space', () => {
+  for (const nokia of [false, true]) {
+    const vm = runtime();
+    vm.nativeClass('javax/microedition/io/StreamConnection');
+    installFileSystem(vm, {}, nokia ? [] : undefined);
+    const url = vm.fileProperties!['fileconn.dir.private'];
+    const invoke = (name: string, self?: any) =>
+      vm.natives.get('javax/microedition/io/file/' + name)!.fn(self, []);
+    const roots = invoke('FileSystemRegistry.listRoots()Ljava/util/Enumeration;').data;
+    assert.ok(roots.includes(url.slice('file:///'.length)));
+    const root = vm.openFile(url, 1);
+    assert.equal(root.path, '/MemoryCard/.javaapp');
+    assert.equal(invoke('FileConnection.availableSize()J', root), 32n * 1024n * 1024n);
+  }
+  const vm = runtime();
+  vm.host.sharedCard = {};
+  vm.nativeClass('javax/microedition/io/StreamConnection');
+  installFileSystem(vm, {}, []);
+  assert.equal(vm.fileProperties!['fileconn.dir.private'], undefined);
+});
