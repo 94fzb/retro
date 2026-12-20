@@ -12,7 +12,7 @@ export function parseManifest(text: string): Record<string, string> {
   }
   return props;
 }
-export async function readArchive(input: ArrayBuffer | Uint8Array, limits = {packed:16*1024*1024, part:16*1024*1024, count:4096}) {
+export async function readArchive(input: ArrayBuffer | Uint8Array, limits = {packed:16*1024*1024, part:16*1024*1024, count:4096}, jarMetadata = false) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   if (bytes.length > limits.packed) throw new Error('压缩包超过 '+limits.packed/1024/1024+' MB 上限');
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), utf = new TextDecoder();
@@ -33,7 +33,9 @@ export async function readArchive(input: ArrayBuffer | Uint8Array, limits = {pac
     pos += 46 + length + extra + comment;
     total += size;
     if (flags & 1 || size > limits.part || total > LIMIT) throw new Error('JAR 加密或解压后超过限制');
-    if (files.has(name)) throw new Error('JAR 包含重复条目');
+    const previous = files.get(name);
+    if (previous && !(jarMetadata && (name === 'META-INF/' || name === 'META-INF/MANIFEST.MF')))
+      throw new Error('JAR 包含重复条目');
     if (dv.getUint32(offset, true) !== 0x04034b50) throw new Error('损坏的 ZIP 条目');
     const start = offset + 30 + dv.getUint16(offset + 26, true) + dv.getUint16(offset + 28, true);
     if (start + packed > end) throw new Error('JAR 条目越界');
@@ -53,12 +55,14 @@ export async function readArchive(input: ArrayBuffer | Uint8Array, limits = {pac
       for (const chunk of chunks) { data.set(chunk, n); n += chunk.length; }
     } else throw new Error(`不支持的 ZIP 压缩方式 ${method}`);
     if (data.length !== size || crc32(data) !== crc) throw new Error(`JAR 校验失败：${name}`);
+    if (previous && (previous.length !== data.length || !data.every((b,i) => previous[i] === b)))
+      throw new Error('JAR 包含冲突的重复条目');
     files.set(name, data);
   }
   return files;
 }
 export async function readJar(input: ArrayBuffer | Uint8Array) {
-  const files = await readArchive(input), utf = new TextDecoder();
+  const files = await readArchive(input,{packed:16*1024*1024,part:16*1024*1024,count:10240},true), utf = new TextDecoder();
   const manifestName = [...files.keys()].find(n => n.toUpperCase() === 'META-INF/MANIFEST.MF');
   const properties = parseManifest(utf.decode((manifestName && files.get(manifestName)) || new Uint8Array()));
   const midlets = Object.entries(properties).filter(([k]) => /^midlet-\d+$/.test(k)).sort(([a], [b]) => Number(a.slice(7)) - Number(b.slice(7))).map(([, v]) => {

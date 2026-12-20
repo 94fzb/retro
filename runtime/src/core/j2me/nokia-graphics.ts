@@ -29,7 +29,22 @@ export function installNokiaGraphics(vm: VM,{draw,arrayRegion,anchor}: {draw: an
     888:(v: number)=>0xff000000|v&0xffffff,
     8888:(v: any)=>v,
   };
+  N('getNativePixelFormat','()I',()=>8888);
   for(const [type,supported]of [['S',[444,4444,555,1555,565]],['I',[888,8888]]] as const){
+    N('getPixels',`([${type}IIIIIII)V`,(s,[a,offset,stride,x,y,w,h,format])=>{
+      arrayRegion(a,offset,stride,w,h);
+      if(!supported.some(value=>value===format))vm.raise('java/lang/IllegalArgumentException','Unsupported Nokia pixel format');
+      if(!w||!h)return;
+      const g=s.graphics,source=vm.images.get(g.target);
+      if(!source)vm.raise('java/lang/IllegalStateException','Pixel read requires an image graphics context');
+      x+=g.tx;y+=g.ty;
+      if(x<0||y<0||x+w>source.width||y+h>source.height)vm.raise('java/lang/IllegalArgumentException','Pixel region outside image');
+      const bytes=source.surface.getContext('2d').getImageData(x,y,w,h).data;
+      for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+        const pos=(j*w+i)*4;
+        a.data[offset+j*stride+i]=packNokiaPixel(format,bytes[pos],bytes[pos+1],bytes[pos+2],bytes[pos+3]);
+      }
+    });
     N('drawPixels',`([${type}ZIIIIIIII)V`,(s,[a,alpha,offset,stride,x,y,w,h,m,format])=>{
       arrayRegion(a,offset,stride,w,h);const t=transform(m);
       if(!supported.some(value=>value===format))vm.raise('java/lang/IllegalArgumentException','Unsupported Nokia pixel format');
@@ -52,4 +67,14 @@ export function installNokiaGraphics(vm: VM,{draw,arrayRegion,anchor}: {draw: an
     if(count>=(op==='fillPolygon'?3:1))draw(s.graphics,op,[xs.data.slice(xoff,xoff+count),ys.data.slice(yoff,yoff+count),argb]);
   });
   for(const op of ['drawTriangle','fillTriangle'])N(op,'(IIIIIII)V',(s,[x1,y1,x2,y2,x3,y3,argb])=>draw(s.graphics,op==='fillTriangle'?'fillPolygon':'drawPolygon',[[x1,x2,x3],[y1,y2,y3],argb]));
+}
+
+export function packNokiaPixel(format:number,r:number,g:number,b:number,a:number){
+  if(format===8888)return a<<24|r<<16|g<<8|b;
+  if(format===888)return r<<16|g<<8|b;
+  let value:number;
+  if(format===565)value=(r>>3)<<11|(g>>2)<<5|b>>3;
+  else if(format===444||format===4444)value=(format===4444?(a>>4)<<12:0)|(r>>4)<<8|(g>>4)<<4|b>>4;
+  else value=(format===1555?(a>>7)<<15:0)|(r>>3)<<10|(g>>3)<<5|b>>3;
+  return value<<16>>16;
 }

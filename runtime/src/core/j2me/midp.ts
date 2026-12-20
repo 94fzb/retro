@@ -1,3 +1,4 @@
+import {installOptionalApis} from './optional-apis.js';
 import {midpFont as fontSpec} from '../handset/font.js';
 export {fontSpec};
 import type {NativeMethod} from './vm.js';
@@ -36,6 +37,7 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
     return ['javax.microedition.io.Connector.http','javax.microedition.io.Connector.https'].includes(string(permission))&&typeof vm.host.http==='function'?1:0;
   });
   installNetwork(vm);installFileSystem(vm,files,nokia?ringtones:undefined);installMedia(vm);
+  installOptionalApis(vm);
   N(M,'platformRequest','(Ljava/lang/String;)Z',(_,[url])=>{
     vm.nonnull(url);if(!string(url))return 0;
     // No external application launcher is exposed by the embedded runtime.
