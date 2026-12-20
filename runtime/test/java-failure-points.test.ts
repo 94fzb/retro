@@ -163,3 +163,19 @@ test('queued Canvas repaint completes its barrier after a command switches scree
   vm.paint();
   assert.equal(vm.events[0].self, vm.screen);
 });
+
+test('MOTO E2 softkeys use device codes only in auto mode', () => {
+  for (const profile of ['auto', 'nokia', 'generic']) {
+    const vm = runtime();
+    vm.jar.properties.term = 'E2';
+    installMIDP(vm, { profile });
+    vm.screen = vm.object('javax/microedition/lcdui/Canvas');
+    for (const key of [-6, -7, 53]) {
+      vm.input(key, true);
+      vm.input(key, false);
+    }
+    assert.deepEqual(vm.events.map(e => e.args[0]), profile === 'auto'
+      ? [-21, -21, -22, -22, 53, 53] : [-6, -6, -7, -7, 53, 53]);
+    assert.equal(vm.keys.size, 0);
+  }
+});

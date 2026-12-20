@@ -23,6 +23,7 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   const U='javax/microedition/lcdui/', M='javax/microedition/midlet/MIDlet', R='javax/microedition/rms/';
   const string=(x: any)=>typeof x==='string'?x:x?.value??'';
   const nokia=profile==='nokia'||(profile==='auto'&&/^"?Nokia/i.test(vm.jar.properties['nokia-platform']||''));
+  const motoE2=profile==='auto'&&!nokia&&(/^E2$/i.test(vm.jar.properties.term??'')||/MOTO(?:ROLA)?[ -]?E2\b/i.test(vm.jar.properties['midlet-description']??''));
   vm.platform=nokia?'Nokia5310XpressMusic/10.10':'RetroSoftware';
   if(nokia)vm.host.log?.('设备兼容配置：Nokia'+(profile==='auto'?'（依据 JAR 的 Nokia-Platform 声明）':''));
   vm.width=width;vm.height=height;vm.stores=structuredClone(stores);vm.draws=[];vm.keys=new Set();vm.keyLatch=0;vm.paintStarted=0;vm.paintCompleted=0;vm.repaintRequested=false;vm.images=new Map();
@@ -117,7 +118,7 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   for(const name of ['showNotify','hideNotify'])N(canvas,name,'()V',()=>{});
   for(const name of ['keyPressed','keyReleased','keyRepeated'])N(canvas,name,'(I)V',()=>{});
   for(const name of ['pointerPressed','pointerReleased','pointerDragged','sizeChanged'])N(canvas,name,'(II)V',()=>{});
-  N(canvas,'getKeyName','(I)Ljava/lang/String;',(_,[key])=>{const name=({'-1':'UP','-2':'DOWN','-3':'LEFT','-4':'RIGHT','-5':'FIRE','-6':'SOFT1','-7':'SOFT2'} as Record<number,string>)[key];if(name)return name;if(key>=32&&key<=126)return String.fromCharCode(key);vm.raise('java/lang/IllegalArgumentException');});
+  N(canvas,'getKeyName','(I)Ljava/lang/String;',(_,[key])=>{const name=({'-1':'UP','-2':'DOWN','-3':'LEFT','-4':'RIGHT','-5':'FIRE','-6':'SOFT1','-7':'SOFT2','-21':'SOFT1','-22':'SOFT2'} as Record<number,string>)[key];if(name)return name;if(key>=32&&key<=126)return String.fromCharCode(key);vm.raise('java/lang/IllegalArgumentException');});
   N(canvas,'getGameAction','(I)I',(_,[key])=>gameAction(key));
   N(canvas,'getKeyCode','(I)I',(_,[action])=>(({1:-1,2:-3,5:-4,6:-2,8:-5,9:49,10:51,11:55,12:57} as Record<number,number>)[action]||0));
   N(canvas,'isDoubleBuffered','()Z',()=>1);
@@ -131,6 +132,7 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   N(gc,'paint',`(L${U}Graphics;)V`,()=>{});
   vm.input=(key,pressed: boolean)=>{
     if(vm.stopped||vm.paused||!vm.screen)return;
+    if(motoE2&&(key===-6||key===-7))key-=15;
     const repeated=pressed&&vm.keys.has(key);
     if(pressed){vm.keys.add(key);const action=gameAction(key);if(action)vm.keyLatch|=1<<action;}else vm.keys.delete(key);
     if(vm.instance(vm.screen,canvas)&&!vm.screen.suppress)vm.event(vm.screen,pressed?(repeated?'keyRepeated':'keyPressed'):'keyReleased','(I)V',[key]);
