@@ -29,6 +29,24 @@ test('legacy script file and byte string operations',async()=>{
   await assert.rejects(script.event('BitmapLoad',[256,'*']),/编号/);
 });
 
+test('byte string searches handle MR reader tags, short repetitions and scan limits',async()=>{
+  const vm=await MrpVM.create(await wasm);
+  const script=createMrScript(vm);
+  const find=(...args:unknown[])=>script.call(script.globals.get('string').get('find'),args,{left:10000,depth:0});
+  assert.deepEqual(await find('abc[/win]','[/win'),[4,8]);
+  assert.deepEqual(await find('aa <\xb0\xd7 3.21-4.19>','<\xb0\xd7 3.21-4.19>'),[4,17]);
+  assert.deepEqual(await find('a\0zaz','a.-z'),[1,3]);
+  assert.deepEqual(await find('a\0zaz','a.-z',-2),[4,5]);
+  assert.deepEqual(await find('xy','xq-y'),[1,2]);
+  assert.deepEqual(await find('xqqqy','xq-y'),[1,5]);
+  assert.deepEqual(await find('xqqqy','xq-y',1,true),[null]);
+  assert.deepEqual(await find('xx','x.-z'),[null]);
+  assert.deepEqual(await find('xy','',3),[3,2]);
+  assert.deepEqual(await find('xy','',4),[null]);
+  await assert.rejects(find('a'.repeat(10000),'a-'.repeat(500)+'b'),/预算/);
+  await assert.rejects(find('xyz','[ab]'),/模式/);
+});
+
 test('virtual file reads check handles and never dereference an empty buffer',async()=>{
   const vm=await MrpVM.create(await wasm);
   vm.files=new MrpFiles({});

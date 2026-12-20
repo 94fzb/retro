@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import {scriptGraphics} from "./script-graphics.js";
+import {scriptFind} from './script-find.js';
 import {mrpGlyphs} from './display-metrics.js';
 import {scriptMenus} from './script-menu.js';
 import simProfile from '../handset/sim-profile.json' with {type: 'json'};
@@ -23,12 +24,7 @@ export function createMrScript(vm: MrpVM): MrScript{
     ['len',(s: any)=>s.length],
     ['lower',function(this: ScriptContext,s:string){this.spend(1+Math.ceil(s.length/16));return s.replace(/[A-Z]/g,c=>c.toLowerCase());}],
     ['clen',(s: string)=>s.split('\0',1)[0].length],
-    ['find',(s: any,pattern: any,start=1,plain=false)=>{if(!plain&&/^\.[a-zA-Z0-9_]+$/.test(pattern)){
-      const pos=Math.max(0,start<0?s.length+start:start-1);
-      const index=s.indexOf(pattern.slice(1),pos+1);
-      return index<0?[null]:[index,index+pattern.length-1];
-    }
-    if(!plain&&(/[\^$()%.*+?\-]/.test(pattern)||/\[[^\]]*\]/.test(pattern)))throw new Error('MRP 尚未支持此字符串模式');const i=s.indexOf(pattern,start<0?Math.max(0,s.length+start):Math.max(0,start-1));return i<0?[null]:[i+1,i+pattern.length];}],
+    ['find',scriptFind],
   ]);
   const tableLength=(t: any)=>{if(!(t instanceof Map))throw new Error('MRP 需要表参数');let n=0;while(t.get(n+1)!=null){if(++n>65536)throw new Error('MRP 表长度超过上限');}return n;};
   const command=(code: string|number,value: number)=>{if(code===1)return vm.clock>>>0;if(code===300||code===301||code===304)return -1;if(code===3629&&value===2913||code===403)return 0;if(code===102)return vm.heap.freeBlocks.reduce((n: number,b: any)=>n+b.end-b.start,0);if(code===100)return vm.memoryInfo.minimum;if(code===101)return vm.memoryInfo.end-vm.memoryInfo.start-vm.memoryInfo.minimum!;throw new Error('MRP 未支持的脚本查询：'+code);};
