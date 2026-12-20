@@ -99,6 +99,108 @@ export function scriptGraphics(vm: MrpVM) {
     GetRand: (limit: number) => (limit > 0 ? vm.nextRandom() % limit : 0),
     _platEx: (code: number) => (code === 1201 ? [String.fromCharCode(16, 0, 0, 0, 16, 0, 0, 0), 0] : ['', -1]),
     _drawText: draw,
+    _drawPoint(x: number, y: number, r: number, g: number, b: number) {
+      vm.point(x | 0, y | 0, color(r, g, b));
+      return [];
+    },
+    _bmpDraw(
+      this: ScriptContext,
+      dst: number,
+      x: number,
+      y: number,
+      src: number,
+      sx: number,
+      sy: number,
+      w: number,
+      h: number,
+      a: number,
+      b: number,
+      c: number,
+      d: number,
+      rop: number
+    ) {
+      const from = image(src),
+        to = image(dst);
+      if (a !== 256 || b || c || d !== 256 || ![6, 2].includes(rop)) throw Error('MRP 尚未支持此位图变换');
+      if (
+        ![x, y, sx, sy].every(Number.isInteger) ||
+        sx < 0 ||
+        sy < 0 ||
+        sx + size(w) > from.w ||
+        sy + size(h) > from.h
+      )
+        throw Error('MRP 位图源越界');
+      this.spend(10 + Math.ceil((w * h) / 8));
+      const key = vm.cpu.u16(from.p);
+      for (let j = 0; j < h; j++) {
+        const row = src === dst && y > sy ? h - 1 - j : j;
+        if (row + y < 0 || row + y >= to.h) continue;
+        const start = from.p + ((sy + row) * from.w + sx) * 2;
+        const data = vm.cpu.read(start, w * 2).slice();
+        for (let i = Math.max(0, -x); i < Math.min(w, to.w - x); i++) {
+          const pixel = data[2 * i] | (data[2 * i + 1] << 8);
+          if (rop === 2 || pixel !== key) vm.cpu.u16(to.p + ((row + y) * to.w + x + i) * 2, pixel);
+        }
+      }
+      return [];
+    },
+    _bmpNew(this: ScriptContext, id: number, w: number, h: number) {
+      slot(id);
+      const bytes = size(w) * size(h) * 2;
+      this.spend(Math.ceil(bytes / 32));
+      const p = vm.allocate(bytes);
+      if (!p) throw Error('MRP 位图内存不足');
+      const old = images.get(id);
+      if (old) vm.free(old.p);
+      images.set(id, { p, w, h, frame: h });
+      return [];
+    },
+    _drawTextEx(
+      this: ScriptContext,
+      s: string,
+      x: number,
+      y: number,
+      left: number,
+      top: number,
+      width: number,
+      height: number,
+      r: number,
+      g: number,
+      b: number,
+      flags: number
+    ) {
+      const text = decode(s, !!(flags & 1));
+      this.spend(100 + text.length * 16);
+      const limit = (left | 0) + (width ?? vm.width),
+        bottom = (top | 0) + (height ?? vm.height);
+      let line = '',
+        px = x | 0,
+        py = y | 0,
+        advance = 0;
+      const flush = () => {
+        if (line && py >= top && px >= left && py + 16 <= bottom) vm.drawText(line, px, py, color(r, g, b));
+        line = '';
+        advance = 0;
+      };
+      for (const ch of text) {
+        if (ch === '\r') continue;
+        const n = ch.charCodeAt(0) < 128 ? 8 : 16;
+        if (ch === '\n' || px + advance + n > limit) {
+          flush();
+          if (!(flags & 2)) break;
+          px = left | 0;
+          py += 16;
+          if (py >= bottom) break;
+          if (ch === '\n') continue;
+        }
+        if (px + n <= limit) {
+          advance += n;
+          line += ch;
+        }
+      }
+      flush();
+      return [];
+    },
     DrawText: draw,
     _drawRect: rect,
     ClearScreen(this: ScriptContext, r: number, g: number, b: number) {

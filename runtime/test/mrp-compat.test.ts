@@ -134,3 +134,24 @@ test('UCS2GB supports SDK headers of both sizes without accepting arbitrary inte
     assert.throws(() => vm.free(address - prefix, 2 + prefix), /未知内存/);
   }
 });
+
+test('legacy screen metrics, timer, and bounded bitmap copy', async () => {
+  const vm = await MrpVM.create(await wasm);
+  vm.heap = new Heap(vm.cpu, RAM_BASE, RAM_BASE + 8192);
+  vm.width = 176;
+  vm.height = 220;
+  vm.clock = 1234;
+  const script = createMrScript(vm);
+  const [info] = await script.event('GetSysInfo');
+  assert.equal(info.get('scrw'), 176);
+  assert.equal(info.get('scrh'), 220);
+  assert.deepEqual(await script.event('_com', [1, 0]), [1234]);
+  await script.event('_bmpNew', [0, 2, 2]);
+  await script.event('_bmpNew', [1, 2, 2]);
+  vm.cpu.u16(RAM_BASE, 0x1234);
+  const copy = (x: number) => script.event('_bmpDraw', [1, 0, 0, 0, x, 0, 2, 2, 256, 0, 0, 256, 2]);
+  await copy(0);
+  assert.equal(vm.cpu.u16(RAM_BASE + 8), 0x1234);
+  await assert.rejects(copy(1), /源越界/);
+  await assert.rejects(script.event('_error', ['message']), /message/);
+});

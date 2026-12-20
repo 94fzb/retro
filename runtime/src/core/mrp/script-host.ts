@@ -20,14 +20,16 @@ export function createMrScript(vm: MrpVM): MrScript{
     ['byte',(s: string,i=1)=>s.charCodeAt(i<0?s.length+i:i-1)],
     ['len',(s: any)=>s.length],
     ['clen',(s: string)=>s.split('\0',1)[0].length],
-    ['find',(s: any,pattern: any,start=1,plain=false)=>{if(!plain&&/[\^$()%.\[\]*+?\-]/.test(pattern))throw new Error('MRP 尚未支持此字符串模式');const i=s.indexOf(pattern,start<0?Math.max(0,s.length+start):Math.max(0,start-1));return i<0?[null]:[i+1,i+pattern.length];}],
+    ['find',(s: any,pattern: any,start=1,plain=false)=>{if(!plain&&(/[\^$()%.*+?\-]/.test(pattern)||/\[[^\]]*\]/.test(pattern)))throw new Error('MRP 尚未支持此字符串模式');const i=s.indexOf(pattern,start<0?Math.max(0,s.length+start):Math.max(0,start-1));return i<0?[null]:[i+1,i+pattern.length];}],
   ]);
   const tableLength=(t: any)=>{if(!(t instanceof Map))throw new Error('MRP 需要表参数');let n=0;while(t.get(n+1)!=null){if(++n>65536)throw new Error('MRP 表长度超过上限');}return n;};
-  const command=(code: string|number,value: number)=>{if(code===300||code===301||code===304)return -1;if(code===3629&&value===2913||code===403)return 0;if(code===102)return vm.heap.freeBlocks.reduce((n: number,b: any)=>n+b.end-b.start,0);if(code===100)return vm.memoryInfo.minimum;if(code===101)return vm.memoryInfo.end-vm.memoryInfo.start-vm.memoryInfo.minimum!;throw new Error('MRP 未支持的脚本查询：'+code);};
-  const info=()=>new Map<string,string|number>([['vmver',2000],['packname',vm.filename],['screenw',vm.width],['screenh',vm.height],['ScreenW',vm.width],['ScreenH',vm.height],['ChineseHigh',16],['ChineseWidth',16],['EnglishWidth',8],['EnglishHigh',16],['IMEI','000000000000000'],['IMSI',simProfile.imsi],['hsman','Retro'],['hstype','Browser']]);
+  const command=(code: string|number,value: number)=>{if(code===1)return vm.clock>>>0;if(code===300||code===301||code===304)return -1;if(code===3629&&value===2913||code===403)return 0;if(code===102)return vm.heap.freeBlocks.reduce((n: number,b: any)=>n+b.end-b.start,0);if(code===100)return vm.memoryInfo.minimum;if(code===101)return vm.memoryInfo.end-vm.memoryInfo.start-vm.memoryInfo.minimum!;throw new Error('MRP 未支持的脚本查询：'+code);};
+  const info=()=>new Map<string,string|number>([['vmver',2000],['packname',vm.filename],['scrw',vm.width],['scrh',vm.height],['screenw',vm.width],['screenh',vm.height],['ScreenW',vm.width],['ScreenH',vm.height],['ChineseHigh',16],['ChineseWidth',16],['EnglishWidth',8],['EnglishHigh',16],['IMEI','000000000000000'],['IMSI',simProfile.imsi],['hsman','Retro'],['hstype','Browser']]);
+  const graphics=scriptGraphics(vm);
   return new MrScript({
-    ...scriptGraphics(vm),
+    ...graphics, _dispUp:graphics.DispUpEx, _bmpLoad:graphics.BitmapLoad, _bmpShow:graphics.BitmapShow,
     mod:(x:number,y:number)=>{if(!y)throw Error("MRP 除零");return (x%y)|0;},
+    _error:(message:unknown)=>{throw Error('MRP 脚本主动报错：'+(typeof message==='string'?new TextDecoder('gbk').decode(binaryBytes(message.slice(0,256))):'未知原因'));},
     _mr_entry:vm.startFile,
     string:strings,
     type:(value: any)=>value==null?'nil':value instanceof Map?'table':typeof value==='function'||value?.proto?'function':typeof value,
@@ -40,6 +42,7 @@ export function createMrScript(vm: MrpVM): MrScript{
     },
     _str:(value: any)=>value==null?'nil':String(value),
     table:new Map<string,ScriptFunction>([
+      ['getArrSize',function(t: any){const n=tableLength(t);this.spend(n);return n;}],
       ['getn',function(t: any){const n=tableLength(t);this.spend(n);return n;}],
       ['insert',function(t: any,...args: any[]){const n=tableLength(t);this.spend(n+1);const pos=args.length===1?n+1:args[0],value=args.at(-1);if(n>=65536||!Number.isInteger(pos)||pos<1||pos>n+1)throw new Error('MRP 表插入位置无效');for(let i=n;i>=pos;i--)this.put(t,i+1,t.get(i));this.put(t,pos,value);return [];}],
       ['remove',function(t: any,pos: any){const n=tableLength(t);this.spend(n);pos??=n;if(!Number.isInteger(pos)||pos<1||pos>n)return null;const value=t.get(pos);for(let i=pos;i<n;i++)this.put(t,i,t.get(i+1));t.delete(n);return value;}],
