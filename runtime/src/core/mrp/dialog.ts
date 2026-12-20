@@ -21,6 +21,7 @@ export class MrpDialog {
     vm.redraw();
   }
   private pressed: number | null = null;
+  cancelPress() {this.pressed = null;}
   input(vm: MrpVM, event: number, a: number, b: number) {
     if (event === 1) return this.key(vm, a);
     const hit = softkeyAt(vm, a, b);

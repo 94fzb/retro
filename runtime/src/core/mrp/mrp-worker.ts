@@ -4,7 +4,7 @@ import wasmUrl from './arm.wasm?url';
 import {MrpVM,MRP_VERSION} from './vm.js';
 import {browserHttp} from '../../platform/http.js';
 const worker = self as unknown as DedicatedWorkerGlobalScope;
-let vm: MrpVM,queue=Promise.resolve(),queued=0,tickQueued=false,timer: ReturnType<typeof setInterval>|undefined,failed=false,last=performance.now(),clock=0;
+let vm: MrpVM,queue=Promise.resolve(),queued=0,tickQueued=false,timer: ReturnType<typeof setInterval>|undefined,failed=false;
 let nextRequest=1,frame: {rgba:Uint8ClampedArray<ArrayBuffer>} | null=null;const pending=new Map();
 const send=(type: string,payload={})=>worker.postMessage({type,...payload});
 function fail(error: Error){if(failed)return;failed=true;clearInterval(timer);vm?.stop();frame=null;send('error',{message:error.message||String(error)});}
@@ -42,22 +42,20 @@ worker.onmessage=({data})=>{
       let wasm;
       if(wasmUrl.startsWith('data:application/wasm;base64,'))wasm=Uint8Array.from(atob(wasmUrl.slice(wasmUrl.indexOf(',')+1)),c=>c.charCodeAt(0));
       else{const response=await fetch(wasmUrl);if(!response.ok)throw new Error('MRP ARM 内核下载失败：'+response.status);wasm=await response.arrayBuffer();}
-      vm=await MrpVM.create(wasm,{http:data.httpBridge?(request: any)=>browserHttp(request,data.httpBridge):undefined,frame:(payload: any)=>{frame=payload;},edit:(editor: unknown)=>send('editor',{editor}),store,text:(text:string,size:number)=>textRaster(text,size,data.language),log:(message: string)=>send('log',{message}),audio:(audio: unknown)=>send('audio',{audio}),exited:(details: any)=>{clearInterval(timer);send('exited',details);}});
+      vm=await MrpVM.create(wasm,{now:()=>performance.now(),http:data.httpBridge?(request: any)=>browserHttp(request,data.httpBridge):undefined,frame:(payload: any)=>{frame=payload;},edit:(editor: unknown)=>send('editor',{editor}),store,text:(text:string,size:number)=>textRaster(text,size,data.language),log:(message: string)=>send('log',{message}),audio:(audio: unknown)=>send('audio',{audio}),exited:(details: any)=>{clearInterval(timer);send('exited',details);}});
       const app=await vm.load(data.bytes,data);
       if(vm.stopped)return;
-      send('ready',{title:app.name||'MRP 软件',version:MRP_VERSION});last=performance.now();
+      send('ready',{title:app.name||'MRP 软件',version:MRP_VERSION});
       timer=setInterval(()=>{
-        const now=performance.now(),delta=now-last;last=now;
         if(failed||vm.stopped||vm.paused)return;
-        clock+=delta;
-        if(tickQueued)return;tickQueued=true;enqueue(async()=>{try{await vm.tick(Math.floor(clock));}finally{tickQueued=false;}});
+        if(tickQueued)return;tickQueued=true;enqueue(async()=>{try{await vm.tick();}finally{tickQueued=false;}});
       },16);
     }else if(!vm)return;
     else if(data.type==='editResult')await vm.editors.complete(data.result);
     else if(data.type==='input')await vm.event(data.pressed?0:1,data.key,0);
     else if(data.type==='pointer'){const event=({pointerPressed:2,pointerReleased:3,pointerDragged:12} as Record<string,number>)[data.name];if(event===undefined||!Number.isFinite(data.x)||!Number.isFinite(data.y))throw new Error('MRP 触屏事件无效');await vm.event(event,data.x,data.y);}
-    else if(data.type==='pause'){await vm.pause();send('paused');}
-    else if(data.type==='resume'){last=performance.now();await vm.resume();send('resumed');}
+    else if(data.type==='pause'){await vm.pause();if(!vm.stopped)send('paused');}
+    else if(data.type==='resume'){await vm.resume();if(!vm.stopped)send('resumed');}
     else if(data.type==='redraw')vm.redraw();
   });
 };

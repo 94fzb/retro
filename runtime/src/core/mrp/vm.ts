@@ -31,8 +31,9 @@ export class MrpVM {
   declare host: any;
   declare paused: boolean;
   declare stopped: boolean;
-  declare clock: number;
-  declare timerDue: any;
+  private clockBase = 0;
+  private clockStart = 0;
+  timerDue: number | null = null;
   private dialog:MrpDialog|null=null;
   private nextDialog=0;
   private readonly menus=new MrpMenus();
@@ -169,11 +170,20 @@ export class MrpVM {
     if(result<0||!this.helper||!this.state)throw new Error('MRP EXT 初始化失败：未注册应用回调');
     await this.callback(0);await this.settleRestart();this.redraw();return this.package;
   }
-  // Worker ticks queue behind ARM callbacks. Time queries in a busy wait
-  // must still progress, even when no queued tick has run yet.
+  // The worker supplies one monotonic time source from startup onwards.
+  // Offline callers can instead advance time explicitly with tick(ms).
+  get clock(): number {
+    if (this.paused || this.stopped || !this.host.now) return this.clockBase;
+    return this.clockBase + Math.floor(this.host.now() - this.clockStart);
+  }
+  set clock(value: number) {
+    this.clockBase = value;
+    this.clockStart = this.host.now?.() ?? 0;
+  }
   private callStarted?: number;
   private elapsedClock(){
-    if(this.callStarted===undefined)return this.clock;
+    // A manually driven clock still needs to advance inside a busy wait.
+    if(this.host.now||this.callStarted===undefined)return this.clock;
     return this.clock+Math.floor(performance.now()-this.callStarted);
   }
   async invoke(address: number,args: any[]){
@@ -181,7 +191,7 @@ export class MrpVM {
     this.callStarted=performance.now();
     try{return await this.cpu.call(address,args,(id: number)=>this.api(id*4));}
     catch(e){throw new Error(((e instanceof Error ? e.message : String(e))||e)+'；最近接口：'+this.recent.join(' → '),{cause:e});}
-    finally{this.clock=this.elapsedClock();this.callStarted=undefined;}
+    finally{if(!this.host.now)this.clock=this.elapsedClock();this.callStarted=undefined;}
   }
   callback(code: number,input=0,length=0){if(this.stopped)return Promise.resolve(0);return this.invoke(this.helper,[this.state,code,input,length,0,0]);}
   async settleRestart(){
@@ -217,10 +227,9 @@ export class MrpVM {
     else{this.cpu.u32(this.eventBuffer,type);this.cpu.u32(this.eventBuffer+4,a);this.cpu.u32(this.eventBuffer+8,b);await this.callback(1,this.eventBuffer,12);}
     await this.settleRestart();
   }
-  async tick(now: number){
+  async tick(now?: number){
     if(this.paused||this.stopped)return;
-    now=Math.max(this.clock,now);
-    this.clock=now;
+    if(now!==undefined&&now>this.clock)this.clock=now;
     const network=this.network;
     for(const cb of network.callbacks.splice(0)){
       if(network!==this.network||this.stopped)return;
@@ -230,17 +239,48 @@ export class MrpVM {
       await this.settleRestart();
     }
     if(network!==this.network||this.stopped)return;
-    const script=this.script;
-    for(const [id,timer] of [...this.scriptTimers||[]]){
-      if(now<timer.due||this.scriptTimers.get(id)!==timer)continue;
+    const script=this.script, deadline=this.clock;
+    // Snapshot once. The first callback may replace or cancel later entries.
+    const timers=[...this.scriptTimers||[]].sort((a,b)=>a[1].due-b[1].due);
+    for(const [id,timer] of timers){
+      if(deadline<timer.due)break;
+      if(this.scriptTimers.get(id)!==timer)continue;
       this.scriptTimers.delete(id);if(!this.script.globals.has(timer.callback))throw new Error('MRP 脚本定时回调不存在：'+timer.callback);
       await this.script.event(timer.callback);await this.settleRestart();if(this.stopped||this.script!==script)return;
     }
-    if(this.timerDue!==null&&now>=this.timerDue){this.timerDue=null;if(this.script)await this.script.event('dealtimer');else await this.callback(2);await this.settleRestart();}
+    if(this.timerDue!==null&&deadline>=this.timerDue){this.timerDue=null;if(this.script)await this.script.event('dealtimer');else await this.callback(2);await this.settleRestart();}
   }
-  async pause(){if(this.paused||this.stopped)return;if(this.script)await this.script.event('suspend');else await this.callback(4);this.paused=true;this.cpu.u32(this.statePointer,2);}
-  async resume(){if(!this.paused||this.stopped)return;this.paused=false;this.cpu.u32(this.statePointer,1);if(this.script)await this.script.event('resume');else await this.callback(5);await this.editors.drain();}
-  stop(){this.network.close();this.editors.clear();if(this.statePointer)this.cpu.u32(this.statePointer,4);this.stopped=true;this.cpu.stopped=true;}
+  async pause(){
+    if(this.paused||this.stopped)return;
+    if(this.script)await this.script.event('suspend');else await this.callback(4);
+    await this.settleRestart();
+    if(this.stopped)return;
+    this.menus.cancelPress();
+    this.dialog?.cancelPress();
+    this.clockBase=this.clock;
+    this.paused=true;
+    this.cpu.u32(this.statePointer,2);
+  }
+  async resume(){
+    if(!this.paused||this.stopped)return;
+    this.clockStart=this.host.now?.()??0;
+    this.paused=false;
+    this.cpu.u32(this.statePointer,1);
+    if(this.script)await this.script.event('resume');else await this.callback(5);
+    await this.settleRestart();
+    if(!this.stopped)await this.editors.drain();
+  }
+  stop(){
+    if(this.stopped)return;
+    this.clockBase=this.clock;
+    this.timerDue=null;
+    this.scriptTimers?.clear();
+    this.network.close();
+    this.editors.clear();
+    if(this.statePointer)this.cpu.u32(this.statePointer,4);
+    this.stopped=true;
+    this.cpu.stopped=true;
+  }
   redraw(){
     if(!this.framebuffer||this.stopped)return;
     this.displayList.sync();
