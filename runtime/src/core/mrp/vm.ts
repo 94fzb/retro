@@ -16,7 +16,7 @@ import {Heap} from './heap.js';
 import {MrpEngineMemory,MrpPlatformMemory,validPlatformOutputs} from './platform-memory.js';
 import {mrpFontMetrics,mrpGlyphs,mrpGlyphWidth} from './display-metrics.js';
 import {MrpMenus} from './menu.js';
-import {MrpDialog} from './dialog.js';
+import {MrpWindows} from './windows.js';
 import {MrpWap} from './wap.js';
 import {gray565,orientRecord,transformRegion,type Orientation} from './bitmap.js';
 import {MrpPlatformImage} from './platform-image.js';
@@ -66,12 +66,13 @@ export class MrpVM {
   private readonly frameKeys = new Map<number, {until: number; released: boolean; sampled: boolean}>();
   private presented = false;
   private frameLoop = false;
-  private dialog:MrpDialog|null=null;
+  private readonly windows=new MrpWindows();
+  private get dialog(){return this.windows.dialog;}
+  private readonly keyOwners=new Map<number,object>();
+  private pointerOwner?:object;
   private wap?:MrpWap;
   private readonly images=new MrpPlatformImage();
-  private nextDialog=0;
-  readonly menus=new MrpMenus();
-  private windows=new Set<number>();
+  readonly menus=new MrpMenus(this.windows);
   declare audioSerial: number;
   declare recent: any[];
   declare network: MrpNetwork;
@@ -272,7 +273,7 @@ export class MrpVM {
     if(script){
       this.script=createMrScript(this);
       await this.script.run(script);
-      if(!names.length&&!this.wap&&!this.dialog&&!this.editors.active&&this.cpu.u32(this.statePointer)===1)
+      if(!names.length&&!this.wap&&!this.windows.top&&!this.editors.active&&this.cpu.u32(this.statePointer)===1)
         await openScriptCatalogue(this);
       await this.settleRestart();this.redraw();return this.package;
     }
@@ -344,7 +345,7 @@ export class MrpVM {
       await this.flushKeys(true);
       if (this.stopped || this.frameKeys !== current) return;
       if (this.frameLoop && this.timerDue !== null && this.timerDue <= this.clock + 100 &&
-          !this.wap && !this.dialog && !this.menus.active && !this.editors.active &&
+          !this.wap && !this.windows.top && !this.editors.active &&
           Number.isInteger(key) && key >= 0 && key <= 30)
         this.frameKeys.set(key,{until:this.clock+100,released:false,sampled:false});
     }
@@ -356,6 +357,7 @@ export class MrpVM {
       if (!force && !state.sampled && this.clock < state.until && this.timerDue !== null && this.timerDue <= state.until) continue;
       if (!state.released) { state.sampled = true; continue; }
       current.delete(key);
+      this.keyOwners.delete(key);
       // Pair with the original guest press, even if the frame just opened
       // a dialog. Never turn a pending release into a dialog confirmation.
       await this.guestEvent(1,key,0);
@@ -364,6 +366,25 @@ export class MrpVM {
   }
   async event(type: number,a=0,b=0){
     if(this.paused||this.stopped||this.editors.active&&[0,1,2,3,12].includes(type))return;
+    // Never let a held softkey select an overlay that was opened or
+    // refreshed after the press. Raw releases without a press are valid.
+    const owner=this.wap??this.windows.top??this;
+    if(type===0&&Number.isInteger(a)&&a>=0&&a<=30){
+      this.keyOwners.set(a,owner);
+    }else if(type===1){
+      const held=this.keyOwners.get(a);
+      this.keyOwners.delete(a);
+      if(held&&held!==owner){
+        if(held===this)await this.guestEvent(type,a,b);
+        return;
+      }
+    }else if(type===2){
+      this.pointerOwner=owner;
+    }else if(type===3||type===12){
+      const pressed=this.pointerOwner;
+      if(type===3)this.pointerOwner=undefined;
+      if(pressed&&pressed!==owner)return;
+    }
     if(this.wap&&[0,1,2,3,12].includes(type)){
       if(this.wap.input(this,type,a,b)){this.wap.close();this.wap=undefined;this.redraw();}
       return;
@@ -446,6 +467,9 @@ export class MrpVM {
     this.clockBase=this.clock;
     this.timerDue=null;
     this.frameKeys.clear();
+    this.keyOwners.clear();
+    this.pointerOwner=undefined;
+    this.windows.clear();
     this.scriptTimers?.clear();
     this.wap?.close();this.wap=undefined;
     this.network.close();
@@ -457,18 +481,10 @@ export class MrpVM {
     this.cpu.stopped=true;
   }
   openDialog(kind: 'text' | 'dialog', title: string, text: string, type: number) {
-    if (this.dialog || !this.host.text || !Number.isInteger(type) || type < 0 ||
-        (type > 2 && !(kind === 'dialog' && type === 100))) return -1;
-    this.menus.cancelPress();
-    this.dialog = new MrpDialog(++this.nextDialog, type, kind);
-    this.dialog.update(this, title, text);
-    return this.dialog.id;
+    return this.windows.open(this,kind,title,text,type);
   }
   closeDialog(kind: 'text' | 'dialog', id: number) {
-    if (!this.dialog || this.dialog.id !== id || this.dialog.kind !== kind) return -1;
-    this.dialog = null;
-    this.redraw();
-    return 0;
+    return this.windows.release(this,kind,id);
   }
   redraw(){
     if(!this.framebuffer||this.stopped)return;
@@ -807,7 +823,7 @@ export class MrpVM {
       case 0x110:return this.menus.refresh(this,p);
       case 0x114:case 0x120:{
         const kind=offset===0x114?'dialog':'text';
-        if(this.dialog||!this.host.text||(r>2&&!(kind==='dialog'&&r===100)))return -1;
+        if(!this.windows.canOpen(this,kind,r))return -1;
         return this.openDialog(kind,this.string(p,true),this.string(q,true),r);
       }
       case 0x118:case 0x124:{
@@ -815,20 +831,12 @@ export class MrpVM {
       }
       case 0x11c:case 0x128:{
         const kind=offset===0x11c?'dialog':'text';
-        if(this.dialog?.id!==p||this.dialog.kind!==kind)return -1;
-        const type=kind==='dialog'?s:this.dialog.type;
-        if(type>2&&type!==100)return -1;
-        const title=this.string(q,true),text=this.string(r,true);
-        this.dialog=new MrpDialog(p,type,kind);
-        this.dialog.update(this,title,text);return 0;
+        return this.windows.refresh(this,kind,p,q,r,s);
       }
       case 0x12c:return this.wap?-1:this.editors.create(this.string(p,true),this.string(q,true),r,s|0);
       case 0x130:return this.editors.release(p);
-      case 0x138:{
-        for(let id=1;id<=16;id++)if(!this.windows.has(id)){this.windows.add(id);return id;}
-        return -1;
-      }
-      case 0x13c:return this.windows.delete(p)?0:-1;
+      case 0x138:return this.windows.create(this);
+      case 0x13c:return this.windows.release(this,'window',p);
       case 0x134:return this.editors.getText(p);
       case 0x140:c.u32(p,this.width);c.u32(p+4,this.height);c.u32(p+8,16);return 0;
       case 0x144:if(p)c.range(p&~1,2);return this.network.init({address:p,staticBase:c.reg(9)});

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import type {MrpVM} from './vm.js';
+import type {MrpWindows} from './windows.js';
 import {barHeight, softkeyAt, systemScreen} from './system-screen.js';
 
 const rowHeight = 24;
@@ -20,11 +21,11 @@ function pageSize(vm: MrpVM) {
 
 export class MrpMenus {
   private readonly menus = new Map<number, Menu>();
-  private visible: number[] = [];
+  constructor(private readonly windows:MrpWindows) {}
   private next = 1;
   private press?: {index: number; key: number | null; y: number; first: number; dragged: boolean};
 
-  get active() {return this.visible.length > 0;}
+  get active() {return this.windows.menu!==undefined;}
 
   create(title: string, count: number) {
     if (this.menus.size >= maxMenus || !Number.isInteger(count) || count < 1 || count > maxItems || title.length > maxLabel) return -1;
@@ -42,27 +43,19 @@ export class MrpMenus {
 
   show(vm: MrpVM, id: number) {
     if (!this.menus.has(id)) return -1;
-    this.visible = this.visible.filter(handle => handle !== id);
-    this.visible.push(id);
-    this.press = undefined;
-    vm.redraw();
+    this.windows.showMenu(vm,id);
     return 0;
   }
 
   refresh(vm: MrpVM, id: number) {
     if (!this.menus.has(id)) return -1;
-    if (this.visible.at(-1) === id) vm.redraw();
+    if (this.windows.menu === id) vm.redraw();
     return 0;
   }
 
   release(vm: MrpVM, id: number) {
     if (!this.menus.delete(id)) return -1;
-    const current = this.visible.at(-1) === id;
-    this.visible = this.visible.filter(handle => handle !== id);
-    if (current) {
-      this.press = undefined;
-      vm.redraw();
-    }
+    this.windows.release(vm,'menu',id);
     return 0;
   }
 
@@ -90,7 +83,7 @@ export class MrpMenus {
   }
 
   input(vm: MrpVM, type: number, x: number, y: number): Choice | null {
-    const menu = this.menus.get(this.visible.at(-1)!);
+    const menu = this.menus.get(this.windows.menu!);
     if (!menu) return null;
     if (type === 0 || type === 1) {
       this.cancelPress();
@@ -125,7 +118,7 @@ export class MrpMenus {
   }
 
   render(vm: MrpVM, rgba: Uint8ClampedArray) {
-    const menu = this.menus.get(this.visible.at(-1)!);
+    const menu = this.menus.get(this.windows.menu!);
     if (!menu) return;
     const {fill, paint} = systemScreen(vm, rgba);
     const rows = pageSize(vm);

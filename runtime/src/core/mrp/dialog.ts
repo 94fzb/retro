@@ -9,7 +9,7 @@ export class MrpDialog {
   private rows = 1;
   private title = '';
   constructor(readonly id: number, readonly type: number, readonly kind: "dialog" | "text" = "text") {}
-  update(vm: MrpVM, title: string, text: string) {
+  update(vm: MrpVM, title: string, text: string, redraw=true) {
     this.title = title;
     this.page = 0;
     this.rows = Math.max(1, Math.floor((vm.height - 58) / 21));
@@ -18,7 +18,7 @@ export class MrpDialog {
     for (const line of text.replaceAll('\r', '').split('\n')) {
       for (let i = 0; i < Math.max(1, line.length); i += columns) this.lines.push(line.slice(i, i + columns));
     }
-    vm.redraw();
+    if(redraw)vm.redraw();
   }
   private pressed: number | null = null;
   cancelPress() {this.pressed = null;}

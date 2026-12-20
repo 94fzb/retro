@@ -59,6 +59,124 @@ test('SDK menu validates indices and handles, refreshes, and restores the applic
   for (const offset of [0x100, 0x104, 0x10c, 0x110]) assert.equal(await api(offset, menu), -1);
 });
 
+test('a key beginning on the guest cannot confirm a new modal, and a removed modal cannot leak a touch',async()=>{
+  const {vm,api,seen}=await setup();
+  await vm.key(20,true);
+  const modal=await api(0x114,0,0,1);
+  await vm.key(20,false);
+  assert.deepEqual(seen,[[0,20,0,0],[1,20,0,0]]);
+  await vm.event(2,4,156);
+  await api(0x118,modal);
+  await vm.event(12,8,156);
+  await vm.event(3,8,156);
+  assert.equal(seen.length,2);
+});
+
+test('nested windows preserve text pages and restore the menu without overwriting the guest LCD',async()=>{
+  const {vm,api,ptr,seen,labels,frames}=await setup();
+  const menu=await api(0xfc,ptr,2);
+  await api(0x104,menu);
+  await vm.event(1,13);
+  const a=vm.openDialog('text','article',Array.from({length:10},(_,i)=>String(i)).join('\n'),1);
+  await vm.event(1,13);
+  assert(labels.includes('2/3'));
+  const b=await api(0x114,ptr,ptr,2);
+  assert(b>a);
+  const count=frames.length;
+  assert.equal(await api(0x11c,a,ptr,ptr,1),-1);
+  assert.equal(await api(0x128,b,ptr,ptr),-1);
+  assert.equal(await api(0x124,b),-1);
+  assert.equal(frames.length,count);
+  await vm.event(1,17);
+  assert.equal(seen.length,0);
+  await vm.event(1,18);
+  assert.deepEqual(seen,[[6,1,0,0]]);
+  labels.length=0;
+  assert.equal(await api(0x118,b),0);
+  assert(labels.includes('2/3'));
+  assert(labels.includes('4'));
+  assert(!labels.includes('0'));
+  await api(0x124,a);
+  await vm.event(1,20);
+  assert.deepEqual(seen.at(-1),[4,1,0,0]);
+  await api(0x10c,menu);
+  assert.deepEqual([...frames.at(-1)!.slice(0,4)],[255,0,0,255]);
+});
+
+test('background refresh never takes focus, cross-window gestures do not confirm a new dialog',async()=>{
+  const {vm,api,ptr,seen,frames,labels}=await setup();
+  const article=vm.openDialog('text','original','body',2);
+  await vm.event(2,125,156);
+  await vm.key(17,true);
+  const overlay=await api(0x114,ptr,ptr,1);
+  await vm.event(3,125,156);
+  await vm.key(17,false);
+  assert.equal(seen.length,0);
+  const count=frames.length;
+  assert.equal(await api(0x128,article,ptr,ptr),0);
+  assert.equal(frames.length,count);
+  await vm.key(17,true);
+  await api(0x11c,overlay,0,0,1);
+  await vm.key(17,false);
+  assert.equal(seen.length,0);
+  const other=await api(0x114,ptr,ptr,0);
+  assert.equal(await api(0x118,overlay),0);
+  assert.equal(await api(0x118,overlay),-1);
+  await vm.event(1,18);
+  assert.equal(seen.length,0);
+  labels.length=0;
+  await api(0x118,other);
+  assert.deepEqual(labels,['中文','中文','取消']);
+  await vm.event(2,125,156);
+  await vm.event(3,125,156);
+  assert.deepEqual(seen,[[6,1,0,0]]);
+});
+
+test('extensible windows forward keys and touch to the guest and restore covered system controls',async()=>{
+  const {vm,api,ptr,frames,seen}=await setup();
+  const article=await api(0x120,ptr,ptr,1);
+  const win=await api(0x138);
+  assert(win>0);
+  assert.deepEqual([...frames.at(-1)!.slice(0,4)],[255,0,0,255]);
+  assert.equal(await api(0x13c,article),-1);
+  assert.equal(await api(0x124,win),-1);
+  await vm.key(20,true);await vm.key(20,false);
+  await vm.event(2,125,156);await vm.event(3,125,156);
+  assert.deepEqual(seen,[[0,20,0,0],[1,20,0,0],[2,125,156,0],[3,125,156,0]]);
+  const menu=await api(0xfc,ptr,1);
+  await api(0x104,menu);
+  await vm.event(1,20);
+  assert.deepEqual(seen.at(-1),[4,0,0,0]);
+  await api(0x10c,menu);
+  assert.equal(await api(0x13c,win),0);
+  assert.equal(await api(0x13c,win),-1);
+  await vm.event(1,20);
+  assert.deepEqual(seen.at(-1),[6,0,0,0]);
+});
+
+test('window handles are bounded and releasing a buried layer does not redraw',async()=>{
+  const {vm,api,frames}=await setup();
+  const dialogs=[],windows=[];
+  for(let i=0;i<16;i++){
+    dialogs.push(await api(0x114,0,0,1));
+    windows.push(await api(0x138));
+  }
+  assert.equal(new Set([...dialogs,...windows]).size,32);
+  assert.equal(await api(0x114,1,1,1),-1);
+  assert.equal(await api(0x120,1,1,1),-1);
+  assert.equal(await api(0x138),-1);
+  const count=frames.length;
+  assert.equal(await api(0x118,dialogs[0]),0);
+  assert.equal(await api(0x13c,windows[0]),0);
+  assert.equal(frames.length,count);
+  const next=await api(0x114,0,0,1);
+  assert(next>windows.at(-1)!);
+  assert.equal(await api(0x118,dialogs[0]),-1);
+  vm.stop();
+  assert.equal(await api(0x118,next),-1);
+  assert.equal(await api(0x138),-1);
+});
+
 test('menu selection is zero-based, consumes keys, wraps, and survives stacked windows', async () => {
   const {vm, api, seen} = await setup();
   const parent = await api(0xfc, 0, 9);
