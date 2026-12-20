@@ -93,8 +93,12 @@ export async function readJavaScreen(input:ArrayBuffer|Uint8Array,jad=''){
   if(override)return override;
   const files=await readArchive(input,jarLimits,true,true);
   const bytes=files.values().next().value;
-  const declared=bytes && declaredJavaScreen(parseManifest(new TextDecoder().decode(bytes)));
+  const properties=parseManifest(new TextDecoder().decode(bytes));
+  const declared=declaredJavaScreen(properties);
   if(declared)return declared;
+  // Original N-Gage and QD share a 176x208 screen. Ignore generic N-Gage service mentions.
+  if(/\bfor\s+(?:nokia\s+)?n-?gage\s+qd\b/i.test(properties['midlet-description']??''))
+    return {width:176,height:208,key:'N-Gage QD 机型推断'};
 
   // Older builds sometimes ship a separate UI for each screen with no
   // manifest hint. Never infer a size from an icon or a lone splash screen.

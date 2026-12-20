@@ -28,7 +28,12 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   if(nokia)vm.host.log?.('设备兼容配置：Nokia'+(profile==='auto'?'（依据 JAR 的 Nokia-Platform 声明）':''));
   vm.width=width;vm.height=height;vm.stores=structuredClone(stores);vm.draws=[];vm.keys=new Set();vm.keyLatch=0;vm.paintStarted=0;vm.paintCompleted=0;vm.repaintRequested=false;vm.images=new Map();
   C(M);C(U+'Display');C(U+'Displayable');C(U+'Canvas',U+'Displayable');C(U+'game/GameCanvas',U+'Canvas');
-  C('com/nokia/mid/ui/FullCanvas',U+'Canvas');N('com/nokia/mid/ui/FullCanvas','<init>','()V',s=>{s.fullScreen=true;});
+  // Ported games may bundle a FullCanvas subclass with their own key dispatch.
+  const fullCanvas='com/nokia/mid/ui/FullCanvas';
+  if(!vm.jar.files.has(fullCanvas+'.class')){
+    C(fullCanvas, U+'Canvas');
+    N(fullCanvas,'<init>','()V',s=>{s.fullScreen=true;});
+  }
   C(U+'Graphics');C(U+'Font');C(U+'Image');C(U+'Command');C(U+'CommandListener');
   vm.abstract(U+'CommandListener','commandAction',`(L${U}Command;L${U}Displayable;)V`);
   C(U+'Screen',U+'Displayable');C(U+'Form',U+'Screen');C(U+'List',U+'Screen');C(U+'Item');C(U+'StringItem',U+'Item');

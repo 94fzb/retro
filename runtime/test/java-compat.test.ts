@@ -150,3 +150,11 @@ test('infer compact displays only from consistent UI assets without a declaratio
     ['images/menu_bg.jpg', jpeg], ['META-INF/MANIFEST.MF', 'SEMC-Screen-Size: 320,240']
   ])))?.width, 320);
 });
+
+test('N-Gage QD target in description is weaker than declared screen sizes', async () => {
+  const qd = manifest[1] + '\r\nMIDlet-Description: Adventure for ngage QD';
+  const jar = archive([[manifest[0],qd]]);
+  assert.deepEqual(await readJavaScreen(jar),{width:176,height:208,key:'N-Gage QD 机型推断'});
+  assert.equal((await readJavaScreen(jar,'MIDlet-Screen-Size: 240x320'))?.width,240);
+  assert.equal((await readJavaScreen(archive([[manifest[0],qd+'\r\nSEMC-Screen-Size: 240,320']])))?.height,320);
+});
