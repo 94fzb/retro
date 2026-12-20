@@ -41,6 +41,7 @@
     "THIRD_PARTY.md"
   ],
   "scripts": {
+    "check:mrp-sdk": "node --import tsx tools/check-mrp-sdk.ts",
     "test": "node --import tsx --test test/*.test.ts",
     "build": "tsc --declaration --emitDeclarationOnly --noEmit false --outDir target/types && vite build"
   },

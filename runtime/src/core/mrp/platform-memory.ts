@@ -15,6 +15,35 @@ export function validPlatformOutputs(cpu: ArmCpu, output: number, lengthOut: num
   return true;
 }
 
+// mr_mem_get grants one arena at engine startup. An EXT cannot borrow
+// or return the live VM's arena as a second heap.
+export class MrpEngineMemory {
+  private owner:'idle'|'native'|'vm'|'closed'='idle';
+  constructor(private readonly cpu:ArmCpu,private readonly base:number,private readonly end:number) {}
+
+  start(start:number) {
+    if(this.owner!=='idle'||start<this.base||start>=this.end)throw Error('MRP 引擎内存已占用或范围无效');
+    this.cpu.range(start,this.end-start);
+    this.owner='vm';
+    return {start,end:this.end};
+  }
+  get(output:number,lengthOut:number){
+    if(this.owner!=='idle'||!lengthOut||this.base>=this.end||
+        !validPlatformOutputs(this.cpu,output,lengthOut,0))return -1;
+    this.cpu.range(this.base,this.end-this.base);
+    this.cpu.u32(output,this.base);
+    this.cpu.u32(lengthOut,this.end-this.base);
+    this.owner='native';
+    return 0;
+  }
+  release(base:number,length:number) {
+    if(this.owner!=='native'||base!==this.base||length!==this.end-this.base)return -1;
+    this.owner='closed';
+    return 0;
+  }
+  close() {this.owner='closed';}
+}
+
 // SkyEngine mr_platEx exposes a second LCD, internal cache and extended
 // scratch RAM. They share a host allocation budget but not release handles.
 export class MrpPlatformMemory {

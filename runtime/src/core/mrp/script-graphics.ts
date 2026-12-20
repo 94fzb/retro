@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 import type { MrpVM } from './vm.js';
 import { binaryBytes, binaryString } from './script.js';
-import { mrpFontMetrics, mrpGlyphWidth } from './display-metrics.js';
+import { mrpFontMetrics } from './display-metrics.js';
+import { rgb565 as color } from '../handset/raster.js';
 import type { ScriptContext } from './script.js';
 import { mrpPath } from './files.js';
-const color = (r: number, g: number, b: number) => ((r & 248) << 8) | ((g & 252) << 3) | ((b & 248) >> 3);
 const slot = (id: number) => {
   if (!Number.isInteger(id) || id < 0 || id >= 256) throw Error('MRP 资源编号无效');
   return id;
@@ -173,35 +173,8 @@ export function scriptGraphics(vm: MrpVM) {
     ) {
       const text = decode(s, !!(flags & 1));
       this.spend(100 + text.length * 16);
-      const limit = (left | 0) + (width ?? vm.width),
-        bottom = (top | 0) + (height ?? vm.height);
-      let line = '',
-        px = x | 0,
-        py = y | 0,
-        advance = 0;
-      const flush = () => {
-        if (line && py >= top && px >= left && py + 16 <= bottom) vm.drawText(line, px, py, color(r, g, b));
-        line = '';
-        advance = 0;
-      };
-      for (const ch of text) {
-        if (ch === '\r') continue;
-        const n = mrpGlyphWidth(ch.charCodeAt(0));
-        if (ch === '\n' || px + advance + n > limit) {
-          flush();
-          if (!(flags & 2)) break;
-          px = left | 0;
-          py += 16;
-          if (py >= bottom) break;
-          if (ch === '\n') continue;
-        }
-        if (px + n <= limit) {
-          advance += n;
-          line += ch;
-        }
-      }
-      flush();
-      return [];
+      const rect={x:left|0,y:top|0,width:(width??vm.width)|0,height:(height??vm.height)|0};
+      return vm.drawTextEx(text,x|0,y|0,rect,color(r,g,b),flags);
     },
     DrawText: draw,
     _drawRect: rect,
@@ -224,17 +197,7 @@ export function scriptGraphics(vm: MrpVM) {
     _drawLine: line,
     _effSetCon(this: ScriptContext, x: number, y: number, w: number, h: number, r: number, g: number, b: number) {
       this.spend(Math.ceil((vm.width * vm.height) / 16));
-      for (let j = Math.max(y | 0, 0); j < Math.min(vm.height, (y | 0) + (h | 0)); j++)
-        for (let i = Math.max(x | 0, 0); i < Math.min(vm.width, (x | 0) + (w | 0)); i++) {
-          const p = vm.framebuffer + 2 * (j * vm.width + i),
-            c = vm.cpu.u16(p);
-          vm.cpu.u16(
-            p,
-            (Math.min(31, ((c >> 11) * r) >>> 8) << 11) |
-              (Math.min(63, (((c >> 5) & 63) * g) >>> 8) << 5) |
-              Math.min(31, ((c & 31) * b) >>> 8)
-          );
-        }
+      vm.contrast({x:x|0,y:y|0,width:w|0,height:h|0},r|0,g|0,b|0);
       return [];
     },
     BitmapLoad(
@@ -289,6 +252,12 @@ export function scriptGraphics(vm: MrpVM) {
     },
     SpriteDraw(this: ScriptContext, id: number, index: number, x: number, y: number, rop = 6) {
       return show.call(this, id, x, y, rop, index, image(id).frame);
+    },
+    SpriteCheck(this: ScriptContext,id:number,index:number,x:number,y:number,r:number,g:number,b:number) {
+      const {p,w,h,frame}=image(id);
+      if(!Number.isInteger(index)||index<0||(index+1)*frame>h)throw Error('MRP 帧越界');
+      this.spend(1+Math.ceil(w*frame/32));
+      return vm.checkBitmap(p+index*w*frame*2,{x:x|0,y:y|0,width:w,height:frame},vm.cpu.u16(p),color(r,g,b));
     },
     TileSet(this: ScriptContext, id: number, x: number, y: number, w: number, h: number, step: number) {
       if (slot(id) >= 8 || size(w) * size(h) > 65536) throw Error('MRP 地图过大');

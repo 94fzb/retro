@@ -1,6 +1,7 @@
 import type {NativeMethod} from './vm.js';
 import type {VM} from './vm.js';
 import {transforms} from '../../platform/drawing.js';
+import {rgb565} from '../handset/raster.js';
 
 /** Nokia UI rotates counter-clockwise, then flips in destination coordinates. */
 export function installNokiaGraphics(vm: VM,{draw,arrayRegion,anchor}: {draw: any; arrayRegion: any; anchor: any}){
@@ -73,7 +74,7 @@ export function packNokiaPixel(format:number,r:number,g:number,b:number,a:number
   if(format===8888)return a<<24|r<<16|g<<8|b;
   if(format===888)return r<<16|g<<8|b;
   let value:number;
-  if(format===565)value=(r>>3)<<11|(g>>2)<<5|b>>3;
+  if(format===565)value=rgb565(r,g,b);
   else if(format===444||format===4444)value=(format===4444?(a>>4)<<12:0)|(r>>4)<<8|(g>>4)<<4|b>>4;
   else value=(format===1555?(a>>7)<<15:0)|(r>>3)<<10|(g>>3)<<5|b>>3;
   return value<<16>>16;

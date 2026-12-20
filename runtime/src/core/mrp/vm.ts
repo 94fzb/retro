@@ -1,15 +1,18 @@
 import {mrpFont} from '../handset/font.js';
+import {intersectRect,rgb565,type Rect} from '../handset/raster.js';
+import {adjustContrast,bitmapCheck,layoutText,lcdBounds,textArguments,type DrawTarget} from './drawing.js';
 // SPDX-License-Identifier: MIT
 // Independent Mythroad host implementation. Table offsets describe the guest ABI,
 // not an imported Mythroad runtime. No external cfunction.ext is installed.
 import simProfile from '../handset/sim-profile.json' with {type: 'json'};
 import {ArmCpu,RAM_BASE,TRAP_BASE} from './cpu.js';
 import {readMrp,readMrpRamResources} from './package.js';
+import {MrpRom} from './rom.js';
 import {readSplitPak} from './split-pak.js';
 import {mapCmapLiterals} from './cmap-literals.js';
 import {mrpScreen,MrpScreenProbe} from './screen.js';
 import {Heap} from './heap.js';
-import {MrpPlatformMemory,validPlatformOutputs} from './platform-memory.js';
+import {MrpEngineMemory,MrpPlatformMemory,validPlatformOutputs} from './platform-memory.js';
 import {mrpFontMetrics,mrpGlyphs,mrpGlyphWidth} from './display-metrics.js';
 import {MrpMenus} from './menu.js';
 import {MrpDialog} from './dialog.js';
@@ -30,11 +33,12 @@ const APP_RAM = 8 * 1024 * 1024;
 const EXTRA_RAM = 2 * 1024 * 1024;
 const gbk=new TextDecoder('gbk'),utf16=new TextDecoder('utf-16be');
 const s16=(n: number)=>(n<<16)>>16;
-const rgb565=(r: number,g: number,b: number)=>((r&248)<<8)|((g&252)<<3)|((b&248)>>3);
-type DrawTarget = {framebuffer:number; width:number; height:number};
 export class MrpVM {
+  private rom?:MrpRom;
+  private fileError=0;
   private readonly convertedStrings=new Map<number,number>();
   private readonly platformMemory=new MrpPlatformMemory();
+  private readonly engineMemory:MrpEngineMemory;
   private screenProbe?: MrpScreenProbe;
   private screenCells?: number[];
   private get lcdBytes(): number {
@@ -87,7 +91,11 @@ export class MrpVM {
   declare simInfo: any;
 
   static async create(wasm: ArrayBuffer|Uint8Array<ArrayBuffer>,host={}){return new MrpVM(await ArmCpu.create(wasm,APP_RAM+EXTRA_RAM),host);}
-  constructor(cpu: ArmCpu,host: any){this.cpu=cpu;this.host=host;this.paused=false;this.stopped=false;this.clock=0;this.timerDue=null;this.audioSerial=0;this.recent=[];this.network=new MrpNetwork(host.http,(message: string)=>this.log(message));this.nextEditorId=0;this.editors=new MrpEditors(this);}
+  constructor(cpu: ArmCpu,host: any){
+    this.cpu=cpu;this.host=host;this.paused=false;this.stopped=false;this.clock=0;this.timerDue=null;this.audioSerial=0;this.recent=[];
+    this.engineMemory=new MrpEngineMemory(cpu,EXT_BASE,RAM_BASE+Math.min(cpu.size,APP_RAM)-128*1024);
+    this.network=new MrpNetwork(host.http,(message: string)=>this.log(message));this.nextEditorId=0;this.editors=new MrpEditors(this);
+  }
   log(message: string){this.host.log?.(message);}
   string(address: number,unicode=false){
     if(!address)return '';
@@ -167,6 +175,12 @@ export class MrpVM {
     const bytes=encodeMrpFilename(name);if(bytes.length>=length)return -1;
     this.cpu.write(output,Uint8Array.from([...bytes,0]));this.files.findAdvance(handle);return 0;
   }
+  // mr_ferrno reports the last failed operation. The platform selects
+  // the error numbers. Use ENOENT, EIO, EBADF and EINVAL for the VM volume.
+  private fileResult(value:number,errno=5,failure=-1) {
+    if(value===failure)this.fileError=errno;
+    return value;
+  }
   async load(bytes: Uint8Array<ArrayBuffer>,{width,height,autoResolution,stores={},entry,filename='application.mrp',start='start.mr'}: {width?: number; height?: number; autoResolution?:boolean; stores?: Record<string, unknown>; entry?: string; filename?: string; start?: string}={}){
     this.filename=mrpPath(filename);this.startFile=mrpPath(start);bytes=new Uint8Array(bytes);this.packageBytes=bytes;this.package=await readMrp(bytes,{verifyCrc:false});for(const warning of this.package.warnings)this.log(warning);
     const automatic=autoResolution??(width===undefined&&height===undefined);
@@ -188,9 +202,10 @@ export class MrpVM {
     const ext=script?null:this.package.files.get(selected);
     if(!script&&(!ext||ext.length<12||String.fromCharCode(...ext.subarray(0,8))!=='MRPGCMAP'))throw new Error('尚未支持此 EXT 格式：'+selected);
     if(ext?.length>4*1024*1024)throw new Error('MRP EXT 超过 4 MiB');
+    const arena=this.engineMemory.start(Math.ceil((EXT_BASE+(ext?.length||0))/16)*16);
     if(ext)this.cpu.write(EXT_BASE,ext);
     this.convertedStrings.clear();
-    this.heap=new Heap(this.cpu,Math.ceil((EXT_BASE+(ext?.length||0))/16)*16,RAM_BASE+Math.min(this.cpu.size,APP_RAM)-128*1024);
+    this.heap=new Heap(this.cpu,arena.start,arena.end);
     this.table=RAM_BASE+0x1000;this.eventBuffer=RAM_BASE+0x2000;
     for(let offset=0;offset<0x400;offset+=4)this.cpu.u32(this.table+offset,TRAP_BASE+offset);
     if(ext){this.cpu.u32(EXT_BASE,this.table);this.cpu.u32(EXT_BASE+4,0);}
@@ -205,6 +220,7 @@ export class MrpVM {
     // SDKs inspect the magic bytes directly even when a ROM slot is empty.
     const slots=this.allocate(26*4),emptyRom=this.allocate(26*256);
     for(let i=0;i<26;i++)this.cpu.u32(slots+i*4,emptyRom+i*256);
+    this.rom=new MrpRom(this.cpu,slots,emptyRom);
     this.cpu.u32(internal,slots);
     data(0x5c,internal);this.statePointer=this.cpu.u32(internal+8);this.cpu.u32(this.statePointer,1);data(0x60,this.allocate(32));
     for(const offset of [0x17c,0x180,0x184,0x188,0x18c])data(offset,this.allocate(2048));
@@ -387,6 +403,7 @@ export class MrpVM {
     this.editors.clear();
     if(this.statePointer)this.cpu.u32(this.statePointer,4);
     this.stopped=true;
+    this.engineMemory.close();
     this.cpu.stopped=true;
   }
   openDialog(kind: 'text' | 'dialog', title: string, text: string, type: number) {
@@ -548,10 +565,26 @@ export class MrpVM {
     }
     if(record)this.displayList.commit(record);
   }
-  drawText(text: string,x: number,y: number,color: number,target: DrawTarget=this){
+  checkBitmap(pointer:number,rect:Rect,key:number,background:number,target:DrawTarget=this){
+    if(!rect.width||!rect.height)return 0;
+    this.checkScreenSpan(pointer,rect.width*rect.height*2);
+    return bitmapCheck(this.cpu,target,pointer,rect,key,background);
+  }
+  contrast(rect:Rect,r:number,g:number,b:number,target:DrawTarget=this){
+    adjustContrast(this.cpu,target,rect,r,g,b);
+  }
+  drawTextEx(text:string,x:number,y:number,rect:Rect,color:number,flags:number,target:DrawTarget=this){
+    return layoutText(text,x,y,rect,!!(flags&2),target,
+      (line,px,py,clip)=>this.drawText(line,px,py,color,target,clip));
+  }
+  drawText(text: string,x: number,y: number,color: number,target: DrawTarget=this,clip?:Rect){
     if(!this.host.text)throw new Error('MRP 中文/文字绘制服务不可用');
-    const glyph=this.host.text(text,16),record=target===this && this.displayList.prepare({kind:'text',text,x,y,color:rgb565Css(color),font:mrpFont()},x,y,glyph.width,glyph.height);
-    for(let yy=0;yy<glyph.height;yy++)for(let xx=0;xx<glyph.width;xx++)if(glyph.rgba[(yy*glyph.width+xx)*4+3]>=128)this.point(x+xx,y+yy,color,target);
+    const glyph=this.host.text(text,mrpGlyphs.ChineseHigh);
+    const area=intersectRect(clip??lcdBounds(target),{x,y,width:glyph.width,height:glyph.height});
+    if(!area.width||!area.height)return;
+    const record=target===this && this.displayList.prepare({kind:'text',text,x,y,color:rgb565Css(color),font:mrpFont()},area.x,area.y,area.width,area.height);
+    for(let yy=area.y;yy<area.y+area.height;yy++)for(let xx=area.x;xx<area.x+area.width;xx++)
+      if(glyph.rgba[((yy-y)*glyph.width+xx-x)*4+3]>=128)this.point(xx,yy,color,target);
     if(target===this)this.displayList.commit(record);
   }
   formatted(format: string,argStart: number){
@@ -604,6 +637,8 @@ export class MrpVM {
       case 0x50:return this.nextRandom();
       case 0x64:{if(this.helper)throw new Error('MRP 重复注册 EXT 回调');c.range(p&~1,2);const state=this.allocate(q);if(!state)return -1;this.helper=p;this.state=state;c.u32(this.loadingBase+4,state);return 0;}
       case 0x68:this.log(this.formatted(this.string(p),1));return 0;
+      case 0x6c:return this.engineMemory.get(p,q);
+      case 0x70:return this.engineMemory.release(p,q);
       case 0x74:{
         const x=s16(q),y=s16(r),w=s&65535,h=a(4)&65535;
         // mr_drawBitmap receives a packed w*h RGB565 image. Only the
@@ -664,18 +699,21 @@ export class MrpVM {
         c.u32(s,this.simInfo);if(lengthOut)c.u32(lengthOut,12);if(callbackOut)c.u32(callbackOut,0);
         return 0;
       }
-      case 0x9c:return -1;
-      case 0xa0:return this.files.open(this.string(p),q);
-      case 0xa4:return this.files.close(p);
-      case 0xa8:return this.files.info(this.string(p));
-      case 0xac:return this.files.write(p,c.read(q,r).slice());
+      case 0x9c:return this.fileError;
+      case 0xa0:{
+        const name=this.string(p),fd=await this.files.open(name,q);
+        return this.fileResult(fd,!fd&&this.files.info(name)===8?2:5,0);
+      }
+      case 0xa4:return this.fileResult(this.files.close(p),9);
+      case 0xa8:return this.fileResult(this.files.info(this.string(p)),2,8);
+      case 0xac:return this.fileResult(await this.files.write(p,c.read(q,r).slice()),this.files.handles.get(p)?.write?5:9);
       case 0xb0:{
         const handle=this.files.handles.get(p);
-        if(!handle?.read)return -1;
+        if(!handle?.read)return this.fileResult(-1,9);
         if(!r)return 0;
         c.range(q,r);
         const offset=handle.position,bytes=this.files.read(p,r);
-        if(!bytes)return -1;
+        if(!bytes)return this.fileResult(-1);
         c.write(q,bytes);
         if(handle.mounted && handle.name===this.filename){
           const member=this.package.gzipMembers.get(offset);
@@ -683,19 +721,19 @@ export class MrpVM {
         }
         return bytes.length;
       }
-      case 0xb4:return this.files.seek(p,q|0,r);
-      case 0xb8:return this.files.length(this.string(p));
-      case 0xc0:return this.files.rename(this.string(p),this.string(q));
-      case 0xbc:return this.files.remove(this.string(p));
-      case 0xc4:return this.files.mkdir(this.string(p));
-      case 0xc8:return this.files.remove(this.string(p),true);
+      case 0xb4:return this.fileResult(this.files.seek(p,q|0,r),this.files.handles.has(p)?22:9);
+      case 0xb8:return this.fileResult(this.files.length(this.string(p)),2);
+      case 0xc0:return this.fileResult(await this.files.rename(this.string(p),this.string(q)));
+      case 0xbc:return this.fileResult(await this.files.remove(this.string(p)));
+      case 0xc4:return this.fileResult(await this.files.mkdir(this.string(p)));
+      case 0xc8:return this.fileResult(await this.files.remove(this.string(p),true));
       case 0xcc:{
-        if(!p||!r)return -1;c.range(q,r);const handle=this.files.findStart(this.string(p));if(handle<0)return -1;
+        if(!p||!r)return this.fileResult(-1,22);c.range(q,r);const handle=this.files.findStart(this.string(p));if(handle<0)return this.fileResult(-1,2);
         try{if(this.findResult(handle,q,r)===0)return handle;}catch(e){this.files.findStop(handle);throw e;}
-        this.files.findStop(handle);return -1;
+        this.files.findStop(handle);return this.fileResult(-1,22);
       }
-      case 0xd0:if(!r)return -1;c.range(q,r);return this.findResult(p,q,r);
-      case 0xd4:return this.files.findStop(p);
+      case 0xd0:if(!r)return this.fileResult(-1,22);c.range(q,r);return this.fileResult(this.findResult(p,q,r),this.files.searches.has(p)?2:9);
+      case 0xd4:return this.fileResult(this.files.findStop(p),9);
       case 0xd8:this.stop();this.host.exited?.({reason:'mr_exit',status:0});return 0;
       case 0xdc:case 0xe0:return -1;
       case 0xe4:{if(p>2){this.log('MRP 暂不支持此声音格式：'+p);return -1;}const id=p+1,serial=++this.audioSerial,bytes=c.read(q,r).slice();this.host.audio?.({action:'create',id,serial,type:['audio/midi','audio/x-wav','audio/mpeg'][p],bytes});this.host.audio?.({action:'start',id,serial,position:0,loops:s?-1:1});return 0;}
@@ -752,13 +790,25 @@ export class MrpVM {
       case 0x1e4:this.transformBitmap(p,q,r&65535,s&65535,a(4),a(5)&65535);return 0;
       case 0x1e8:this.rectangle(s16(p),s16(q),s16(r),s16(s),rgb565(a(4),a(5),a(6)),this.sdkTarget());return 0;
       case 0x1ec:this.drawText(this.string(p,!!a(6)),s16(q),s16(r),rgb565(s,a(4),a(5)),this.sdkTarget());return 0;
+      case 0x1f0:return this.checkBitmap(p,{x:s16(q),y:s16(r),width:s&65535,height:a(4)&65535},a(5)&65535,a(6)&65535,this.sdkTarget());
       case 0x1f4:{let pkg=this.package;
-        if(this.string(c.u32(this.table+0x190)).startsWith('$')){
+        const active=this.string(c.u32(this.table+0x190));
+        if(active.startsWith('*')){
+          const files=this.rom?.files(active);
+          if(!files)return 0;
+          pkg={files};
+        }else if(active.startsWith('$')){
           const address=c.u32(c.u32(this.table+0x1a0)),length=c.u32(c.u32(this.table+0x1a4));
           if(address&&length){const bytes=c.read(address,length).slice();pkg=bytes.length>=8&&new DataView(bytes.buffer).getUint32(4,true)===4?await readMrpRamResources(bytes):await readMrp(bytes,{verifyCrc:false});}
         }
         const bytes=pkg.files.get(mrpPath(this.string(p)));if(!bytes)return 0;if(r===1)return 1;if(r!==0)throw new Error('MRP 未支持的资源读取模式：'+r);const ptr=this.allocate(bytes.length,true);if(!ptr)return 0;c.write(ptr,bytes);if(q)c.u32(q,bytes.length);return ptr;}
       case 0x1f8:{let n=0;while(n<65536&&c.u16(p+n))n+=2;if(n===65536)throw new Error('MRP Unicode 字符串超过限制');return n;}
+      case 0x1fc:return this.rom?.register(p,q,r)??-1;
+      case 0x200:{
+        const {rect,color,flags}=textArguments(c);
+        return this.drawTextEx(this.string(p,!!(flags&1)),s16(q),s16(r),rect,color,flags,this.sdkTarget());
+      }
+      case 0x204:this.contrast({x:s16(p),y:s16(q),width:s16(r),height:s16(s)},s16(a(4)),s16(a(5)),s16(a(6)),this.sdkTarget());return 0;
       case 0x208:if(q===7)return 2000;this.log(`MRP 未支持的设备查询：${q}`);return -1;
       case 0x20c:if(q===9){c.range(r,s);return 0;}throw new Error('MRP 未支持的扩展命令：'+q);
       case 0x210:{
@@ -777,6 +827,11 @@ export class MrpVM {
         return ((p|0)/(q|0))|0;
       }
       case 0x218:if(!q)throw new Error('MRP 除零');return (p|0)%(q|0);
+      case 0x244:{
+        const code=p&65535;
+        this.drawTextEx(String.fromCharCode(code),q|0,r|0,lcdBounds(this),s&65535,0);
+        return 0;
+      }
       default:throw c.diagnostic('尚未实现 Mythroad 接口，表偏移 0x'+offset.toString(16));
     }
   }

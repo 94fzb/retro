@@ -4,6 +4,14 @@
 
 依据为公开的 [mr_helper.h 接口表](https://github.com/vmrp/vmrp/blob/master/mythroad/include/mr_helper.h) 和 [mrporting.h 平台声明](https://github.com/vmrp/vmrp/blob/master/mythroad/include/mrporting.h)。以下偏移按 32 位指针计算。公开声明不能代表所有厂商版本。
 
+## 主表核对方式
+
+在 runtime 目录执行 `npm run check:mrp-sdk` 查看缺口，追加 `-- --list` 按偏移列出所有函数和已知限制。依据 [mr_table 的 32 位声明](https://github.com/vmrp/vmrp/blob/ffe01e9fc203a830ad55b6b9636500e0fdc971b4/mythroad/include/mr_helper.h)，146 个槽中有 109 个明确标注 T_ 函数类型。其余 37 个包括指针、保留位置和未标明函数类型的 void*。独立清单核对 MrpVM.api 的语法树，合并连续 case，单列固定返回及缺失分支。限制说明由人工维护，已接入仅说明存在处理逻辑，不能直接推算程序可用率。
+
+本次绘图与引擎服务接入后，有处理逻辑的函数从 92 个增加至 100 个，其中 38 个已标注限制。固定返回失败的 7 个为开停震动、短信、电话、WAP 和 UDP 收发。短信配置读写 2 个入口未接入。测试排除保留槽，并验证去掉分支或改为直接返回常量会降低覆盖数。
+
+mr_plat 目前分发 1001、1205、1206、1218。mr_platEx 分发 1001、1002、1012、1013、1014、1015、1201、1204、1207、1305、1307。数字相同的两个命令分属不同入口。平台子命令、脚本库及厂商扩展另计。
+
 ## 首批接口
 
 - 文件重建。原先模式 18 写一个字节会留下旧文件尾部，文件不存在时打开失败。现在可写打开时识别 RECREATE，先持久化空文件，成功才分配句柄。普通 CREATE 保留已有内容。位 16 同时有 SHARD 声明，选择只在可写模式重建。挂载包和占用中的文件拒绝重建。该选择仍需不同 SDK 原包验证。
@@ -95,9 +103,23 @@ MRP 条目使用 sourceEncoding 为 rgba8，sourceSha256 取绘制时由 RGB565 
 
 插件的 check-toolbox-browser 使用自制 MR 字节码和双色素材，在 1360 与 390 像素视口验证完整图、越过左边缘的图、裁剪外背景、模式切换及重启命中缓存。hd-discovery.test.ts 还覆盖指针内容变化、缺包和迟到的结果。测试包只验证替换流程，具体游戏需要单独制作并审核素材。重绘图不写回客户机显存。
 
+## 文字、碰撞与色彩
+
+按 [mrc_base.h](https://github.com/vmrp/vmrp/blob/ffe01e9fc203a830ad55b6b9636500e0fdc971b4/mrc/mrc_base.h) 核对参数。0x200 的矩形与 RGB 结构体为按值传递，按客户机字节序读取寄存器和栈。支持 GBK、UCS-2BE、换行和裁剪。返回第一个未完整显示字符的 UCS-2 索引。0x244 直接向物理屏幕画单字。字体仍按英文字格 8×16 和中文字格 16×16 处理。原生和脚本复用布局及裁剪。清晰文字记录限制在实际绘图区内。
+
+0x1f0 与 SpriteCheck 只读原始 RGB565，计算非透明像素中与指定背景色不同的数量。0x204 和 _effSetCon 按分量乘以参数再除以 256，结果限制在通道可表示范围。两者均校验绘图目标。颜色转换与 Java 的 Nokia 接口共用 handset/raster.ts。test/mrp-sdk-drawing.test.ts 覆盖两种端序、离屏、部分字形、碰撞、帧下标与无效范围。
+
+## 引擎内存、固化资源与文件错误
+
+按 [mr_mem_get](https://github.com/open-skyengine/official-wiki/blob/1560d01452cc032f504122e066ebe8bdb7790659/docs/api/core/mr_mem_get.md) 实现一次性内存所有权。0x6c 和 0x70 仅允许在引擎启动时取得一次并以相同基址和长度归还。已由本机 VM 占用时不再交给 EXT。主区域边界和释放检查不变。
+
+按 [mr_registerAPP](https://github.com/open-skyengine/official-wiki/blob/1560d01452cc032f504122e066ebe8bdb7790659/docs/api/core/mr_registerAPP.md) 的 1922 及以上版本，0x1fc 可将完整 MRPG 或紧凑 RAM 资源注册到当前实例的 0 至 19 号槽。注册总量限制为 16 MiB，累计展开上限 64 MiB，解压时即按剩余额度限制。读取 *A 至 *T 时核对表项和原始字节。只支持本实例的只读资源，不执行其他应用。
+
+0x9c 报告当前虚拟卷最近失败操作。按 [mr_ferrno](https://github.com/open-skyengine/official-wiki/blob/1560d01452cc032f504122e066ebe8bdb7790659/docs/api/core/mr_ferrno.md) 由平台选择错误码。2、5、9、22 分别表示不存在、读写失败、无效句柄和无效参数。test/mrp-engine-services.test.ts 覆盖独占、错误归还、槽位、数据更改、展开上限和实例隔离。
+
 ## 后续任务
 
-1. 核对内存服务的两个入口与 SDK 版本差异。保留既有隔离和用户指定跳过的实验范围。
+1. 继续按平台文档核对各子命令。保留既有隔离和用户指定跳过的实验范围。
 2. 核对 ARM 调用约定、大小端和结构体字段，保留执行上限。
 3. 对图形裁剪、脚本字符串、音频格式建立独立样例。对新故障逐包记录桌面与手机视口可操作性。联网、字库、Flash 和收费限制单列。
 4. 每个里程碑记录开发提交、插件引用和正式部署版本。测试不得上传原包、存档或账号，不改文章正文。

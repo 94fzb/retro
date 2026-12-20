@@ -23,7 +23,14 @@ async function unpack(bytes: Uint8Array<ArrayBuffer>,limit: number){
   catch(error){await reader.cancel().catch(()=>{});throw error;}finally{reader.releaseLock();}
   const result=new Uint8Array(size);let offset=0;for(const c of chunks){result.set(c,offset);offset+=c.length;}return result;
 }
-export async function readMrp(input: Iterable<number>,{verifyCrc=true}={}){
+// A registry may have less remaining space than the per-package limit.
+// Enforce that tighter bound during decompression, before retaining a file.
+function expansionLimit(bytes:number) {
+  if(!Number.isSafeInteger(bytes)||bytes<0||bytes>MAX_EXPANDED_BYTES)throw new Error('MRP 解包上限无效');
+  return bytes;
+}
+export async function readMrp(input: Iterable<number>,{verifyCrc=true,maxExpandedBytes=MAX_EXPANDED_BYTES}={}){
+  const limit=expansionLimit(maxExpandedBytes);
   const bytes=input instanceof Uint8Array?new Uint8Array(input):new Uint8Array(input).slice();
   if(bytes.length<240||bytes.length>MAX_MRP_BYTES)throw new Error('MRP 文件大小无效（240 字节至 16 MiB）');
   if(String.fromCharCode(...bytes.subarray(0,4))!=='MRPG')throw new Error('不是 MRPG 格式的 MRP 文件');
@@ -66,7 +73,7 @@ export async function readMrp(input: Iterable<number>,{verifyCrc=true}={}){
     if(files.has(e.name))continue;
     const raw=bytes.subarray(e.offset,e.offset+e.size);
     let data;
-    try{data=await unpack(raw,MAX_EXPANDED_BYTES-expanded);}
+    try{data=await unpack(raw,limit-expanded);}
     catch(error){throw new Error('MRP 资源解压或校验失败：'+e.name+'（'+(error instanceof Error ? error.message || error.name : String(error))+'）',{cause:error});}
     expanded+=data.length;files.set(e.name,data);
     // Use actual decoded sizes only after gzip validation, never a guest
@@ -79,7 +86,8 @@ export async function readMrp(input: Iterable<number>,{verifyCrc=true}={}){
 // SDK loaders also construct compact sequential MRPG buffers in guest RAM:
 // magic, header-size (4), total-size, then name-length/name/data-length/data.
 // Keep this distinct from external package metadata and retain gzip validation.
-export async function readMrpRamResources(bytes: Uint8Array<ArrayBuffer>){
+export async function readMrpRamResources(bytes: Uint8Array<ArrayBuffer>,maxExpandedBytes=MAX_EXPANDED_BYTES){
+  const limit=expansionLimit(maxExpandedBytes);
   if(bytes.length<12||bytes.length>MAX_MRP_BYTES)throw new Error('MRP 内存包大小无效');
   const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   if(String.fromCharCode(...bytes.subarray(0,4))!=='MRPG'||v.getUint32(4,true)!==4||v.getUint32(8,true)!==bytes.length)throw new Error('MRP 内存包头无效');
@@ -91,7 +99,7 @@ export async function readMrpRamResources(bytes: Uint8Array<ArrayBuffer>){
     const name=cstring(bytes.subarray(p,p+n));p+=n;
     if(!name||/[\x00-\x1f\\]/.test(name)||name.startsWith('/')||name.split('/').some(s=>!s||s==='.'||s==='..')||files.has(name))throw new Error('MRP 内存包资源路径无效');
     const size=word();if(size>bytes.length-p)throw new Error('MRP 内存包资源越界');
-    const data=await unpack(bytes.subarray(p,p+size),MAX_EXPANDED_BYTES-total);p+=size;total+=data.length;files.set(name,data);
+    const data=await unpack(bytes.subarray(p,p+size),limit-total);p+=size;total+=data.length;files.set(name,data);
   }
   return {files};
 }
