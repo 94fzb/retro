@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import {createTextCanvas,drawHandsetText,mrpFont} from '../handset/font.js';
+import {decodeHandsetImage} from '../handset/image.js';
 import wasmUrl from './arm.wasm?url';
 import {MrpVM,MRP_VERSION} from './vm.js';
 import {browserDatagram,browserHttp} from '../../platform/http.js';
@@ -57,6 +58,7 @@ worker.onmessage=({data})=>{
       vm=await MrpVM.create(wasm,{
         now:()=>performance.now(),vibrate,http:data.httpBridge?(request: any)=>browserHttp(request,data.httpBridge):undefined,
         datagram:browserDatagram(data.httpBridge),
+        decodeImage:decodeHandsetImage,createCanvas:(w:number,h:number)=>new OffscreenCanvas(w,h),
         frame:(payload: any)=>{frame=payload;},edit:(editor: unknown)=>send('editor',{editor}),store,
         text:(text:string,size:number,advances?:Uint8Array)=>textRaster(text,size,data.language,advances),
         log:(message: string)=>send('log',{message}),audio:(audio: unknown)=>send('audio',{audio}),

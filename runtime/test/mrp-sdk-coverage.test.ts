@@ -14,7 +14,7 @@ test('MRP public function table is distinct from data, reserved and platform com
   assert.deepEqual(rows.filter(f=>f.status==='固定返回').map(f=>f.name),
     ['mr_sendSms','mr_call']);
   assert.deepEqual(plat,[1001,1205,1206,1218,1231]);
-  assert.deepEqual(platEx,[1001,1002,1012,1013,1014,1015,1201,1204,1207,1305,1307]);
+  assert.deepEqual(platEx,[1001,1002,1012,1013,1014,1015,1201,1204,1207,1305,1307,3001,3002,3010]);
 });
 
 test('disappearing and constant-result handlers cannot raise coverage',async()=>{

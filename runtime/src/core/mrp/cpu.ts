@@ -75,11 +75,18 @@ export class ArmCpu {
   reg(index: number,value?: number){if(value===undefined)return this.exports.mrp_reg_get(index)>>>0;this.exports.mrp_reg_set(index,value>>>0);}
   branch(address: number){this.reg(16,(this.reg(16)&~32)|(address&1?32:0));this.reg(15,address&~1);}
   argument(index: number){return index<4?this.reg(index):this.u32(this.reg(13)+(index-4)*4);}
+  private imageBytes=0;
+  chargeImage(bytes:number){
+    if(!Number.isSafeInteger(bytes)||bytes<0||bytes>32*1024*1024-this.imageBytes)
+      throw this.diagnostic('MRP 回调图片处理量超过 32 MiB');
+    this.imageBytes+=bytes;
+  }
   diagnostic(reason: string){return new Error(`${reason}；PC=0x${(this.exports.mrp_pc()>>>0).toString(16)}，LR=0x${this.reg(14).toString(16)}，R0=0x${this.reg(0).toString(16)}`);}
   // SDK startup can scan all 8 MiB for optional native structures (~37M
   // instructions). Keep a finite limit while yielding every few milliseconds.
   async call(address: number,args: any,host: (id: number, value1: this) => any,options: {budget?: number}={}){
     if(this.busy)throw new Error('MRP 不允许重入 ARM 执行器');
+    this.imageBytes=0;
     this.range(address&~1,address&1?2:4);this.busy=true;
     try{
       const sp=RAM_BASE+this.size-256;this.reg(13,sp);this.reg(14,RETURN_ADDRESS);

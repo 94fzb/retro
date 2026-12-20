@@ -18,6 +18,7 @@ import {mrpFontMetrics,mrpGlyphs,mrpGlyphWidth} from './display-metrics.js';
 import {MrpMenus} from './menu.js';
 import {MrpDialog} from './dialog.js';
 import {MrpWap} from './wap.js';
+import {MrpPlatformImage} from './platform-image.js';
 import {MrpEditors} from './editors.js';
 import {MrpNetwork} from './network.js';
 import {md5Init,md5Append,md5Finish} from './md5.js';
@@ -66,6 +67,7 @@ export class MrpVM {
   private frameLoop = false;
   private dialog:MrpDialog|null=null;
   private wap?:MrpWap;
+  private readonly images=new MrpPlatformImage();
   private nextDialog=0;
   readonly menus=new MrpMenus();
   private windows=new Set<number>();
@@ -711,6 +713,9 @@ export class MrpVM {
       case 0x90:if(p>60000)throw new Error('MRP 休眠超过上限');await new Promise(resolve=>setTimeout(resolve,p));return 0;
       case 0x94:return this.platformStatus(p,q);
       case 0x98:{
+        if(p===3001||p===3002||p===3010)
+          return this.images.call(this,p,q,r,s,p===3001?a(4):0,p===3001?a(5):0,
+            ()=>this.sdkTarget(),(ptr,size)=>this.checkScreenSpan(ptr,size));
         if(p===1001||p===1012||p===1014)return q ? -1 : this.platformMemory.allocate(this,p,r,s,a(4),a(5));
         if(p===1002||p===1013||p===1015)return this.platformMemory.release(this,p,q,r);
         if(p===1201)return q||r||!s ? -1 : this.platformResult('font',mrpFontMetrics(c.littleEndian),s,a(4),a(5));

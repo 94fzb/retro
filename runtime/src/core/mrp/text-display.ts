@@ -94,9 +94,11 @@ export class MrpDisplayList {
     }
     return {...command,remaining:width*height,rect,background};
   }
-  commit(record: any,opaque=false){
+  commit(record: any,opaque=false,partialAlpha=false){
     if(!record){this.sync();return;}
-    if(record.kind==='bitmap'&&!opaque)for(let i=this.records.length-1;i>=0;i--){
+    // Drawing the same colour-keyed sprite twice is idempotent. Partial
+    // alpha instead accumulates on each draw, so keep every such layer.
+    if(record.kind==='bitmap'&&!opaque&&!partialAlpha)for(let i=this.records.length-1;i>=0;i--){
       const old=this.records[i];if(!intersects(old.rect,record.rect))continue;
       if(old.kind==='bitmap'&&old.x===record.x&&old.y===record.y&&old.width===record.width&&old.height===record.height&&old.rect.every((v: any,j: number)=>v===record.rect[j])&&String(old.transform)===String(record.transform)&&old.rgba.every((v: any,j: number)=>v===record.rgba[j])){
         for(let p=0;p<old.rect[2]*old.rect[3];p++)if(!old.mask||old.mask[p])record.background.set(old.background.subarray(p*4,p*4+4),p*4);

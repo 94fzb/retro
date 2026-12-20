@@ -1,3 +1,4 @@
+import {handsetImageInfo} from '../handset/image.js';
 const LIMIT = 64 * 1024 * 1024;
 export function crc32(bytes: Uint8Array) {
   let crc = -1;
@@ -109,9 +110,9 @@ export async function readJavaScreen(input:ArrayBuffer|Uint8Array,jad=''){
   if(count!==images.size)return null;
   let menu=false,background=false,splash=false,screen;
   for(const [name,data] of images){
-    const size=imageSize(data);
-    if(!size || (screen && (size.width!==screen.width || size.height!==screen.height)))return null;
-    screen=size;
+    const size=handsetImageInfo(data);
+    if(!size || (size.format!=='png'&&size.format!=='jpeg') || (screen && (size.width!==screen.width || size.height!==screen.height)))return null;
+    screen={width:size.width,height:size.height};
     if(/(?:^|\/)splash\./i.test(name))splash=true;
     else if(/_bg\./i.test(name))menu=true;
     else background=true;
@@ -119,19 +120,4 @@ export async function readJavaScreen(input:ArrayBuffer|Uint8Array,jad=''){
   if(!screen || !(menu || (background && splash)))return null;
   const key=screen.width+'x'+screen.height;
   return ['128x160','176x208','176x220'].includes(key)?{...screen,key:'背景图推断'}:null;
-}
-
-function imageSize(bytes:Uint8Array){
-  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
-  if(bytes.length>=24 && view.getUint32(0)===0x89504e47 && view.getUint32(4)===0x0d0a1a0a &&
-     view.getUint32(8)===13 && view.getUint32(12)===0x49484452)
-    return {width:view.getUint32(16),height:view.getUint32(20)};
-  if(bytes[0]!==255 || bytes[1]!==216)return;
-  for(let i=2;i+4<=bytes.length && bytes[i]===255;){
-    const marker=bytes[i+1],length=view.getUint16(i+2);
-    if(length<2 || i+2+length>bytes.length || marker===218 || marker===217)return;
-    if(length>=8 && marker>=192 && marker<=194)
-      return {width:view.getUint16(i+7),height:view.getUint16(i+5)};
-    i+=2+length;
-  }
 }

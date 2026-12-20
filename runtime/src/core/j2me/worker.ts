@@ -1,4 +1,5 @@
 import {createTextCanvas} from '../handset/font';
+import {decodeHandsetImage} from '../handset/image.js';
 import { parseManifest, readJar } from './jar.js';
 import { VM } from './vm.js';
 import { installLibrary } from './library.js';
@@ -50,7 +51,7 @@ self.onmessage=async({data})=>{
         image:(id: number,payload: unknown)=>send('image',{id,payload}),
         audio:(payload: any)=>send('audio',{audio:payload}),
         createCanvas:(w: number,h: number)=>createTextCanvas(w,h,data.language),
-        decodeImage:(bytes: Uint8Array<ArrayBuffer>)=>createImageBitmap(new Blob([bytes])),
+        decodeImage:decodeHandsetImage,
         store:(stores: any)=>persistence.write(stores),
         files:(files: any)=>filePersistence.write(files),
         log:(message: string)=>send('log',{message}),
