@@ -88,3 +88,32 @@ test('ByteArrayInputStream bulk read handles overlapping source and destination'
   assert.equal(vm.natives.get('java/io/InputStream.read([BII)I')!.fn(input, [data, 1, 3]), 3);
   assert.deepEqual(data.data, [10, 10, 20, 30]);
 });
+
+test('Hashtable RMS representation uses guest values and handles self reference', () => {
+  const vm = runtime();
+  const table = { map: new Map() };
+  table.map.set('a', { key: 'a', value: '中文' });
+  table.map.set('b', { key: 'b', value: table });
+  table.map.set('c', { key: 'c', value: vm.object('java/lang/Object') });
+  const iterator = vm.findMethod('java/util/Hashtable', 'toString', '()Ljava/lang/String;').fn(table, []);
+  assert.equal(iterator.next().value.name, 'toString');
+  assert.equal(iterator.next('guest').value, '{a=中文, b=(this Map), c=guest}');
+});
+
+test('uncaught Java task failure ends only its timer and logs the cause', () => {
+  const vm = runtime();
+  const logs: string[] = [];
+  vm.host.log = (line: string) => logs.push(line);
+  vm.nativeClass('BrokenTask', 'java/util/TimerTask');
+  vm.native('BrokenTask', 'run', '()V', () => vm.raise('java/lang/NullPointerException'));
+  const task = vm.object('BrokenTask');
+  const timer = { tasks: new Set([Object.assign(task, { due: 0, period: 10 })]) };
+  vm.timers.add(timer);
+  vm.tick(10);
+  assert.equal(vm.timers.has(timer), false);
+  assert.equal(timer.tasks.size, 0);
+  assert.match(logs.join(''), /NullPointerException/);
+  assert.ok(!vm.stopped);
+  vm.spawn('BrokenTask', 'run', '()V', task);
+  assert.throws(() => vm.tick(20), /NullPointerException/);
+});

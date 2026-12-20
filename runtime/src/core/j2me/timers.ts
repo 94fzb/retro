@@ -7,7 +7,8 @@ export function installTimers(vm: VM) {
   N(K,'<init>','()V',s=>{s.scheduled=false;s.cancelled=false;});
   N(K,'cancel','()Z',s=>{const active=s.scheduled&&!s.cancelled&&!s.finished;s.cancelled=true;return active?1:0;});
   N(K,'scheduledExecutionTime','()J',s=>BigInt(Math.trunc(s.lastTime||0)));
-  N(T,'cancel','()V',s=>{s.cancelled=true;for(const task of s.tasks)task.cancelled=true;s.tasks.clear();vm.timers.delete(s);});
+  const cancel=(s:any)=>{s.cancelled=true;for(const task of s.tasks)task.cancelled=true;s.tasks.clear();vm.timers.delete(s);};
+  N(T,'cancel','()V',cancel);
   for(const name of ['schedule','scheduleAtFixedRate'])for(const date of [false,true])for(const repeat of [false,true]){
     if(name==='scheduleAtFixedRate'&&!repeat)continue;
     const desc=`(L${K};${date?'Ljava/util/Date;':'J'}${repeat?'J':''})V`;
@@ -23,10 +24,16 @@ export function installTimers(vm: VM) {
     if(timer.running)continue;
     const task=[...timer.tasks].filter(task=>vm.clock>=task.due).sort((a,b)=>a.due-b.due)[0];if(!task)continue;
     timer.running=true;task.running=true;task.lastTime=task.fixedRate?task.due:vm.clock;
-    vm.spawn(vm.nameOf(task),'run','()V',task,[],()=>{
+    const thread=vm.spawn(vm.nameOf(task),'run','()V',task,[],()=>{
       timer.running=false;task.running=false;
       if(task.period&&!task.cancelled&&!timer.cancelled)task.due=task.lastTime+task.period;
       else{task.finished=true;timer.tasks.delete(task);}
     });
+    // An uncaught task exception terminates this Timer's single execution thread.
+    thread.onUncaught=error=>{
+      timer.running=false;task.running=false;task.finished=true;
+      cancel(timer);
+      vm.host.log?.(`定时器异常终止：${error.object.className}: ${error.object.message||''}\n${(error.trace||[]).join('\n')}`);
+    };
   }};
 }

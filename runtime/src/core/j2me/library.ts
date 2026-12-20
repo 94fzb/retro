@@ -193,6 +193,19 @@ export function installLibrary(vm: VM) {
   N('java/util/Stack','peek','()Ljava/lang/Object;',s=>{if(!s.data.length)vm.raise('java/util/EmptyStackException');return s.data.at(-1);});
   const H='java/util/Hashtable',key=(v: any)=>vm.nameOf(v)==='java/lang/String'?'s:'+str(v):['java/lang/Byte','java/lang/Short','java/lang/Integer','java/lang/Long','java/lang/Character'].includes(vm.nameOf(v))?v.className+':'+v.value:v;
   for(const desc of ['()V','(I)V'])N(H,'<init>',desc,(s,[capacity=11])=>{if(capacity<0)vm.raise('java/lang/IllegalArgumentException');s.map=new Map();});
+  // Some MIDlets persist the Java collection representation in RMS.
+  N(H,'toString','()Ljava/lang/String;',function*(s:any):Generator<any,string,any>{
+    const parts:string[]=[];
+    function* render(v:any):Generator<any,string,any>{
+      if(v===s)return '(this Map)';
+      if(typeof v==='string')return v;
+      return str(yield {self:v,name:'toString',desc:'()Ljava/lang/String;',args:[]});
+    }
+    for(const {key,value} of Array.from(s.map.values()) as any[]){
+      parts.push((yield* render(key))+'='+(yield* render(value)));
+    }
+    return '{'+parts.join(', ')+'}';
+  });
   // Object keys can implement value semantics in guest bytecode. Keep the
   // string/boxed-number fast path, and dispatch both methods for other keys.
   function access(table:any,k:any,operation:string,value?:any){

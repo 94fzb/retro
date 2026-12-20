@@ -12,6 +12,7 @@ interface VmFrame {
 export interface VmThread {
   id: number;
   frames: VmFrame[];
+  onUncaught?: (error: JavaThrow) => void;
   [key: string]: any;
 }
 
@@ -316,6 +317,11 @@ export class VM {
         if (this.run(t, slice)) sliceExhausted = true;
         if (!t.frames.length && !t.pending && !t.nativeWait) { this.threads = this.threads.filter(x => x !== t); t.onDone?.(); }
       } catch (e) {
+        if (e instanceof JavaThrow && t.onUncaught) {
+          this.threads = this.threads.filter(x => x !== t);
+          t.onUncaught(e);
+          continue;
+        }
         this.stopped = true;
         if (e instanceof JavaThrow) throw new Error(`Java 异常：${e.object.className}: ${e.object.message || ''}\n${(e.trace||[]).join('\n')}`);
         throw e;
