@@ -610,7 +610,20 @@ export class MrpVM {
       case 0xa4:return this.files.close(p);
       case 0xa8:return this.files.info(this.string(p));
       case 0xac:return this.files.write(p,c.read(q,r).slice());
-      case 0xb0:{if(!this.files.handles.get(p)?.read)return -1;if(!r)return 0;c.range(q,r);const bytes=this.files.read(p,r);if(!bytes)return -1;c.write(q,bytes);return bytes.length;}
+      case 0xb0:{
+        const handle=this.files.handles.get(p);
+        if(!handle?.read)return -1;
+        if(!r)return 0;
+        c.range(q,r);
+        const offset=handle.position,bytes=this.files.read(p,r);
+        if(!bytes)return -1;
+        c.write(q,bytes);
+        if(handle.mounted && handle.name===this.filename){
+          const member=this.package.gzipMembers.get(offset);
+          if(member && bytes.length===member.size)c.compressedRead(member.expanded);
+        }
+        return bytes.length;
+      }
       case 0xb4:return this.files.seek(p,q|0,r);
       case 0xb8:return this.files.length(this.string(p));
       case 0xc0:return this.files.rename(this.string(p),this.string(q));

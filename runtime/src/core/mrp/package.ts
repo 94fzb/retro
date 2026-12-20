@@ -59,9 +59,21 @@ export async function readMrp(input: Iterable<number>,{verifyCrc=true}={}){
   const last=ranges.at(-1);
   if(trailer===1&&(!last||last.offset+last.size!==declared))throw new Error('MRP 文件长度与包头不符');
   for(let i=1;i<ranges.length;i++)if(ranges[i-1].offset+ranges[i-1].size>ranges[i].offset)throw new Error('MRP 资源范围重叠');
-  const files=new Map();let expanded=0;
-  for(const e of entries){if(files.has(e.name))continue;let data;try{data=await unpack(bytes.subarray(e.offset,e.offset+e.size),MAX_EXPANDED_BYTES-expanded);}catch(error){throw new Error('MRP 资源解压或校验失败：'+e.name+'（'+(error instanceof Error ? error.message || error.name : String(error))+'）',{cause:error});}expanded+=data.length;files.set(e.name,data);}
-  return {files,warnings,duplicates,packageFilename:cstring(bytes.subarray(16,28)),name:cstring(bytes.subarray(28,52)),vendor:cstring(bytes.subarray(88,128)),description:cstring(bytes.subarray(128,192)),appId:u32(68),version:u32(72),width:view.getUint16(204,true),height:view.getUint16(206,true),platform:bytes[208]};
+  const files=new Map();
+  const gzipMembers=new Map<number,{size:number;expanded:number}>();
+  let expanded=0;
+  for(const e of entries){
+    if(files.has(e.name))continue;
+    const raw=bytes.subarray(e.offset,e.offset+e.size);
+    let data;
+    try{data=await unpack(raw,MAX_EXPANDED_BYTES-expanded);}
+    catch(error){throw new Error('MRP 资源解压或校验失败：'+e.name+'（'+(error instanceof Error ? error.message || error.name : String(error))+'）',{cause:error});}
+    expanded+=data.length;files.set(e.name,data);
+    // Use actual decoded sizes only after gzip validation, never a guest
+    // supplied length or the untrusted ISIZE trailer.
+    if(raw[0]===0x1f&&raw[1]===0x8b)gzipMembers.set(e.offset,{size:e.size,expanded:data.length});
+  }
+  return {files,warnings,duplicates,gzipMembers,packageFilename:cstring(bytes.subarray(16,28)),name:cstring(bytes.subarray(28,52)),vendor:cstring(bytes.subarray(88,128)),description:cstring(bytes.subarray(128,192)),appId:u32(68),version:u32(72),width:view.getUint16(204,true),height:view.getUint16(206,true),platform:bytes[208]};
 }
 
 // SDK loaders also construct compact sequential MRPG buffers in guest RAM:

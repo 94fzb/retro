@@ -1,7 +1,22 @@
 import type {MrpExports} from './arm-exports';
 // SPDX-License-Identifier: MIT
 export const RAM_BASE=0x01000000,TRAP_BASE=0xf0000000,RETURN_ADDRESS=0xf0100000;
+const CALL_BUDGET=40_000_000;
+// Some SDKs inflate the same database for every item in a menu. Only
+// complete, verified compressed members qualify, with a second hard cap
+// even when the caller reads the same member in an unbounded loop.
+export class MrpCallBudget {
+  private extra = 0;
+  constructor(private readonly explicitLimit?: number) {}
+  get limit(){return this.explicitLimit ?? CALL_BUDGET+this.extra;}
+  compressedRead(expanded: number){
+    if(Number.isSafeInteger(expanded)&&expanded>0)
+      this.extra=Math.min(CALL_BUDGET,this.extra+32*expanded);
+  }
+}
 export class ArmCpu {
+  private activeBudget?: MrpCallBudget;
+  compressedRead(expanded: number){this.activeBudget?.compressedRead(expanded);}
   declare exports: MrpExports;
   declare size: number;
   declare ramPointer: number;
@@ -63,14 +78,16 @@ export class ArmCpu {
   diagnostic(reason: string){return new Error(`${reason}；PC=0x${(this.exports.mrp_pc()>>>0).toString(16)}，LR=0x${this.reg(14).toString(16)}，R0=0x${this.reg(0).toString(16)}`);}
   // SDK startup can scan all 8 MiB for optional native structures (~37M
   // instructions). Keep a finite limit while yielding every few milliseconds.
-  async call(address: number,args: any,host: (id: number, value1: this) => any,{budget=40_000_000}={}){
+  async call(address: number,args: any,host: (id: number, value1: this) => any,options: {budget?: number}={}){
     if(this.busy)throw new Error('MRP 不允许重入 ARM 执行器');
     this.range(address&~1,address&1?2:4);this.busy=true;
     try{
       const sp=RAM_BASE+this.size-256;this.reg(13,sp);this.reg(14,RETURN_ADDRESS);
       args.forEach((v: any,i: number)=>i<4?this.reg(i,v):this.u32(sp+(i-4)*4,v));this.branch(address);
+      const allowance=this.activeBudget=new MrpCallBudget(options.budget);
       let used=0,calls=0,clockPolls=0,turn=0,yieldedAt=performance.now();
       while(!this.stopped){
+        const budget=allowance.limit;
         if(used>=budget||calls>=100000)throw this.diagnostic(`MRP 回调超过执行预算（指令${used}，接口开销${Math.ceil(calls)}）`);
         const slice=Math.min(20000,budget-used),result=this.exports.mrp_run(slice);used+=this.exports.mrp_steps();
         if(result===2)return this.reg(0)|0;
@@ -102,6 +119,6 @@ export class ArmCpu {
         if(++turn%16===0&&performance.now()-yieldedAt>=8){await new Promise(resolve=>setTimeout(resolve,0));yieldedAt=performance.now();}
       }
       return 0;
-    }finally{this.busy=false;}
+    }finally{this.activeBudget=undefined;this.busy=false;}
   }
 }
