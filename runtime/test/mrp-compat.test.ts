@@ -174,3 +174,15 @@ test('guest SDK can release a 24-byte prefix without freeing the 32-byte payload
   assert.equal(heap.left, 256);
   assert.equal(createMrScript(vm).globals.get('_mr_param'), '');
 });
+
+test('MR language query selects Chinese and list scripts own their ugui namespace', async () => {
+  const vm = await MrpVM.create(await wasm);
+  vm.cpu.reg(0, 1206);
+  assert.equal(await vm.api(0x94), 1000);
+  vm.cpu.reg(0, 1218);
+  assert.equal(await vm.api(0x94), 1001);
+  const menu = createMrScript(vm).globals.get('ugui');
+  assert.ok(menu instanceof Map);
+  menu.set('Menu', 1);
+  assert.equal(createMrScript(vm).globals.get('ugui').has('Menu'), false);
+});

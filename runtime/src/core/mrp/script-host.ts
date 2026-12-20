@@ -32,6 +32,8 @@ export function createMrScript(vm: MrpVM): MrScript{
     _error:(message:unknown)=>{throw Error('MRP 脚本主动报错：'+(typeof message==='string'?new TextDecoder('gbk').decode(binaryBytes(message.slice(0,256))):'未知原因'));},
     _mr_entry:vm.startFile, _mr_param:'',
     string:strings,
+    // Legacy list scripts register their own menu constructors here.
+    ugui:new Map(),
     type:(value: any)=>value==null?'nil':value instanceof Map?'table':typeof value==='function'||value?.proto?'function':typeof value,
     _num:(value: unknown,base=10)=>{
       if(typeof value==='number'&&base===10)return value|0;

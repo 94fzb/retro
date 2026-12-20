@@ -358,7 +358,11 @@ export class MrpVM {
       case 0x88:{const d=new Date();c.fill(p,0,8);c.u16(p,d.getFullYear());c.write(p+2,Uint8Array.of(d.getMonth()+1,d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds()));return 0;}
       case 0x8c:c.fill(p,0,64);c.write(p,new TextEncoder().encode('000000000000000'));c.write(p+16,new TextEncoder().encode(simProfile.imsi));c.write(p+32,new TextEncoder().encode('Retro'));c.write(p+40,new TextEncoder().encode('Browser'));c.u32(p+48,2000);return 0;
       case 0x90:if(p>60000)throw new Error('MRP 休眠超过上限');await new Promise(resolve=>setTimeout(resolve,p));return 0;
-      case 0x94:return p===1001?this.network.state(q):p===1218?1001:-1;
+      case 0x94:
+        // MR language IDs start at 1000. The SDK subtracts that base to
+        // select the language resource, e.g. res_lang0.rc for Chinese.
+        if(p===1206)return 1000;
+        return p===1001?this.network.state(q):p===1218?1001:-1;
       case 0x98:{
         if(p===1207){
           // MR_UCS2GB returns an SDK-owned string: mrc_free reads its length
