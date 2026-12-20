@@ -257,8 +257,10 @@ function installIO(vm: VM, N: VM['native'], C: VM['nativeClass'], O: VM['object'
   C('java/io/ByteArrayOutputStream','java/io/OutputStream');C('java/io/DataOutputStream','java/io/OutputStream',['java/io/DataOutput']);
   C('java/io/InputStreamReader','java/io/Reader');C('java/io/PrintStream','java/io/OutputStream');
   const inp=(s: any): any=>s.stream?inp(s.stream):s, out=(s: any): any=>s.stream?out(s.stream):s;
-  N('java/io/ByteArrayInputStream','<init>','([B)V',(s: any,[v]: any[])=>{s.data=[...vm.nonnull(v).data];s.pos=0;});
-  N('java/io/ByteArrayInputStream','<init>','([BII)V',(s: any,[v,offset,length]: any[])=>{vm.nonnull(v);if(offset<0||length<0||offset>v.data.length)vm.raise('java/lang/IndexOutOfBoundsException');s.data=v.data.slice(offset,offset+length);s.pos=0;});
+  // ByteArrayInputStream must see later writes to its source array.
+  const endOf=(s:any):number=>s.end??s.data.length;
+  N('java/io/ByteArrayInputStream','<init>','([B)V',(s: any,[v]: any[])=>{s.data=vm.nonnull(v).data;s.pos=s.mark=0;});
+  N('java/io/ByteArrayInputStream','<init>','([BII)V',(s: any,[v,offset,length]: any[])=>{vm.nonnull(v);if(offset<0||length<0||offset>v.data.length)vm.raise('java/lang/IndexOutOfBoundsException');s.data=v.data;s.pos=s.mark=offset;s.end=Math.min(v.data.length,offset+length);});
   const BO='java/io/ByteArrayOutputStream',bufKey=BO+'.buf[B',countKey=BO+'.countI';
   vm.getClass(BO).fields.push({name:'buf',desc:'[B',flags:4},{name:'count',desc:'I',flags:4});
   for(const desc of ['()V','(I)V'])N(BO,'<init>',desc,(s: any,[capacity=32])=>{if(capacity<0)vm.raise('java/lang/IllegalArgumentException');s.fields.set(bufKey,vm.array('B',capacity));s.fields.set(countKey,0);});
@@ -292,20 +294,26 @@ function installIO(vm: VM, N: VM['native'], C: VM['nativeClass'], O: VM['object'
     while(bytes.length<count){const b=yield* readJava(source);if(b<0){if(exact)vm.raise('java/io/EOFException');break;}bytes.push(b&255);}
     return bytes;
   }
-  vm.readStreamBytes=function*(stream){const source=inp(vm.nonnull(stream));if(source.data){const bytes=new Uint8Array(source.data.slice(source.pos));source.pos=source.data.length;return bytes;}const bytes=yield* readJavaBytes(source,8*1024*1024+1);if(bytes.length>8*1024*1024)vm.raise('java/io/IOException','Input exceeds 8 MB');return new Uint8Array(bytes);};
-  N('java/io/InputStream','read','()I',(s: any)=>{s=inp(s);if(s.data)return s.pos<s.data.length?s.data[s.pos++]&255:-1;if(vm.findMethod(vm.nameOf(s),'read','()I').owner.name==='java/io/InputStream')vm.raise('java/io/IOException','InputStream.read has no implementation');return readJava(s);});
-  N('java/io/InputStream','available','()I',(s: any)=>{s=inp(s);return s.data?Math.max(0,s.data.length-s.pos):0;});
+  const copyInput=(s:any,a:any,off:number,n:number)=>{
+    // System.arraycopy semantics even when read() writes back into the same buffer.
+    if(a.data===s.data)a.data.copyWithin(off,s.pos,s.pos+n);
+    else for(let i=0;i<n;i++)a.data[off+i]=s.data[s.pos+i]<<24>>24;
+    s.pos+=n;
+  };
+  vm.readStreamBytes=function*(stream){const source=inp(vm.nonnull(stream));if(source.data){const bytes=new Uint8Array(source.data.slice(source.pos,endOf(source)));source.pos=endOf(source);return bytes;}const bytes=yield* readJavaBytes(source,8*1024*1024+1);if(bytes.length>8*1024*1024)vm.raise('java/io/IOException','Input exceeds 8 MB');return new Uint8Array(bytes);};
+  N('java/io/InputStream','read','()I',(s: any)=>{s=inp(s);if(s.data)return s.pos<endOf(s)?s.data[s.pos++]&255:-1;if(vm.findMethod(vm.nameOf(s),'read','()I').owner.name==='java/io/InputStream')vm.raise('java/io/IOException','InputStream.read has no implementation');return readJava(s);});
+  N('java/io/InputStream','available','()I',(s: any)=>{s=inp(s);return s.data?Math.max(0,endOf(s)-s.pos):0;});
   N('java/io/InputStream','mark','(I)V',(s: any)=>{s=inp(s);if(s.data)s.mark=s.pos;});N('java/io/InputStream','reset','()V',(s: any)=>{s=inp(s);if(!s.data)vm.raise('java/io/IOException','mark/reset is not supported');s.pos=s.mark||0;});N('java/io/InputStream','markSupported','()Z',(s: any)=>inp(s).data?1:0);
-  N('java/io/InputStream','skip','(J)J',(s: any,[amount]: any[])=>{s=inp(s);if(!s.data)return(function*(){return BigInt((yield* readJavaBytes(s,Math.max(0,Number(amount)))).length);})();const n=Math.min(Math.max(0,Number(amount)),s.data.length-s.pos);s.pos+=n;return BigInt(n);});
-  N('java/io/DataInputStream','skipBytes','(I)I',(s: any,[amount]: any[])=>{s=inp(s);if(!s.data)return(function*(){return (yield* readJavaBytes(s,Math.max(0,amount))).length;})();const n=Math.min(Math.max(0,amount),s.data.length-s.pos);s.pos+=n;return n;});
-  for(const desc of ['([B)V','([BII)V'])N('java/io/DataInputStream','readFully',desc,(s: any,[a,off=0,len=a?.data.length]: any[])=>{vm.nonnull(a);if(off<0||len<0||off+len>a.data.length)vm.raise('java/lang/IndexOutOfBoundsException');s=inp(s);if(!s.data)return(function*(){for(let i=0;i<len;i++){const b=yield* readJava(s);if(b<0)vm.raise('java/io/EOFException');a.data[off+i]=b<<24>>24;}})();for(let i=0;i<len;i++){if(s.pos>=s.data.length)vm.raise('java/io/EOFException');a.data[off+i]=(s.data[s.pos++]<<24)>>24;}});
-  for(const desc of ['([B)I','([BII)I'])N('java/io/InputStream','read',desc,(s: any,[a,off=0,len=a?.data.length]: any[])=>{vm.nonnull(a);s=inp(s);if(off<0||len<0||off+len>a.data.length)vm.raise('java/lang/IndexOutOfBoundsException');if(!len)return 0;if(!s.data)return(function*(){let i=0;for(;i<len;i++){let b;try{b=yield* readJava(s);}catch(e){if(i&&e instanceof JavaThrow&&vm.instance(e.object,'java/io/IOException'))return i;throw e;}if(b<0)break;a.data[off+i]=b<<24>>24;}return i||-1;})();if(s.pos>=s.data.length)return -1;const n=Math.min(len,s.data.length-s.pos);for(let i=0;i<n;i++)a.data[off+i]=(s.data[s.pos++]<<24)>>24;return n;});
+  N('java/io/InputStream','skip','(J)J',(s: any,[amount]: any[])=>{s=inp(s);if(!s.data)return(function*(){return BigInt((yield* readJavaBytes(s,Math.max(0,Number(amount)))).length);})();const n=Math.min(Math.max(0,Number(amount)),endOf(s)-s.pos);s.pos+=n;return BigInt(n);});
+  N('java/io/DataInputStream','skipBytes','(I)I',(s: any,[amount]: any[])=>{s=inp(s);if(!s.data)return(function*(){return (yield* readJavaBytes(s,Math.max(0,amount))).length;})();const n=Math.min(Math.max(0,amount),endOf(s)-s.pos);s.pos+=n;return n;});
+  for(const desc of ['([B)V','([BII)V'])N('java/io/DataInputStream','readFully',desc,(s: any,[a,off=0,len=a?.data.length]: any[])=>{vm.nonnull(a);if(off<0||len<0||off+len>a.data.length)vm.raise('java/lang/IndexOutOfBoundsException');s=inp(s);if(!s.data)return(function*(){for(let i=0;i<len;i++){const b=yield* readJava(s);if(b<0)vm.raise('java/io/EOFException');a.data[off+i]=b<<24>>24;}})();const n=Math.min(len,endOf(s)-s.pos);copyInput(s,a,off,n);if(n<len)vm.raise('java/io/EOFException');});
+  for(const desc of ['([B)I','([BII)I'])N('java/io/InputStream','read',desc,(s: any,[a,off=0,len=a?.data.length]: any[])=>{vm.nonnull(a);s=inp(s);if(off<0||len<0||off+len>a.data.length)vm.raise('java/lang/IndexOutOfBoundsException');if(!len)return 0;if(!s.data)return(function*(){let i=0;for(;i<len;i++){let b;try{b=yield* readJava(s);}catch(e){if(i&&e instanceof JavaThrow&&vm.instance(e.object,'java/io/IOException'))return i;throw e;}if(b<0)break;a.data[off+i]=b<<24>>24;}return i||-1;})();if(s.pos>=endOf(s))return -1;const n=Math.min(len,endOf(s)-s.pos);copyInput(s,a,off,n);return n;});
   N('java/io/OutputStream','write','(I)V',(s: any,[v]: any[])=>write(s,[v],true));
   for(const desc of ['([B)V','([BII)V'])N('java/io/OutputStream','write',desc,(s: any,[a,off=0,len=a?.data.length]: any[])=>{vm.nonnull(a);if(off<0||len<0||off+len>a.data.length)vm.raise('java/lang/IndexOutOfBoundsException');return write(s,a.data.slice(off,off+len));});
   N(BO,'size','()I',(s: any)=>s.fields.get(countKey));
   N(BO,'reset','()V',(s: any)=>{s.fields.set(countKey,0);});
   N(BO,'toByteArray','()[B',(s: any)=>A('B',vm.outputBytes(s).map((v: number)=>(v<<24)>>24)));
-  const take=(s: any,n: number)=>{s=inp(s);if(s.pos+n>s.data.length)vm.raise('java/io/EOFException');const b=new Uint8Array(s.data.slice(s.pos,s.pos+n));s.pos+=n;return new DataView(b.buffer);};
+  const take=(s: any,n: number)=>{s=inp(s);if(s.pos+n>endOf(s))vm.raise('java/io/EOFException');const b=new Uint8Array(s.data.slice(s.pos,s.pos+n));s.pos+=n;return new DataView(b.buffer);};
   const withBytes=(s: any,n: number,fn: (value0: DataView<any>) => any)=>{s=inp(s);if(s.data)return fn(take(s,n));return(function*(){const bytes=new Uint8Array(yield* readJavaBytes(s,n,true));return fn(new DataView(bytes.buffer));})();};
   for(const [name,n,get,type] of [['Byte',1,'getInt8','B'],['UnsignedByte',1,'getUint8','I'],['Short',2,'getInt16','S'],['UnsignedShort',2,'getUint16','I'],['Char',2,'getUint16','C'],['Int',4,'getInt32','I'],['Long',8,'getBigInt64','J'],['Float',4,'getFloat32','F'],['Double',8,'getFloat64','D']] as const)N('java/io/DataInputStream','read'+name,'()'+type,(s: any)=>withBytes(s,n,(view: any)=>type==='D'?D(view[get](0)):view[get](0)));
   const readUTF=(s: any)=>(function*(){const result=withBytes(s,2,(view: any)=>view.getUint16(0)),n=result?.next?yield* result:result;const value=withBytes(s,n,(view: any)=>{try{return decodeMUTF8(new Uint8Array(view.buffer));}catch{vm.raise('java/io/UTFDataFormatException');}});return value?.next?yield* value:value;})();

@@ -51,3 +51,40 @@ test('javaapp stays under the app volume and rejects encoded traversal', () => {
   assert.throws(() => vm.openFile('file:///javaapp:/%2e%2e/file'));
   assert.throws(() => vm.openFile('file:///javaapp:/a%2fb'));
 });
+
+test('ByteArrayInputStream sees in-place updates and preserves slice bounds through reset', () => {
+  const vm = runtime();
+  const call = (key: string, self: any, ...args: any[]) => vm.natives.get('java/io/' + key)!.fn(self, args);
+  const data = vm.array('B', 5);
+  for (const sliced of [false, true]) {
+    const input = {},
+      start = sliced ? 1 : 0;
+    data.data.fill(0);
+    call(
+      sliced ? 'ByteArrayInputStream.<init>([BII)V' : 'ByteArrayInputStream.<init>([B)V',
+      input,
+      data,
+      start,
+      2
+    );
+    data.data[start] = 0x12;
+    data.data[start + 1] = 0x34;
+    const read = (sig: string, ...args: any[]) => call('InputStream.' + sig, input, ...args);
+    assert.equal(call('DataInputStream.readUnsignedShort()I', { stream: input }), 0x1234);
+    assert.equal(read('available()I'), sliced ? 0 : 3);
+    read('reset()V');
+    assert.equal(read('read()I'), 0x12);
+    assert.equal(read('skip(J)J', 20n), sliced ? 1n : 4n);
+    assert.equal(read('read()I'), -1);
+  }
+});
+
+test('ByteArrayInputStream bulk read handles overlapping source and destination', () => {
+  const vm = runtime(),
+    input = {},
+    data = vm.array('B', 4);
+  data.data.splice(0, 4, 10, 20, 30, 40);
+  vm.natives.get('java/io/ByteArrayInputStream.<init>([B)V')!.fn(input, [data]);
+  assert.equal(vm.natives.get('java/io/InputStream.read([BII)I')!.fn(input, [data, 1, 3]), 3);
+  assert.deepEqual(data.data, [10, 10, 20, 30]);
+});

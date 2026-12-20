@@ -49,6 +49,15 @@ try {
       [17500, -5],
     ]);
   for (const id of ['tiangua-fumolu-2', 'owoemu-575', 'owoemu-2686']) paths.set(id, [[4700, -6]]);
+  for (const id of ['owoemu-1934', 'paladin-2004']) {
+    paths.set(id, [
+      [10000, -6],
+      [14600, -5],
+      [18200, -5],
+      [25300, -5],
+      [27200, -5],
+    ]);
+  }
   paths.set('owoemu-2056', [
     [8200, -6],
     [13500, -5],
@@ -56,6 +65,15 @@ try {
     [21200, -5],
     [24700, -5],
     [27700, -5],
+  ]);
+  paths.set('owoemu-3078', [
+    [8100, -6],
+    [13400, -5],
+    [17000, -5],
+    ...Array.from({ length: 13 }, (_, i) => [19600 + i * 1550, -5]),
+    ...Array.from({ length: 13 }, (_, i) => [42050 + i * 1150, -5]),
+    [57000, -2],
+    [58300, -3],
   ]);
   const replay = process.argv.includes('--replay');
   const ids = rows

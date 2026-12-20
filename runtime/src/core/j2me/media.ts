@@ -56,8 +56,8 @@ export function installMedia(vm: VM){
     if(!mimeTypes.includes(mime))vm.raise(root+'MediaException','暂不支持音频格式：'+type);
     while(stream.stream)stream=stream.stream;
     if(!stream.data)vm.raise(root+'MediaException','暂不支持此音频流');
-    const p=create({bytes:new Uint8Array(stream.data.slice(stream.pos||0)),type:mime});
-    stream.pos=stream.data.length;
+    const p=create({bytes:new Uint8Array(stream.data.slice(stream.pos||0,stream.end)),type:mime});
+    stream.pos=stream.end??stream.data.length;
     return p;
   },true);
   N(root+'Manager','createPlayer',`(Ljava/lang/String;)L${P};`,async(_,[locator])=>{
