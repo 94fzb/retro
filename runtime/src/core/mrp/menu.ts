@@ -27,7 +27,7 @@ export class MrpMenus {
   get active() {return this.visible.length > 0;}
 
   create(title: string, count: number) {
-    if (this.menus.size >= maxMenus || count < 1 || count > maxItems || title.length > maxLabel) return -1;
+    if (this.menus.size >= maxMenus || !Number.isInteger(count) || count < 1 || count > maxItems || title.length > maxLabel) return -1;
     const id = this.next++;
     this.menus.set(id, {title, labels: Array(count).fill(''), selected: 0, first: 0});
     return id;
@@ -35,7 +35,7 @@ export class MrpMenus {
 
   setItem(id: number, text: string, index: number) {
     const menu = this.menus.get(id);
-    if (!menu || index < 0 || index >= menu.labels.length || text.length > maxLabel) return -1;
+    if (!menu || !Number.isInteger(index) || index < 0 || index >= menu.labels.length || text.length > maxLabel) return -1;
     menu.labels[index] = text;
     return 0;
   }

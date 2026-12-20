@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import {scriptGraphics} from "./script-graphics.js";
+import {scriptMenus} from './script-menu.js';
 import simProfile from '../handset/sim-profile.json' with {type: 'json'};
 import {MrScript,readMrScript,binaryString,binaryBytes} from './script.js';
 import {mrpPath} from './files.js';
@@ -33,14 +34,21 @@ export function createMrScript(vm: MrpVM): MrScript{
   const info=()=>new Map<string,string|number>([['vmver',2000],['packname',vm.filename],['scrw',vm.width],['scrh',vm.height],['screenw',vm.width],['screenh',vm.height],['ScreenW',vm.width],['ScreenH',vm.height],['ChineseHigh',16],['ChineseWidth',16],['EnglishWidth',8],['EnglishHigh',16],['IMEI','000000000000000'],['IMSI',simProfile.imsi],['hsman','Retro'],['hstype','Browser']]);
   const fileInfo=(name:string)=>vm.files.info(name);
   const graphics=scriptGraphics(vm);
+  const mod=(x:number,y:number)=>{if(!y)throw Error("MRP 除零");return (x%y)|0;};
+  const toUnicode=function(this: ScriptContext,s:string){
+    if(typeof s!=='string'||s.length>65536)throw Error('MRP 编码参数无效');
+    this.spend(100+s.length*4);
+    const text=new TextDecoder('gbk').decode(binaryBytes(s)),out=new Uint8Array(text.length*2);
+    for(let i=0;i<text.length;i++){out[2*i]=text.charCodeAt(i)>>>8;out[2*i+1]=text.charCodeAt(i);}
+    return binaryString(out);
+  };
   return new MrScript({
     ...graphics, _dispUp:graphics.DispUpEx, _bmpLoad:graphics.BitmapLoad, _bmpShow:graphics.BitmapShow,
-    mod:(x:number,y:number)=>{if(!y)throw Error("MRP 除零");return (x%y)|0;},
+    mod, _mod:mod,
     _error:(message:unknown)=>{throw Error('MRP 脚本主动报错：'+(typeof message==='string'?new TextDecoder('gbk').decode(binaryBytes(message.slice(0,256))):'未知原因'));},
     _mr_entry:vm.startFile, _mr_param:'',
     string:strings,
-    // Legacy list scripts register their own menu constructors here.
-    ugui:new Map(),
+    ...scriptMenus(vm),
     type:(value: any)=>value==null?'nil':value instanceof Map?'table':typeof value==='function'||value?.proto?'function':typeof value,
     _num:(value: unknown,base=10)=>{
       if(typeof value==='number'&&base===10)return value|0;
@@ -73,7 +81,7 @@ export function createMrScript(vm: MrpVM): MrScript{
     _com:command,
     TestCom:command,
     GetSysInfo:info,
-    c2u:function(this: ScriptContext,s:string){if(typeof s!=='string'||s.length>65536)throw Error('MRP 编码参数无效');this.spend(100+s.length*4);const text=new TextDecoder('gbk').decode(binaryBytes(s)),out=new Uint8Array(text.length*2);for(let i=0;i<text.length;i++){out[2*i]=text.charCodeAt(i)>>>8;out[2*i+1]=text.charCodeAt(i);}return binaryString(out);},
+    c2u:toUnicode, charToUnicode:toUnicode,
     phone:new Map<string,ScriptFunction>([['getNetID',()=>vm.network.enabled?0:3]]),
     sys:new Map<string,ScriptFunction>([['info',info],['getInfo',info],['getFileInfo',fileInfo],['getfileinfo',fileInfo],['mkdir',(name:string)=>vm.files.mkdir(name)]]),
     GetNetworkID:()=>vm.network.enabled?0:3,

@@ -6,6 +6,9 @@ import {RAM_BASE} from '../src/core/mrp/cpu';
 import {MrpDisplayList} from '../src/core/mrp/text-display';
 import {MrpVM} from '../src/core/mrp/vm';
 import {createMrScript} from '../src/core/mrp/script-host';
+import {openScriptCatalogue} from '../src/core/mrp/script-menu';
+import {binaryString, type ScriptContext} from '../src/core/mrp/script';
+import {encodeMrpFilename} from '../src/core/mrp/files';
 
 const wasm = readFile(new URL('../src/core/mrp/arm.wasm', import.meta.url));
 
@@ -96,4 +99,103 @@ test('menu and dialog touch interactions require a matching release, and a drag 
   await vm.event(2, 8, 150);
   await vm.event(3, 8, 150);
   assert.deepEqual(seen, [[4,2,0,0],[5,0,0,0],[6,0,0,0]]);
+});
+
+test('scripts share menu handles, UCS-2 labels, index checks and event ordering with ARM', async () => {
+  const {vm, seen, labels, api} = await setup();
+  const script = vm.script, gui = script.globals.get('gui');
+  const call = async (name: string, ...args: unknown[]) =>
+    (await script.call(gui.get(name), args, {left: 2000, depth: 0}))[0];
+  const [title] = await script.event('charToUnicode', [binaryString(encodeMrpFilename('目录'))]);
+  assert.equal(title, '\x76\xee\x5f\x55');
+  assert.equal(await call('m_create', title, 1.5), -1);
+  const id = await call('m_create', title, 2);
+  assert.equal(await call('m_setitem', id, title, NaN), -1);
+  assert.equal(await call('m_setitem', id, title, 2), -1);
+  assert.equal(await call('m_setitem', id, title + '\0\0', 1), 0);
+  await assert.rejects(call('m_setitem', id, 'x', 0), /菜单标签/);
+  await assert.rejects(script.call(gui.get('m_show'), [id], {left: 100, depth: 0}), /预算/);
+  assert.equal(vm.menus.active, false);
+  assert.equal(await call('m_show', id), 0);
+  assert.deepEqual(labels.slice(0, 2), ['目录', '目录']);
+  await vm.key(13, true);
+  await vm.key(13, false);
+  await vm.key(20, true);
+  await vm.key(20, false);
+  assert.deepEqual(seen, [[4,1,0,0]]);
+  assert.equal(await api(0x110, id), 0);
+  assert.equal(await call('m_release', id), 0);
+  assert.equal(await call('m_refresh', id), -1);
+});
+
+async function catalogueSetup() {
+  const {vm, labels} = await setup();
+  vm.package = {files: new Map([['list.mr', new Uint8Array()]]), name: '示例', duplicates: new Set()};
+  vm.script = createMrScript(vm);
+  const g = vm.script.globals, ugui = g.get('ugui'), gui = g.get('gui');
+  const item = new Map<string, unknown>([
+    ['t', 'app'], ['v', 12], ['ic', 0], ['e', 'sample'], ['p', 'book'],
+    ['n', 'Example'], ['s', 'Package text']
+  ]);
+  const list = new Map([[1, item]]);
+  g.set('list', list);
+  g.set('listver', 1);
+  const calls: string[] = [];
+  g.set('menuSetItem', () => {calls.push('update');});
+  ugui.set('Menu', async function(this: ScriptContext, data: Map<string, any>) {
+    const [menu] = await this.call(ugui.get('MenuEx'), [data.get('n')]);
+    await this.call(menu.get('add'), [menu, data.get('d').get(1)]);
+    const [title] = await this.call(g.get('charToUnicode'), [menu.get('title')]);
+    const [id] = await this.call(gui.get('m_create'), [title, menu.get('count')]);
+    this.put(menu, 'wnd', id);
+    await this.call(menu.get('update'), [menu]);
+    await this.call(gui.get('m_show'), [id]);
+    return menu;
+  });
+  g.set('menuEvent', (menu: Map<string, any>) =>
+    function(this: ScriptContext, event: number, index: number) {
+      calls.push('select ' + event + '/' + index);
+      return this.call(ugui.get('MenuAction'), [menu.get('items').get(index + 1)]);
+    });
+  return {vm, labels, calls, g, list, item, ugui};
+}
+
+test('a data-only menu uses the script constructor and dispatcher, and can return from details', async () => {
+  const {vm, labels, calls} = await catalogueSetup();
+  await openScriptCatalogue(vm);
+  assert.equal(labels[0], '离线目录 示例');
+  await vm.event(2, 10, 35);
+  await vm.event(3, 10, 35);
+  assert.deepEqual(calls, ['update', 'select 4/0']);
+  assert.ok(labels.includes('Example'));
+  assert.ok(labels.includes('book  v'));
+  await vm.event(1, 18);
+  assert.equal(vm.stopped, false);
+  assert.equal(vm.menus.active, true);
+  await vm.event(1, 18);
+  assert.equal(vm.stopped, true);
+});
+
+test('automatic catalogue opening leaves independent programs, custom actions and malformed lists alone', async () => {
+  const {vm, g, calls, item, list, ugui} = await catalogueSetup();
+  g.set('dealevent', () => 0);
+  await openScriptCatalogue(vm);
+  g.delete('dealevent');
+  vm.timerDue = 10;
+  await openScriptCatalogue(vm);
+  vm.timerDue = null;
+  vm.scriptTimers = new Map([[1, {due: 0, callback: 'dispatch'}]]);
+  await openScriptCatalogue(vm);
+  vm.scriptTimers.clear();
+  ugui.set('MenuAction', () => 0);
+  await openScriptCatalogue(vm);
+  ugui.delete('MenuAction');
+  item.set('d', () => 0);
+  await openScriptCatalogue(vm);
+  item.delete('d');
+  list.set(3, item);
+  await openScriptCatalogue(vm);
+  assert.deepEqual(calls, []);
+  assert.equal(vm.menus.active, false);
+  assert.equal(g.has('dealevent'), false);
 });

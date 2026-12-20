@@ -61,6 +61,12 @@ test/mrp-budget.test.ts 覆盖损坏的 gzip、普通成员、部分读取、不
 
 test/mrp-cmap-literals.test.ts 验证大小端、读写权限、模块歧义、填充和重新初始化。通过 tools/build-mrp-core.ts 重建本仓库的 ARM Wasm，使用 tools/check-mrp-core.ts 核对源文件、产物校验值和零外部导入。
 
+## 脚本菜单和动态目录
+
+脚本的 gui.m_create、m_setitem、m_show、m_refresh、m_release 与 ARM 共享同一套菜单、索引、句柄和输入事件。charToUnicode 按 GBK 转 UCS-2BE。菜单显示、刷新和释放计入脚本调用预算。test/mrp-menu.test.ts 覆盖脚本和 ARM 混用、标签长度和编码、下标、交互、资源限制及独立应用不被接管。
+
+旧式 list.mr 脚本会在加载时保留宿主的 ugui.MenuEx 和 ShowApplist。对具有连续目录表、版本字段、脚本菜单及事件构造函数的纯目录包，在没有独立事件循环、原生入口或自定义操作时，请求原脚本初始化目录。由包内脚本负责分页、行文和选项分发。宿主仅显示包中已有的名称、类别、版本和简介，不访问下载服务。该约定来自原包观察，未推断其他下载器协议。
+
 ## 后续任务
 
 1. 核对内存服务的两个入口与 SDK 版本差异。保留既有隔离和用户指定跳过的实验范围。

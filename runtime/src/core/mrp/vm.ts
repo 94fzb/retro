@@ -16,6 +16,7 @@ import {MrpNetwork} from './network.js';
 import {md5Init,md5Append,md5Finish} from './md5.js';
 import {readMrScript} from './script.js';
 import {createMrScript} from './script-host.js';
+import {openScriptCatalogue} from './script-menu.js';
 import {MrpDisplayList,rgb565Css,rgb565Rgba,writeRgb565} from './text-display.js';
 import {MrpFiles,mrpPath,encodeMrpFilename} from './files.js';
 export const MRP_VERSION='0.1.12';
@@ -48,7 +49,7 @@ export class MrpVM {
   private frameLoop = false;
   private dialog:MrpDialog|null=null;
   private nextDialog=0;
-  private readonly menus=new MrpMenus();
+  readonly menus=new MrpMenus();
   private windows=new Set<number>();
   declare audioSerial: number;
   declare recent: any[];
@@ -224,7 +225,13 @@ export class MrpVM {
     this.files.mount(this.filename,bytes);
     const pak=readSplitPak(this.package.packageFilename,this.package.files,this.package.duplicates);
     if(pak&&this.files.mountResource(pak))this.log('MRP 只读分块资源：'+pak.folder+'/'+pak.name);
-    if(script){this.script=createMrScript(this);await this.script.run(script);await this.settleRestart();this.redraw();return this.package;}
+    if(script){
+      this.script=createMrScript(this);
+      await this.script.run(script);
+      if(!names.length&&!this.dialog&&!this.editors.active&&this.cpu.u32(this.statePointer)===1)
+        await openScriptCatalogue(this);
+      await this.settleRestart();this.redraw();return this.package;
+    }
     this.loadingBase=EXT_BASE;
     const result=await this.invoke(EXT_BASE+8,[0]);
     if(result<0||!this.helper||!this.state)throw new Error('MRP EXT 初始化失败：未注册应用回调');
@@ -391,6 +398,20 @@ export class MrpVM {
     if(this.statePointer)this.cpu.u32(this.statePointer,4);
     this.stopped=true;
     this.cpu.stopped=true;
+  }
+  openDialog(kind: 'text' | 'dialog', title: string, text: string, type: number) {
+    if (this.dialog || !this.host.text || !Number.isInteger(type) || type < 0 ||
+        (type > 2 && !(kind === 'dialog' && type === 100))) return -1;
+    this.menus.cancelPress();
+    this.dialog = new MrpDialog(++this.nextDialog, type, kind);
+    this.dialog.update(this, title, text);
+    return this.dialog.id;
+  }
+  closeDialog(kind: 'text' | 'dialog', id: number) {
+    if (!this.dialog || this.dialog.id !== id || this.dialog.kind !== kind) return -1;
+    this.dialog = null;
+    this.redraw();
+    return 0;
   }
   redraw(){
     if(!this.framebuffer||this.stopped)return;
@@ -654,14 +675,10 @@ export class MrpVM {
       case 0x114:case 0x120:{
         const kind=offset===0x114?'dialog':'text';
         if(this.dialog||!this.host.text||(r>2&&!(kind==='dialog'&&r===100)))return -1;
-        const title=this.string(p,true),text=this.string(q,true);
-        this.menus.cancelPress();
-        this.dialog=new MrpDialog(++this.nextDialog,r,kind);
-        this.dialog.update(this,title,text);return this.dialog.id;
+        return this.openDialog(kind,this.string(p,true),this.string(q,true),r);
       }
       case 0x118:case 0x124:{
-        if(this.dialog?.id!==p||this.dialog.kind!==(offset===0x118?'dialog':'text'))return -1;
-        this.dialog=null;this.redraw();return 0;
+        return this.closeDialog(offset===0x118?'dialog':'text',p);
       }
       case 0x11c:case 0x128:{
         const kind=offset===0x11c?'dialog':'text';
