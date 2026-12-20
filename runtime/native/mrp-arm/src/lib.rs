@@ -35,7 +35,7 @@ impl Memory for Ram {
     fn w32(&mut self,a:u32,v:u32){if let Some(p)=self.range(a,4){self.bytes[p..p+4].copy_from_slice(&v.to_le_bytes());self.written(a,4);}}
 }
 
-// Some deployed MRP SDKs emit ARMv5 BLX interworking instructions.
+// Some deployed MRP SDKs emit ARMv5 interworking and arithmetic instructions.
 // Implement those encodings here; other instructions use the ARMv4T crate.
 fn condition(cond:u32,flags:u32)->bool {
     let n=flags>>31!=0;let z=flags&(1<<30)!=0;let c=flags&(1<<29)!=0;let v=flags&(1<<28)!=0;
@@ -77,6 +77,19 @@ static mut MACHINE:Option<Machine>=None;
             let word=m.ram.r32(pc);
             if m.ram.fault.is_some(){return 3;}
             let flags=m.cpu.reg_get(Mode::User,reg::CPSR);
+            // ARMv5 CLZ Rd, Rm. Soft-float conversion uses this to normalize
+            // integer operands. The ARMv4T decoder treats it as a data operation.
+            if word&0x0fff_0ff0==0x016f_0f10 && word>>28!=15 {
+                if condition(word>>28,flags) {
+                    let rd=((word>>12)&15) as u8;
+                    let rm=(word&15) as u8;
+                    if rd==reg::PC || rm==reg::PC {return 4;}
+                    let count=m.cpu.reg_get(Mode::User,rm).leading_zeros();
+                    m.cpu.reg_set(Mode::User,rd,count);
+                }
+                m.cpu.reg_set(Mode::User,reg::PC,pc.wrapping_add(4));
+                continue;
+            }
             // ARMv5 load-to-PC interworking (LDR word / LDM without SPSR restore).
             arm_load_pc=condition(word>>28,flags)&&((word&0x0c50_f000==0x0410_f000)||(word&0x0e50_8000==0x0810_8000));
             // ARM BLX immediate: sign-extended imm24:H:0, relative to PC + 8.

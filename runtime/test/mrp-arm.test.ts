@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {test} from 'node:test';
+import {ArmCpu,RAM_BASE} from '../src/core/mrp/cpu';
+
+const wasm=readFile(new URL('../src/core/mrp/arm.wasm',import.meta.url));
+
+test('MRP ARMv5 CLZ normalizes integers for soft-float code without modifying flags',async()=>{
+  const cpu=await ArmCpu.create(await wasm);
+  cpu.u32(RAM_BASE,0xe16f1f10);   // CLZ r1, r0
+  cpu.u32(RAM_BASE+4,0xe1b00110); // MOVS r0, r0, LSL r1
+  for(const input of [0,1,6,61,0x10000,0x80000000,0xffffffff]){
+    cpu.reg(0,input);
+    cpu.reg(1,99);
+    cpu.reg(16,0xa0000010);
+    cpu.branch(RAM_BASE);
+    assert.equal(cpu.exports.mrp_run(1),0);
+    assert.equal(cpu.reg(15),RAM_BASE+4);
+    assert.equal(cpu.reg(16),0xa0000010);
+    assert.equal(cpu.reg(1),Math.clz32(input));
+    assert.equal(cpu.exports.mrp_run(1),0);
+    assert.equal(cpu.reg(0),(input<<Math.clz32(input))>>>0);
+  }
+});
+
+test('MRP CLZ honors conditions, overlapping registers and invalid PC operands',async()=>{
+  const cpu=await ArmCpu.create(await wasm);
+  cpu.u32(RAM_BASE,0x016f2f12); // CLZEQ r2, r2
+  cpu.reg(2,6);
+  for(const flags of [0x10,0x40000010]){
+    cpu.reg(16,flags);
+    cpu.branch(RAM_BASE);
+    assert.equal(cpu.exports.mrp_run(1),0);
+    assert.equal(cpu.reg(2),flags===0x10?6:29);
+    assert.equal(cpu.reg(15),RAM_BASE+4);
+  }
+  for(const instruction of [0xe16fff10,0xe16f1f1f]){
+    cpu.u32(RAM_BASE,instruction);
+    cpu.branch(RAM_BASE);
+    assert.equal(cpu.exports.mrp_run(1),4);
+  }
+});
