@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import type { MrpVM } from './vm.js';
-import { binaryBytes } from './script.js';
+import { binaryBytes, binaryString } from './script.js';
+import { mrpFontMetrics, mrpGlyphWidth } from './display-metrics.js';
 import type { ScriptContext } from './script.js';
 import { mrpPath } from './files.js';
 const color = (r: number, g: number, b: number) => ((r & 248) << 8) | ((g & 252) << 3) | ((b & 248) >> 3);
@@ -97,7 +98,8 @@ export function scriptGraphics(vm: MrpVM) {
   return {
     DrawRect: rect,
     GetRand: (limit: number) => (limit > 0 ? vm.nextRandom() % limit : 0),
-    _platEx: (code: number) => (code === 1201 ? [String.fromCharCode(16, 0, 0, 0, 16, 0, 0, 0), 0] : ['', -1]),
+    _plat: (code: number, param = 0) => vm.platformStatus(code, param),
+    _platEx: (code: number) => (code === 1201 ? [binaryString(mrpFontMetrics(vm.cpu.littleEndian)), 0] : ['', -1]),
     _drawText: draw,
     _drawPoint(x: number, y: number, r: number, g: number, b: number) {
       vm.point(x | 0, y | 0, color(r, g, b));
@@ -184,7 +186,7 @@ export function scriptGraphics(vm: MrpVM) {
       };
       for (const ch of text) {
         if (ch === '\r') continue;
-        const n = ch.charCodeAt(0) < 128 ? 8 : 16;
+        const n = mrpGlyphWidth(ch.charCodeAt(0));
         if (ch === '\n' || px + advance + n > limit) {
           flush();
           if (!(flags & 2)) break;

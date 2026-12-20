@@ -79,6 +79,14 @@ SkyEngine 的 [mr_platEx 扩展接口说明](https://github.com/open-skyengine/o
 
 部分游戏在第一帧之前就查询扩展内存。仅在分块包目录完全通过校验、0.f 与 1.f 两份布局均具有已知格式、序号相符、根窗口从原点开始、内框居中且两份外框尺寸一致时，才把该尺寸用于启动。布局识别来自样本对照。内存服务的容量和返回值依据上述文档。相关测试覆盖大小端、容量恰好用完、再次申请、句柄混用、损坏的目录以及布局与包头冲突。
 
+## 平台显示接口和 ARM 除法
+
+[mr_drawBitmap](https://github.com/open-skyengine/official-wiki/blob/1560d01452cc032f504122e066ebe8bdb7790659/docs/api/core/mr_drawBitmap.md) 的外部位图按 w × h 紧密排列。x 和 y 是屏幕坐标。0x74 在裁剪前检查全部源数据，按源宽度换行，直接提交物理 LCD 时仍使用原地刷新。0x1e0 保留独立的源矩形和行宽。test/mrp-display-buffer.test.ts 覆盖非零起点、左右上下裁剪、两种端序和截断的屏幕块。
+
+mr_plat(1205) 返回 1001，表示虚拟手机支持触摸。mr_platEx(1201) 用一个按客户机端序写入的 32 位字返回最大字形尺寸。低位至高位依次为中文宽高 16、16 和英文宽高 8、16。ARM 字形、脚本 sys.info 与 _platEx 共用字形尺寸。输出指针、长度和回调各占四字节，重叠和越界输出均拒绝。
+
+部分 SDK 把 0x214 用作 [Arm RTABI32](https://github.com/ARM-software/abi-aa/blob/main/rtabi32/rtabi32.rst) 的有符号双结果除法。商放在 r0，余数放在 r1。只取商的调用仍读 r0，0x218 仍按取模接口在 r0 返回余数。除零继续报错。test/mrp-arm.test.ts 用 ARM 和 Thumb 入口校验正负操作数、溢出边界、除零和大小端。
+
 ## 后续任务
 
 1. 核对内存服务的两个入口与 SDK 版本差异。保留既有隔离和用户指定跳过的实验范围。

@@ -6,6 +6,8 @@ import {RAM_BASE} from '../src/core/mrp/cpu';
 import {Heap} from '../src/core/mrp/heap';
 import {MrpVM} from '../src/core/mrp/vm';
 import {MrpDisplayList} from '../src/core/mrp/text-display';
+import {createMrScript} from '../src/core/mrp/script-host';
+import {binaryBytes} from '../src/core/mrp/script';
 
 const wasm = readFile(new URL('../src/core/mrp/arm.wasm', import.meta.url));
 
@@ -81,6 +83,50 @@ test('SDK screen pointer redirects every primitive until an explicit LCD present
     assert.equal(c.u16(vm.framebuffer+4),0xaaaa);
     assert.equal(c.u16(addr+4),0x5678);
   }
+});
+
+test('mr_drawBitmap positions packed strips on the LCD and clips the destination only', async () => {
+  for (const big of [false,true]) {
+    const vm = await setup();
+    const c = vm.cpu;
+    c.setBigEndian(big);
+    const {target,call} = drawingApi(vm);
+    const pixels = (x: number,y: number,length: number) =>
+      Array.from({length},(_,i)=>c.u16(vm.framebuffer+2*(y*vm.width+x+i)));
+    const offscreen = vm.allocate(12);
+    target(offscreen,3,2);
+    const source = RAM_BASE+c.size-12;
+    const strip = [0xf800,0x07e0,0x001f,0x1234,0x4321,0xaaaa];
+    strip.forEach((color,i)=>c.u16(source+i*2,color));
+    await call(0x74,source,4,3,3,2);
+    assert.deepEqual(pixels(3,3,5),[0,...strip.slice(0,3),0]);
+    assert.deepEqual(pixels(3,4,5),[0,...strip.slice(3),0]);
+    await call(0x74,source,-1,-1,3,2);
+    assert.deepEqual(pixels(0,0,3),[0x4321,0xaaaa,0]);
+    await call(0x74,source,vm.width-1,vm.height-1,3,2);
+    assert.deepEqual(pixels(vm.width-2,vm.height-1,2),[0,0xf800]);
+    assert.equal(c.read(offscreen,12).some(Boolean),false);
+    const before = c.read(vm.framebuffer,vm.width*vm.height*2).slice();
+    await call(0x74,vm.framebuffer,4,3,3,2);
+    await call(0x74,source,vm.width,5,3,2);
+    assert.deepEqual(c.read(vm.framebuffer,before.length),before);
+  }
+});
+
+test('mr_drawBitmap rejects truncated sources before any clipped writes or presentation', async () => {
+  const vm = await setup();
+  const {call} = drawingApi(vm);
+  const {call:plat,out} = screenApi(vm);
+  assert.equal(await plat(1014,0,8,out),0);
+  const end = RAM_BASE+vm.cpu.size;
+  let frames = 0;
+  vm.host.frame = ()=>frames++;
+  for (const source of [0,end-6,vm.cpu.u32(out)+2,vm.framebuffer+vm.width*vm.height*2-6]) {
+    await assert.rejects(call(0x74,source,vm.width-1,vm.height-1,2,2),/越界|缓冲区/);
+  }
+  await assert.rejects(call(0x74,end-6,-10,-10,2,2),/越界/);
+  assert.equal(frames,0);
+  assert.equal(vm.cpu.read(vm.framebuffer,vm.width*vm.height*2).some(Boolean),false);
 });
 
 test('screen geometry and output spans are checked before a drawing operation', async () => {
@@ -200,6 +246,58 @@ test('platform cache and secondary LCD have distinct owners and release rules', 
   assert.equal(await call(1013,cache,0),0);
   assert.equal(await call(1015,extra,0),0);
   assert.equal(vm.heap.left,before);
+});
+
+test('ARM and script queries agree on packed font metrics, glyph cells and touch support', async () => {
+  for (const big of [true,false]) {
+    const vm = await setup();
+    const c = vm.cpu;
+    c.setBigEndian(big);
+    const {call:api} = drawingApi(vm);
+    const {call,out} = screenApi(vm);
+    vm.host.text = ()=>({width:1,height:1,rgba:Uint8Array.of(0,0,0,0)});
+    c.fill(out,255,12);
+    assert.equal(await call(1201,0,0,out,out+4,out+8),0);
+    const pointer = c.u32(out);
+    assert.equal(c.u32(pointer),0x10081010);
+    assert.equal(c.u32(out+4),4);
+    assert.equal(c.u32(out+8),0);
+    const left = vm.heap.left;
+    c.u32(pointer,0);
+    assert.equal(await call(1201,0,0,out),0);
+    assert.equal(vm.heap.left,left);
+    assert.equal(c.u32(out),pointer);
+    assert.equal(c.u32(pointer),0x10081010);
+    const {globals} = createMrScript(vm);
+    const [bytes,status] = globals.get('_platEx')(1201);
+    assert.equal(status,0);
+    assert.deepEqual(binaryBytes(bytes),c.read(pointer,4));
+    assert.deepEqual(globals.get('string').get('unpack')('I',bytes),[0x10081010]);
+    const fields = globals.get('sys').get('info')();
+    for (const [language,char] of [['Chinese','中'],['English','A']]) {
+      await api(0x78,char.charCodeAt(0),0,out,out+4);
+      assert.equal(c.u32(out),fields.get(language+'Width'));
+      assert.equal(c.u32(out+4),fields.get(language+'High'));
+    }
+    for (const [code,expected] of [[1205,1001],[1206,1000],[1218,1001],[65535,-1]]) {
+      assert.equal(await api(0x94,code,0),expected);
+      assert.equal(globals.get('_plat')(code),expected);
+    }
+  }
+});
+
+test('invalid metric requests leave the result fields and memory budget intact', async () => {
+  const vm = await setup();
+  const {call,out} = screenApi(vm);
+  const left = vm.heap.left;
+  vm.cpu.fill(out,255,12);
+  assert.equal(await call(1201,out,0,out),-1);
+  assert.equal(await call(1201,0,2,out),-1);
+  assert.equal(await call(1201,0,0,0),-1);
+  assert.equal(await call(1201,0,0,out,out+2),-1);
+  await assert.rejects(call(1201,0,0,out,out+4,RAM_BASE+vm.cpu.size-2),/越界/);
+  assert.equal(vm.cpu.read(out,12).every(b=>b===255),true);
+  assert.equal(vm.heap.left,left);
 });
 
 test('an SDK resource returned from the LCD scratch space keeps the complete LCD reserved', async () => {

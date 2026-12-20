@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import {scriptGraphics} from "./script-graphics.js";
+import {mrpGlyphs} from './display-metrics.js';
 import {scriptMenus} from './script-menu.js';
 import simProfile from '../handset/sim-profile.json' with {type: 'json'};
 import {MrScript,readMrScript,binaryString,binaryBytes} from './script.js';
@@ -31,7 +32,7 @@ export function createMrScript(vm: MrpVM): MrScript{
   ]);
   const tableLength=(t: any)=>{if(!(t instanceof Map))throw new Error('MRP 需要表参数');let n=0;while(t.get(n+1)!=null){if(++n>65536)throw new Error('MRP 表长度超过上限');}return n;};
   const command=(code: string|number,value: number)=>{if(code===1)return vm.clock>>>0;if(code===300||code===301||code===304)return -1;if(code===3629&&value===2913||code===403)return 0;if(code===102)return vm.heap.freeBlocks.reduce((n: number,b: any)=>n+b.end-b.start,0);if(code===100)return vm.memoryInfo.minimum;if(code===101)return vm.memoryInfo.end-vm.memoryInfo.start-vm.memoryInfo.minimum!;throw new Error('MRP 未支持的脚本查询：'+code);};
-  const info=()=>new Map<string,string|number>([['vmver',2000],['packname',vm.filename],['scrw',vm.width],['scrh',vm.height],['screenw',vm.width],['screenh',vm.height],['ScreenW',vm.width],['ScreenH',vm.height],['ChineseHigh',16],['ChineseWidth',16],['EnglishWidth',8],['EnglishHigh',16],['IMEI','000000000000000'],['IMSI',simProfile.imsi],['hsman','Retro'],['hstype','Browser']]);
+  const info=()=>new Map<string,string|number>([['vmver',2000],['packname',vm.filename],['scrw',vm.width],['scrh',vm.height],['screenw',vm.width],['screenh',vm.height],['ScreenW',vm.width],['ScreenH',vm.height],...Object.entries(mrpGlyphs),['IMEI','000000000000000'],['IMSI',simProfile.imsi],['hsman','Retro'],['hstype','Browser']]);
   const fileInfo=(name:string)=>vm.files.info(name);
   const graphics=scriptGraphics(vm);
   const mod=(x:number,y:number)=>{if(!y)throw Error("MRP 除零");return (x%y)|0;};

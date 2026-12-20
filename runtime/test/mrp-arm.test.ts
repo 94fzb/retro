@@ -1,10 +1,34 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
-import {ArmCpu,RAM_BASE} from '../src/core/mrp/cpu';
+import {ArmCpu,RAM_BASE,TRAP_BASE} from '../src/core/mrp/cpu';
 import {MrpVM} from '../src/core/mrp/vm';
 
 const wasm=readFile(new URL('../src/core/mrp/arm.wasm',import.meta.url));
+
+test('ARM and Thumb SDK division returns quotient in r0 and signed remainder in r1',async()=>{
+  for(const big of [false,true]){
+    const vm=await MrpVM.create(await wasm);
+    const {cpu}=vm;
+    cpu.setBigEndian(big);
+    // Tail-call the SDK entry using BX r2 in each instruction set.
+    cpu.u32(RAM_BASE,0xe12fff12);
+    cpu.u16(RAM_BASE+4,0x4710);
+    for(const entry of [RAM_BASE,RAM_BASE+5]){
+      const invoke=(offset:number,a:number,b:number)=>
+        cpu.call(entry,[a,b,TRAP_BASE+offset],id=>vm.api(id*4),{budget:32});
+      for(const [a,b,quotient,remainder] of [
+        [3,4,0,3],[4,4,1,0],[17,5,3,2],[-17,5,-3,-2],[17,-5,-3,2],[-17,-5,3,-2],
+        [-2147483648,-1,-2147483648,0],[2147483647,3,715827882,1]
+      ]){
+        assert.equal(await invoke(0x214,a,b),quotient);
+        assert.equal(cpu.reg(1)|0,remainder);
+        assert.equal(await invoke(0x218,a,b),remainder);
+      }
+      for(const offset of [0x214,0x218])await assert.rejects(invoke(offset,3,0),/除零/);
+    }
+  }
+});
 
 test('extended MRP RAM is local to the VM with the same ARM and host bounds',async()=>{
   const other=await MrpVM.create(await wasm);

@@ -1,8 +1,19 @@
 // SPDX-License-Identifier: MIT
 import type {MrpVM} from './vm.js';
+import type {ArmCpu} from './cpu.js';
 
 type Service = 1001 | 1012 | 1014;
 type Block = {service: Service; size: number};
+
+export function validPlatformOutputs(cpu: ArmCpu, output: number, lengthOut: number, callbackOut: number) {
+  if (!output) return false;
+  const fields = [output, lengthOut, callbackOut].filter(Boolean).sort((a,b) => a-b);
+  for (let i = 0; i < fields.length; i++) {
+    cpu.range(fields[i], 4);
+    if (i && fields[i] - fields[i-1] < 4) return false;
+  }
+  return true;
+}
 
 // SkyEngine mr_platEx exposes a second LCD, internal cache and extended
 // scratch RAM. They share a host allocation budget but not release handles.
@@ -18,13 +29,9 @@ export class MrpPlatformMemory {
   allocate(vm: MrpVM, service: Service, length: number, output: number, lengthOut: number, callbackOut: number) {
     const lcd = vm.width * vm.height * 2;
     const size = service === 1001 ? lcd : length;
-    if (!output || !size || size > 0x7fffffff || (service === 1001 && length)) return -1;
+    if (!size || size > 0x7fffffff || (service === 1001 && length)) return -1;
     const cpu = vm.cpu;
-    const fields = [output, lengthOut, callbackOut].filter(Boolean).sort((a,b) => a-b);
-    for (let i = 0; i < fields.length; i++) {
-      cpu.range(fields[i], 4);
-      if (i && fields[i] - fields[i-1] < 4) return -1;
-    }
+    if (!validPlatformOutputs(cpu, output, lengthOut, callbackOut)) return -1;
     let available = 1024 * 1024;
     let extra = 2 * lcd;
     let second = false;

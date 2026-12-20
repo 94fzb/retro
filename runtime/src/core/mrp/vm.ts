@@ -9,7 +9,8 @@ import {readSplitPak} from './split-pak.js';
 import {mapCmapLiterals} from './cmap-literals.js';
 import {mrpScreen,MrpScreenProbe} from './screen.js';
 import {Heap} from './heap.js';
-import {MrpPlatformMemory} from './platform-memory.js';
+import {MrpPlatformMemory,validPlatformOutputs} from './platform-memory.js';
+import {mrpFontMetrics,mrpGlyphs,mrpGlyphWidth} from './display-metrics.js';
 import {MrpMenus} from './menu.js';
 import {MrpDialog} from './dialog.js';
 import {MrpEditors} from './editors.js';
@@ -142,9 +143,18 @@ export class MrpVM {
     if(borrowed){this.cpu.u32(p,length);this.borrowedStrings??=new Map();this.borrowedStrings.set(p,length+prefix);}
     this.cpu.write(p+prefix,bytes);return p+prefix;
   }
-  platformResult(name: string,bytes: Uint8Array<ArrayBuffer>,output: any,lengthOut: number,callbackOut: number){
-    if(!output)return -1;
-    const c=this.cpu;c.range(output,4);if(lengthOut)c.range(lengthOut,4);if(callbackOut)c.range(callbackOut,4);
+  platformStatus(code: number, param: number) {
+    switch(code){
+      case 1001:return this.network.state(param);
+      case 1205:return 1001; // The handset supports touch and physical keys.
+      case 1206:return 1000; // Chinese, the first SDK language resource.
+      case 1218:return 1001; // Virtual storage card present.
+      default:return -1;
+    }
+  }
+  platformResult(name: string,bytes: Uint8Array<ArrayBuffer>,output: number,lengthOut: number,callbackOut: number){
+    const c=this.cpu;
+    if(!validPlatformOutputs(c,output,lengthOut,callbackOut))return -1;
     this.platformBuffers??=new Map();let buffer=this.platformBuffers.get(name);
     if(!buffer||buffer.length<bytes.length){
       const pointer=buffer?this.realloc(buffer.pointer,bytes.length):this.allocate(bytes.length);if(!pointer)return -1;
@@ -436,8 +446,11 @@ export class MrpVM {
     if (field(0x178) !== 16 || !width || !height || width > 640 || height > 640)
       throw new Error('MRP 绘图画布尺寸或色深无效');
     if (framebuffer === this.framebuffer && width === this.width && height === this.height) return this;
-    const size = width * height * 2;
-    c.range(framebuffer, size);
+    this.checkScreenSpan(framebuffer, width * height * 2);
+    return {framebuffer,width,height};
+  }
+  private checkScreenSpan(framebuffer: number, size: number) {
+    this.cpu.range(framebuffer, size);
     const check = (start: number, length: number) => {
       if (framebuffer < start + length && framebuffer + size > start &&
           (framebuffer < start || framebuffer + size > start + length))
@@ -445,7 +458,6 @@ export class MrpVM {
     };
     check(this.framebuffer, this.lcdBytes);
     this.platformMemory.checkDrawing(check);
-    return {framebuffer,width,height};
   }
   point(x: number,y: number,color: number,target: DrawTarget=this){if(x>=0&&x<target.width&&y>=0&&y<target.height)this.cpu.u16(target.framebuffer+(y*target.width+x)*2,color);}
   rectangle(x: number,y: number,w: number,h: number,color: number,target: DrawTarget=this){
@@ -454,7 +466,7 @@ export class MrpVM {
     if(target===this)this.displayList.commit(record,true);
   }
   character(code: number,widthPointer: number,heightPointer: number){
-    const width=code<128?8:16,height=16,c=this.cpu;
+    const width=mrpGlyphWidth(code),height=code<128?mrpGlyphs.EnglishHigh:mrpGlyphs.ChineseHigh,c=this.cpu;
     c.u32(widthPointer,width);c.u32(heightPointer,height);
     this.glyphs??=new Map();const cached=this.glyphs.get(code);
     if(cached){
@@ -582,9 +594,13 @@ export class MrpVM {
       case 0x68:this.log(this.formatted(this.string(p),1));return 0;
       case 0x74:{
         const x=s16(q),y=s16(r),w=s&65535,h=a(4)&65535;
+        // mr_drawBitmap receives a packed w*h RGB565 image. Only the
+        // physical LCD pointer itself represents a refresh in place.
+        if(p!==this.framebuffer&&w&&h){
+          this.checkScreenSpan(p,w*h*2);
+          this.bitmap(p,x,y,w,h,2,0,0,0,w);
+        }
         this.observeScreen(p,x,y,w,h);
-        const left=Math.max(0,x),top=Math.max(0,y),width=Math.min(this.width,x+w)-left,height=Math.min(this.height,y+h)-top;
-        if(p!==this.framebuffer&&width>0&&height>0)this.bitmap(p,left,top,width,height,2,0,left,top,this.width);
         this.presented=true;this.redraw();return 0;
       }
       case 0x78:return this.character(p&65535,r,s);
@@ -594,14 +610,11 @@ export class MrpVM {
       case 0x88:{const d=new Date();c.fill(p,0,8);c.u16(p,d.getFullYear());c.write(p+2,Uint8Array.of(d.getMonth()+1,d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds()));return 0;}
       case 0x8c:c.fill(p,0,64);c.write(p,new TextEncoder().encode('000000000000000'));c.write(p+16,new TextEncoder().encode(simProfile.imsi));c.write(p+32,new TextEncoder().encode('Retro'));c.write(p+40,new TextEncoder().encode('Browser'));c.u32(p+48,2000);return 0;
       case 0x90:if(p>60000)throw new Error('MRP 休眠超过上限');await new Promise(resolve=>setTimeout(resolve,p));return 0;
-      case 0x94:
-        // MR language IDs start at 1000. The SDK subtracts that base to
-        // select the language resource, e.g. res_lang0.rc for Chinese.
-        if(p===1206)return 1000;
-        return p===1001?this.network.state(q):p===1218?1001:-1;
+      case 0x94:return this.platformStatus(p,q);
       case 0x98:{
         if(p===1001||p===1012||p===1014)return q ? -1 : this.platformMemory.allocate(this,p,r,s,a(4),a(5));
         if(p===1002||p===1013||p===1015)return this.platformMemory.release(this,p,q,r);
+        if(p===1201)return q||r||!s ? -1 : this.platformResult('font',mrpFontMetrics(c.littleEndian),s,a(4),a(5));
         if(p===1207){
           // MR_UCS2GB returns an SDK-owned string: mrc_free reads its length
           // from the preceding word. It must not share a platform query cache.
@@ -744,7 +757,13 @@ export class MrpVM {
         for(let i=0;i<text.length;i++)view.setUint16(i*2,text.charCodeAt(i),false);
         c.write(ptr,bytes);return ptr;
       }
-      case 0x214:if(!q)throw new Error('MRP 除零');return ((p|0)/(q|0))|0;
+      case 0x214:{
+        if(!q)throw new Error('MRP 除零');
+        // Some SDKs tail-call _mr_div from the ARM divmod helper. Return
+        // both values per RTABI32. Quotient-only callers use just r0.
+        c.reg(1,(p|0)%(q|0));
+        return ((p|0)/(q|0))|0;
+      }
       case 0x218:if(!q)throw new Error('MRP 除零');return (p|0)%(q|0);
       default:throw c.diagnostic('尚未实现 Mythroad 接口，表偏移 0x'+offset.toString(16));
     }
