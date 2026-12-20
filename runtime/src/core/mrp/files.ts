@@ -72,6 +72,16 @@ export class MrpFiles {
     try{const valid=validateMrpSave(next);await this.store(valid);this.data=valid;return true;}
     catch(e){this.log('MRP 文件保存失败：'+((e instanceof Error ? e.message : String(e))||e));return false;}
   }
+  async rename(from: string,to: string){
+    const source=this.resolve(from),target=this.resolve(to);
+    if(!target||!Object.hasOwn(this.data.files,source)||this.mounted.has(source)||this.mounted.has(target)
+      ||this.data.directories.includes(target)||[...this.handles.values()].some(h=>h.name===source||h.name===target))return -1;
+    if(source===target)return 0;
+    if(Object.hasOwn(this.data.files,target))return -1;
+    const files={...this.data.files,[target]:this.data.files[source]};
+    delete files[source];
+    return await this.commit({...this.data,files})?0:-1;
+  }
   async open(name: string,mode: number){
     name=this.resolve(name);if(!name||this.handles.size>=64||this.data.directories.includes(name)||![1,2,4].includes(mode&7)||mode&~63)return 0;
     if(this.mounted.has(name)){if((mode&7)!==1)return 0;const id=this.next++;this.handles.set(id,{name,position:0,read:true,write:false,mounted:this.mounted.get(name)});return id;}

@@ -6,6 +6,7 @@ import simProfile from '../handset/sim-profile.json' with {type: 'json'};
 import {ArmCpu,RAM_BASE,TRAP_BASE} from './cpu.js';
 import {readMrp,readMrpRamResources} from './package.js';
 import {Heap} from './heap.js';
+import {MrpDialog} from './dialog.js';
 import {MrpEditors} from './editors.js';
 import {MrpNetwork} from './network.js';
 import {md5Init,md5Append,md5Finish} from './md5.js';
@@ -13,7 +14,7 @@ import {readMrScript} from './script.js';
 import {createMrScript} from './script-host.js';
 import {MrpDisplayList,rgb565Css,rgb565Rgba,writeRgb565} from './text-display.js';
 import {MrpFiles,mrpPath,encodeMrpFilename} from './files.js';
-export const MRP_VERSION='0.1.11';
+export const MRP_VERSION='0.1.12';
 export const EXT_BASE=RAM_BASE+0x10000;
 const gbk=new TextDecoder('gbk'),utf16=new TextDecoder('utf-16be');
 const s16=(n: number)=>(n<<16)>>16;
@@ -29,6 +30,9 @@ export class MrpVM {
   declare stopped: boolean;
   declare clock: number;
   declare timerDue: any;
+  private dialog:MrpDialog|null=null;
+  private nextDialog=0;
+  private windows=new Set<number>();
   declare audioSerial: number;
   declare recent: any[];
   declare network: MrpNetwork;
@@ -170,6 +174,12 @@ export class MrpVM {
   }
   async event(type: number,a=0,b=0){
     if(this.paused||this.stopped||this.editors.active&&[0,1,2,3,12].includes(type))return;
+    if(this.dialog&&[0,1,2,3,12].includes(type)){
+      if(type!==1)return;
+      const choice=this.dialog.key(this,a);
+      if(choice===null)return;
+      type=6;a=choice;b=0;
+    }
     if(this.script)await this.script.event('dealevent',[type,a,b,0]);
     else{this.cpu.u32(this.eventBuffer,type);this.cpu.u32(this.eventBuffer+4,a);this.cpu.u32(this.eventBuffer+8,b);await this.callback(1,this.eventBuffer,12);}
     await this.settleRestart();
@@ -201,9 +211,11 @@ export class MrpVM {
     if(!this.framebuffer||this.stopped)return;
     this.displayList.sync();
     const rgba=rgb565Rgba(this.cpu.read(this.framebuffer,this.width*this.height*2));
-    const drawings=this.displayList.snapshot();
+    if(this.dialog)this.dialog.render(this,rgba);
+    const drawings=this.dialog?[]:this.displayList.snapshot();
     this.host.frame?.({width:this.width,height:this.height,rgba,drawings,texts:drawings.filter((r)=>r.kind==='text')});
   }
+  nextRandom(){this.random=((this.random||12345)*1664525+1013904223)>>>0;return this.random>>>1;}
   point(x: number,y: number,color: number){if(x>=0&&x<this.width&&y>=0&&y<this.height)this.cpu.u16(this.framebuffer+(y*this.width+x)*2,color);}
   rectangle(x: number,y: number,w: number,h: number,color: number){
     const record=this.displayList.prepare({kind:'rect',x,y,width:w,height:h,color:rgb565Css(color)},x,y,w,h);
@@ -229,7 +241,13 @@ export class MrpVM {
   }
   bitmap(address: number,x: number,y: number,w: number,h: number,rop: number,transparent: number,sx: number,sy: number,stride: number){
     if(rop>9)throw new Error('MRP 未支持的位图操作：'+rop);
-    if(!w||!h)return;if(stride<=0||sx<0||sy<0||sx+w>stride)throw new Error('MRP 位图源尺寸无效');
+    if(!w||!h)return;
+    // SDK digit atlases may encode the same linear offset with a negative column.
+    if(stride>0&&sx<0&&sy>=0){
+      const offset=sy*stride+sx;
+      if(offset>=0){sx=offset%stride;sy=Math.floor(offset/stride);}
+    }
+    if(stride<=0||sx<0||sy<0||sx+w>stride)throw new Error('MRP 位图源尺寸无效');
     const c=this.cpu;c.range(address,((sy+h-1)*stride+sx+w)*2);
     const left=Math.max(0,x),top=Math.max(0,y),width=Math.max(0,Math.min(this.width,x+w)-left),height=Math.max(0,Math.min(this.height,y+h)-top);
     const record=this.displayList.prepare({kind:'bitmap',x:left,y:top,width,height,rgba:new Uint8ClampedArray(width*height*4)},left,top,width,height);
@@ -316,7 +334,7 @@ export class MrpVM {
         for(;i<text.length;i++){const digit='0123456789abcdefghijklmnopqrstuvwxyz'.indexOf(text[i].toLowerCase());if(digit<0||digit>=radix)break;value=value*radix+digit;if(value>0xffffffff){overflow=true;value=0xffffffff;}}
         if(q)c.u32(q,p+(i===start?0:i));return overflow?0xffffffff:(negative?-value:value)>>>0;
       }
-      case 0x50:this.random=((this.random||12345)*1664525+1013904223)>>>0;return this.random>>>1;
+      case 0x50:return this.nextRandom();
       case 0x64:{if(this.helper)throw new Error('MRP 重复注册 EXT 回调');c.range(p&~1,2);const state=this.allocate(q);if(!state)return -1;this.helper=p;this.state=state;c.u32(this.loadingBase+4,state);return 0;}
       case 0x68:this.log(this.formatted(this.string(p),1));return 0;
       case 0x74:{const x=s16(q),y=s16(r),w=s&65535,h=a(4)&65535,left=Math.max(0,x),top=Math.max(0,y),width=Math.min(this.width,x+w)-left,height=Math.min(this.height,y+h)-top;if(p!==this.framebuffer&&width>0&&height>0)this.bitmap(p,left,top,width,height,2,0,left,top,this.width);this.redraw();return 0;}
@@ -372,6 +390,7 @@ export class MrpVM {
       case 0xb0:{c.range(q,r);const bytes=this.files.read(p,r);if(!bytes)return -1;c.write(q,bytes);return bytes.length;}
       case 0xb4:return this.files.seek(p,q|0,r);
       case 0xb8:return this.files.length(this.string(p));
+      case 0xc0:return this.files.rename(this.string(p),this.string(q));
       case 0xbc:return this.files.remove(this.string(p));
       case 0xc4:return this.files.mkdir(this.string(p));
       case 0xc8:return this.files.remove(this.string(p),true);
@@ -388,8 +407,21 @@ export class MrpVM {
       case 0xe8:this.host.audio?.({action:'close',id:p+1,serial:++this.audioSerial});return 0;
       case 0xec:case 0xf0:case 0xf8:return -1;
       case 0xf4:return this.network.enabled?0:3;
+      case 0x120:{
+        if(this.dialog||!this.host.text||r>2)return -1;
+        const title=this.string(p,true),text=this.string(q,true);
+        this.dialog=new MrpDialog(++this.nextDialog,r);
+        this.dialog.update(this,title,text);return this.dialog.id;
+      }
+      case 0x124:if(this.dialog?.id!==p)return -1;this.dialog=null;this.redraw();return 0;
+      case 0x128:if(this.dialog?.id!==p)return -1;this.dialog.update(this,this.string(q,true),this.string(r,true));return 0;
       case 0x12c:return this.editors.create(this.string(p,true),this.string(q,true),r,s|0);
       case 0x130:return this.editors.release(p);
+      case 0x138:{
+        for(let id=1;id<=16;id++)if(!this.windows.has(id)){this.windows.add(id);return id;}
+        return -1;
+      }
+      case 0x13c:return this.windows.delete(p)?0:-1;
       case 0x134:return this.editors.getText(p);
       case 0x140:c.u32(p,this.width);c.u32(p+4,this.height);c.u32(p+8,16);return 0;
       case 0x144:if(p)c.range(p&~1,2);return this.network.init({address:p,staticBase:c.reg(9)});

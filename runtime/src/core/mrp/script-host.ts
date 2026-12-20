@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import {scriptGraphics} from "./script-graphics.js";
 import simProfile from '../handset/sim-profile.json' with {type: 'json'};
 import {MrScript,readMrScript,binaryString,binaryBytes} from './script.js';
 import {mrpPath} from './files.js';
@@ -25,8 +26,18 @@ export function createMrScript(vm: MrpVM): MrScript{
   const command=(code: string|number,value: number)=>{if(code===3629&&value===2913||code===403)return 0;if(code===102)return vm.heap.freeBlocks.reduce((n: number,b: any)=>n+b.end-b.start,0);if(code===100)return vm.memoryInfo.minimum;if(code===101)return vm.memoryInfo.end-vm.memoryInfo.start-vm.memoryInfo.minimum!;throw new Error('MRP 未支持的脚本查询：'+code);};
   const info=()=>new Map<string,string|number>([['vmver',2000],['packname',vm.filename],['screenw',vm.width],['screenh',vm.height],['ScreenW',vm.width],['ScreenH',vm.height],['ChineseHigh',16],['IMEI','000000000000000'],['IMSI',simProfile.imsi],['hsman','Retro'],['hstype','Browser']]);
   return new MrScript({
+    ...scriptGraphics(vm),
+    mod:(x:number,y:number)=>{if(!y)throw Error("MRP 除零");return (x%y)|0;},
+    _mr_entry:vm.startFile,
     string:strings,
     type:(value: any)=>value==null?'nil':value instanceof Map?'table':typeof value==='function'||value?.proto?'function':typeof value,
+    _num:(value: unknown,base=10)=>{
+      if(typeof value==='number'&&base===10)return value|0;
+      if(typeof value!=='string'||value.length>128||!Number.isInteger(base)||base<2||base>36)return null;
+      const text=value.trim(),digits=text.replace(/^[+-]/,'');
+      if(!digits||[...digits].some(c=>Number.isNaN(parseInt(c,base))))return null;
+      return parseInt(text,base)|0;
+    },
     _str:(value: any)=>value==null?'nil':String(value),
     table:new Map<string,ScriptFunction>([
       ['getn',function(t: any){const n=tableLength(t);this.spend(n);return n;}],
