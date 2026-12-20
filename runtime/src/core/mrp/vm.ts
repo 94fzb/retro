@@ -85,6 +85,14 @@ export class MrpVM {
   allocate(length: number,guest=false){this.readHeap();const p=this.heap.alloc(length,guest);this.syncHeap();return p;}
   free(address: number,length?: number){
     this.readHeap();
+    // Some SDK resource loaders borrow the LCD as an unpacking buffer and
+    // return it via mrc_free. Only the VM owns the backing framebuffer.
+    if(address && address===this.framebuffer){
+      if(!this.heap.hostAllocations.has(address) || length===undefined || !Number.isInteger(length) ||
+          length<4 || length>this.width*this.height*2 || this.cpu.u32(address)!==length-4)
+        throw new Error('MRP 屏幕缓冲区归还参数无效');
+      return;
+    }
     // Filename fields are borrowed for the VM's lifetime. Some SDK callers
     // nevertheless pass them through mrc_free, which reads a four-byte prefix.
     // Only our registered backing block and its exact ABI length are accepted.
@@ -97,7 +105,12 @@ export class MrpVM {
     if(this.convertedStrings.has(address-4)&&length===this.convertedStrings.get(address-4)!+4)address-=4;
     this.heap.free(address,length);this.convertedStrings.delete(address);this.syncHeap();
   }
-  realloc(address: number,length: number,guest=false,oldLength?: number){this.readHeap();if(this.borrowedStrings?.has(address))throw new Error('MRP 不能 realloc 固定字符串');const p=this.heap.realloc(address,length,guest,oldLength);this.syncHeap();return p;}
+  realloc(address: number,length: number,guest=false,oldLength?: number){
+    this.readHeap();
+    if(address && address===this.framebuffer)throw new Error('MRP 不能 realloc 屏幕缓冲区');
+    if(this.borrowedStrings?.has(address))throw new Error('MRP 不能 realloc 固定字符串');
+    const p=this.heap.realloc(address,length,guest,oldLength);this.syncHeap();return p;
+  }
   syncHeap(){if(!this.memoryInfo)return;const {start,end,cells}=this.memoryInfo,left=this.heap.left;this.heap.writeNative();this.memoryInfo.minimum=Math.min(this.memoryInfo.minimum??left,left);for(const [offset,value] of [[0x1bc,left+this.heap.nativeBias],[0x21c,this.memoryInfo.minimum],[0x220,end-start-this.memoryInfo.minimum]] as const)this.cpu.u32(cells.get(offset)!,value);}
 
   cell(value=0){const p=this.allocate(4);if(!p)throw new Error('MRP 初始化内存不足');this.cpu.u32(p,value);return p;}
