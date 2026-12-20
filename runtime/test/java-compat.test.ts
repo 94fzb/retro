@@ -5,7 +5,7 @@ import { VM } from '../src/core/j2me/vm';
 import { installOptionalApis } from '../src/core/j2me/optional-apis';
 import { installNokiaGraphics } from '../src/core/j2me/nokia-graphics';
 
-function archive(entries: string[][]) {
+function archive(entries: [string, string | Buffer][]) {
   const files: Buffer[] = [],
     directory: Buffer[] = [];
   let offset = 0;
@@ -134,4 +134,19 @@ test('Java starts in automatic mode and explicit overrides survive reopening set
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
     else Reflect.deleteProperty(globalThis, 'localStorage');
   }
+});
+
+test('infer compact displays only from consistent UI assets without a declaration', async () => {
+  const png = Buffer.from('89504e470d0a1a0a0000000d4948445200000080000000a0', 'hex');
+  const jpeg = Buffer.from('ffd8ffe000040000ffc0000b0800dc00b001011100ffd9', 'hex');
+  const pair = archive([['res/back.png', png], ['res/splash.png', png]]);
+  assert.equal((await readJavaScreen(pair))?.width, 128);
+  assert.equal((await readJavaScreen(pair, 'MIDlet-Screen-Size: 240x320'))?.width, 240);
+  assert.equal((await readJavaScreen(archive([['images/menu_bg.jpg', jpeg]])))?.height, 220);
+  assert.equal(await readJavaScreen(archive([['res/splash.png', png]])), null);
+  assert.equal(await readJavaScreen(archive([['images/menu_bg.jpg', jpeg], ['res/back.png', png]])), null);
+  assert.equal(await readJavaScreen(archive([['images/menu_bg.jpg', jpeg.subarray(0, 14)]])), null);
+  assert.equal((await readJavaScreen(archive([
+    ['images/menu_bg.jpg', jpeg], ['META-INF/MANIFEST.MF', 'SEMC-Screen-Size: 320,240']
+  ])))?.width, 320);
 });

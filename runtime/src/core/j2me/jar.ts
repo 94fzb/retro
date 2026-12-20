@@ -12,7 +12,7 @@ export function parseManifest(text: string): Record<string, string> {
   }
   return props;
 }
-export async function readArchive(input: ArrayBuffer | Uint8Array, limits = {packed:16*1024*1024, part:16*1024*1024, count:4096}, jarMetadata = false, manifestOnly = false) {
+export async function readArchive(input: ArrayBuffer | Uint8Array, limits = {packed:16*1024*1024, part:16*1024*1024, count:4096}, jarMetadata = false, manifestOnly: boolean | ((name:string,size:number)=>boolean) = false) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   if (bytes.length > limits.packed) throw new Error('压缩包超过 '+limits.packed/1024/1024+' MB 上限');
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), utf = new TextDecoder();
@@ -33,7 +33,8 @@ export async function readArchive(input: ArrayBuffer | Uint8Array, limits = {pac
     pos += 46 + length + extra + comment;
     total += size;
     if (flags & 1 || size > limits.part || total > LIMIT) throw new Error('JAR 加密或解压后超过限制');
-    if (manifestOnly && name.toUpperCase() !== 'META-INF/MANIFEST.MF') continue;
+    if (typeof manifestOnly === 'function' ? !manifestOnly(name,size) :
+        manifestOnly && name.toUpperCase() !== 'META-INF/MANIFEST.MF') continue;
     const previous = files.get(name);
     if (previous && !(jarMetadata && (name === 'META-INF/' || name === 'META-INF/MANIFEST.MF')))
       throw new Error('JAR 包含重复条目');
@@ -90,9 +91,43 @@ export function declaredJavaScreen(properties:Record<string,string>){
 export async function readJavaScreen(input:ArrayBuffer|Uint8Array,jad=''){
   const override=declaredJavaScreen(parseManifest(jad));
   if(override)return override;
-  // Only inflate the manifest during screen selection. The worker verifies
-  // the complete archive before executing any application bytecode.
   const files=await readArchive(input,jarLimits,true,true);
   const bytes=files.values().next().value;
-  return bytes?declaredJavaScreen(parseManifest(new TextDecoder().decode(bytes))):null;
+  const declared=bytes && declaredJavaScreen(parseManifest(new TextDecoder().decode(bytes)));
+  if(declared)return declared;
+
+  // Older builds sometimes ship a separate UI for each screen with no
+  // manifest hint. Never infer a size from an icon or a lone splash screen.
+  let count=0;
+  const images=await readArchive(input,jarLimits,true,(name,size)=>
+    /^(?:(?:images?|res|gfx)\/)?(?:mm_bg|menu_bg|main_bg|back|background|splash)\.(?:png|jpe?g)$/i.test(name)
+    && ++count<=6 && size<=256*1024);
+  if(count!==images.size)return null;
+  let menu=false,background=false,splash=false,screen;
+  for(const [name,data] of images){
+    const size=imageSize(data);
+    if(!size || (screen && (size.width!==screen.width || size.height!==screen.height)))return null;
+    screen=size;
+    if(/(?:^|\/)splash\./i.test(name))splash=true;
+    else if(/_bg\./i.test(name))menu=true;
+    else background=true;
+  }
+  if(!screen || !(menu || (background && splash)))return null;
+  const key=screen.width+'x'+screen.height;
+  return ['128x160','176x208','176x220'].includes(key)?{...screen,key:'背景图推断'}:null;
+}
+
+function imageSize(bytes:Uint8Array){
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  if(bytes.length>=24 && view.getUint32(0)===0x89504e47 && view.getUint32(4)===0x0d0a1a0a &&
+     view.getUint32(8)===13 && view.getUint32(12)===0x49484452)
+    return {width:view.getUint32(16),height:view.getUint32(20)};
+  if(bytes[0]!==255 || bytes[1]!==216)return;
+  for(let i=2;i+4<=bytes.length && bytes[i]===255;){
+    const marker=bytes[i+1],length=view.getUint16(i+2);
+    if(length<2 || i+2+length>bytes.length || marker===218 || marker===217)return;
+    if(length>=8 && marker>=192 && marker<=194)
+      return {width:view.getUint16(i+7),height:view.getUint16(i+5)};
+    i+=2+length;
+  }
 }
