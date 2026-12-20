@@ -142,7 +142,13 @@ export class MrpVM {
     const data=(offset: number,value: any)=>this.cpu.u32(this.table+offset,value);
     data(0x16c,this.cell(this.framebuffer));data(0x170,this.cell(width));data(0x174,this.cell(height));data(0x178,this.cell(16));
     // Native SDKs keep their timer state in an internal pointer table.
-    const internal=this.allocate(128);for(let p=0;p<128;p+=4)this.cpu.u32(internal+p,this.allocate(32));data(0x5c,internal);this.statePointer=this.cpu.u32(internal+8);this.cpu.u32(this.statePointer,1);data(0x60,this.allocate(32));
+    const internal=this.allocate(128);for(let p=4;p<128;p+=4)this.cpu.u32(internal+p,this.allocate(32));
+    // The first internal pointer indexes built-in packages *A through *Z.
+    // SDKs inspect the magic bytes directly even when a ROM slot is empty.
+    const slots=this.allocate(26*4),emptyRom=this.allocate(26*256);
+    for(let i=0;i<26;i++)this.cpu.u32(slots+i*4,emptyRom+i*256);
+    this.cpu.u32(internal,slots);
+    data(0x5c,internal);this.statePointer=this.cpu.u32(internal+8);this.cpu.u32(this.statePointer,1);data(0x60,this.allocate(32));
     for(const offset of [0x17c,0x180,0x184,0x188,0x18c])data(offset,this.allocate(2048));
     data(0x190,this.putString(this.filename,128,true));data(0x194,this.putString(this.startFile,128,true));data(0x198,this.putString('',128,true));data(0x19c,this.putString('',128,true));
     for(const offset of [0x1a0,0x1a4,0x1b0,0x1b4,0x1b8,0x1bc,0x21c,0x220,0x22c,0x230,0x238,0x23c])data(offset,this.cell());

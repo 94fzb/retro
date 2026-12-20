@@ -155,3 +155,22 @@ test('legacy screen metrics, timer, and bounded bitmap copy', async () => {
   await assert.rejects(copy(1), /源越界/);
   await assert.rejects(script.event('_error', ['message']), /message/);
 });
+
+test('guest SDK can release a 24-byte prefix without freeing the 32-byte payload', async () => {
+  const vm = await MrpVM.create(await wasm);
+  const heap = new Heap(vm.cpu, RAM_BASE, RAM_BASE + 256);
+  const p = heap.alloc(56, true);
+  vm.cpu.u32(p + 24, 1234);
+  assert.throws(() => heap.free(p + 24, 32), /未知内存/);
+  heap.free(p, 24);
+  heap.writeNative();
+  assert.equal(heap.left, 224);
+  assert.equal(vm.cpu.u32(p + 24), 1234);
+  assert.throws(() => heap.free(p, 24), /未知内存/);
+  assert.equal(heap.alloc(32, true), p + 56);
+  heap.free(p + 24, 32);
+  assert.throws(() => heap.free(p + 24, 32), /未知内存/);
+  heap.free(p + 56, 32);
+  assert.equal(heap.left, 256);
+  assert.equal(createMrScript(vm).globals.get('_mr_param'), '');
+});

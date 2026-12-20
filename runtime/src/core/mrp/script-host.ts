@@ -30,7 +30,7 @@ export function createMrScript(vm: MrpVM): MrScript{
     ...graphics, _dispUp:graphics.DispUpEx, _bmpLoad:graphics.BitmapLoad, _bmpShow:graphics.BitmapShow,
     mod:(x:number,y:number)=>{if(!y)throw Error("MRP 除零");return (x%y)|0;},
     _error:(message:unknown)=>{throw Error('MRP 脚本主动报错：'+(typeof message==='string'?new TextDecoder('gbk').decode(binaryBytes(message.slice(0,256))):'未知原因'));},
-    _mr_entry:vm.startFile,
+    _mr_entry:vm.startFile, _mr_param:'',
     string:strings,
     type:(value: any)=>value==null?'nil':value instanceof Map?'table':typeof value==='function'||value?.proto?'function':typeof value,
     _num:(value: unknown,base=10)=>{

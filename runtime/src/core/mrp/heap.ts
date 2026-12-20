@@ -85,7 +85,14 @@ export class Heap {
   }
   free(address: number,supplied: any){
     if(!address)return;
-    const length=this.allocationLength(address,supplied);
+    let length=this.allocationLength(address,supplied);
+    // Some SDKs return an aligned prefix of a guest allocation and later
+    // free the remaining payload separately. Keep that payload live.
+    if(this.allocations.has(address)&&!this.hostAllocations.has(address)&&
+       Number.isInteger(supplied)&&supplied>=8&&supplied%8===0&&length-supplied>=8){
+      this.allocations.set(address+supplied,length-supplied);
+      length=supplied;
+    }
     this.allocations.delete(address);this.hostAllocations.delete(address);this.freeBlocks.push({start:address,end:address+length});this.freeBlocks.sort((a,b)=>a.start-b.start);
     for(let i=1;i<this.freeBlocks.length;i++)if(this.freeBlocks[i-1].end===this.freeBlocks[i].start){this.freeBlocks[i-1].end=this.freeBlocks[i].end;this.freeBlocks.splice(i--,1);}
   }
