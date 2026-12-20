@@ -27,6 +27,7 @@ export {createPhoneKeyMap} from './platform/handset/keyboard';
 export {resolveHttpBridge, type HttpBridgeOption} from './platform/http-bridge';
 export {readJar,readJavaScreen} from './core/j2me/jar';
 export {readMrp} from './core/mrp/package';
+export {mrpScreen} from './core/mrp/screen';
 export {inspectRom} from './core/nes/rom';
 export {validateStores} from './core/j2me/rms';
 export {validateFiles, importFiles, FILE_LIMIT, DISK_LIMIT} from './core/j2me/virtual-files';

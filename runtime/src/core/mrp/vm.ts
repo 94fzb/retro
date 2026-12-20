@@ -5,6 +5,7 @@ import {mrpFont} from '../handset/font.js';
 import simProfile from '../handset/sim-profile.json' with {type: 'json'};
 import {ArmCpu,RAM_BASE,TRAP_BASE} from './cpu.js';
 import {readMrp,readMrpRamResources} from './package.js';
+import {mrpScreen} from './screen.js';
 import {Heap} from './heap.js';
 import {MrpDialog} from './dialog.js';
 import {MrpEditors} from './editors.js';
@@ -118,9 +119,13 @@ export class MrpVM {
     const bytes=encodeMrpFilename(name);if(bytes.length>=length)return -1;
     this.cpu.write(output,Uint8Array.from([...bytes,0]));this.files.findAdvance(handle);return 0;
   }
-  async load(bytes: Uint8Array<ArrayBuffer>,{width=240,height=320,stores={},entry,filename='application.mrp',start='start.mr'}: {width?: number; height?: number; stores?: Record<string, unknown>; entry?: string; filename?: string; start?: string}={}){
+  async load(bytes: Uint8Array<ArrayBuffer>,{width,height,stores={},entry,filename='application.mrp',start='start.mr'}: {width?: number; height?: number; stores?: Record<string, unknown>; entry?: string; filename?: string; start?: string}={}){
+    this.filename=mrpPath(filename);this.startFile=mrpPath(start);bytes=new Uint8Array(bytes);this.packageBytes=bytes;this.package=await readMrp(bytes,{verifyCrc:false});for(const warning of this.package.warnings)this.log(warning);
+    const detected=width===undefined&&height===undefined?mrpScreen(this.package):undefined;
+    width??=detected?.width??240;
+    height??=detected?.height??320;
     if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>640||height>640)throw new Error('MRP 屏幕尺寸无效');
-    this.filename=mrpPath(filename);this.startFile=mrpPath(start);bytes=new Uint8Array(bytes);this.packageBytes=bytes;this.package=await readMrp(bytes,{verifyCrc:false});for(const warning of this.package.warnings)this.log(warning);this.width=width;this.height=height;
+    this.width=width;this.height=height;
     this.cpu.setBigEndian(this.package.platform===2);
     const names=[...this.package.files.keys()].filter(n=>n.endsWith('.ext'));
     if(!entry&&!names.length&&this.startFile==='start.mr'&&!this.package.files.has(this.startFile)&&this.package.files.has('shell.mr'))this.startFile='shell.mr';
@@ -331,7 +336,9 @@ export class MrpVM {
       case 0x24:{const left=c.read(p,r),right=c.read(q,r);for(let i=0;i<r;i++)if(left[i]!==right[i])return left[i]-right[i];return 0;}
       case 0x28:case 0x2c:case 0x30:{const n=offset===0x2c?r:65536;for(let i=0;i<Math.min(n,65536);i++){const x=c.read(p+i,1)[0],y=c.read(q+i,1)[0];if(x!==y)return x-y;if(!x)return 0;}if(n>=65536)throw new Error('MRP 字符串超过长度限制');return 0;}
       case 0x34:{const i=c.read(p,r).indexOf(q&255);return i<0?0:p+i;}
-      case 0x38:if(r)c.fill(p,q&255,r);return p;
+      case 0x38:
+        if(p===this.framebuffer&&r>this.width*this.height*2)throw new Error('MRP 清屏范围超过画布，请使用自动适配或调整分辨率');
+        if(r)c.fill(p,q&255,r);return p;
       case 0x3c:return this.rawString(p).length;
       case 0x40:{const hay=String.fromCharCode(...this.rawString(p)),needle=String.fromCharCode(...this.rawString(q)),i=hay.indexOf(needle);return i<0?0:p+i;}
       case 0x44:{const value=this.formatted(String.fromCharCode(...this.rawString(q)),2),bytes=Uint8Array.from(value+'\0',ch=>ch.charCodeAt(0));c.write(p,bytes);return bytes.length-1;}

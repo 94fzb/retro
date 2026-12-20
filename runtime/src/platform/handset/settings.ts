@@ -36,13 +36,13 @@ export interface RuntimePreferences {
   display: DisplayPreferences;
   audio: { volume: number; muted: boolean };
   j2me: { autoResolution?: boolean; resolution: string; profile: 'auto' | 'generic' | 'nokia'; gameKeyVibration?: boolean };
-  mrp: { resolution: string };
+  mrp: { autoResolution?: boolean; resolution: string };
   nes: { player: number };
 }
 const storageKey = 'retro-runtime:preferences:v1';
 export const phoneResolutions = {
   j2me: ['128x160','176x208','176x220','240x320','320x240','360x640'],
-  mrp: ['128x160','176x208','176x220','240x320','320x240','320x480','360x640'],
+  mrp: ['128x160','176x208','176x220','240x320','320x240','240x400','320x480','360x640'],
 };
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -51,7 +51,7 @@ function readPreferences(value: unknown, imageMode: InitialImageMode): RuntimePr
   // Keep existing Java display choices when upgrading to shared preferences.
   const defaults: RuntimePreferences = {
     display: loadDisplayPreferences(imageMode || 'original'), audio: { volume: 70, muted: false },
-    j2me: { autoResolution:true, resolution: '240x320', profile: 'auto', gameKeyVibration: true }, mrp: { resolution: '240x320' }, nes: { player: 1 },
+    j2me: { autoResolution:true, resolution: '240x320', profile: 'auto', gameKeyVibration: true }, mrp: { autoResolution:true, resolution: '240x320' }, nes: { player: 1 },
   };
   try {
     const saved = record(value);
@@ -74,7 +74,7 @@ function readPreferences(value: unknown, imageMode: InitialImageMode): RuntimePr
         profile: j2me.profile === 'generic' || j2me.profile === 'nokia' ? j2me.profile : 'auto',
         gameKeyVibration: j2me.gameKeyVibration !== false,
       },
-      mrp: { resolution: typeof mrp.resolution === 'string' && phoneResolutions.mrp.includes(mrp.resolution) ? mrp.resolution : defaults.mrp.resolution },
+      mrp: { autoResolution: typeof mrp.autoResolution==='boolean'?mrp.autoResolution:!phoneResolutions.mrp.includes(String(mrp.resolution))||mrp.resolution==='240x320', resolution: typeof mrp.resolution === 'string' && phoneResolutions.mrp.includes(mrp.resolution) ? mrp.resolution : defaults.mrp.resolution },
       nes: { player: nes.player === 2 ? 2 : 1 },
     };
   } catch { return defaults; }

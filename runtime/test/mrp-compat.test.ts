@@ -186,3 +186,32 @@ test('MR language query selects Chinese and list scripts own their ugui namespac
   menu.set('Menu', 1);
   assert.equal(createMrScript(vm).globals.get('ugui').has('Menu'), false);
 });
+
+import { mrpScreen } from '../src/core/mrp/screen';
+import { createRuntimeSettings } from '../src/platform/handset/settings';
+
+test('MRP declares dimensions before inferring from a complete indexed cover', () => {
+  const cover = new Uint8Array(240 * 400 + 7 + 126 * 2);
+  cover.set([240, 0, 144, 1, 0, 126, 0]);
+  const pkg = {width: 0, height: 0, files: new Map([['cover.png', cover]])};
+  assert.deepEqual(mrpScreen(pkg), {width: 240, height: 400, source: 'cover.png'});
+  assert.deepEqual(mrpScreen({...pkg, width: 176, height: 220}), {width: 176, height: 220, source: '包头'});
+  pkg.files.set('cover.png', cover.slice(0, -1));
+  assert.equal(mrpScreen(pkg), undefined);
+  const settings = createRuntimeSettings();
+  assert.equal(settings.getSnapshot().mrp.autoResolution, true);
+  settings.update('mrp', {autoResolution:false, resolution:'240x400'});
+  assert.deepEqual(settings.getSnapshot().mrp, {autoResolution:false, resolution:'240x400'});
+});
+
+test('oversize native clears cannot overwrite the next allocation', async () => {
+  const vm = await MrpVM.create(await wasm);
+  vm.framebuffer = RAM_BASE;
+  vm.width = 240;
+  vm.height = 320;
+  const end = RAM_BASE + 240 * 320 * 2;
+  vm.cpu.u32(end, 123);
+  [RAM_BASE, 0, 240 * 400 * 2].forEach((v, i) => vm.cpu.reg(i, v));
+  await assert.rejects(vm.api(0x38), /清屏/);
+  assert.equal(vm.cpu.u32(end), 123);
+});
