@@ -7,7 +7,7 @@ export class MrpDialog {
   private lines: string[] = [];
   private rows = 1;
   private title = '';
-  constructor(readonly id: number, readonly type: number) {}
+  constructor(readonly id: number, readonly type: number, readonly kind: "dialog" | "text" = "text") {}
   update(vm: MrpVM, title: string, text: string) {
     this.title = title;
     this.page = 0;
@@ -25,8 +25,8 @@ export class MrpDialog {
       this.page = Math.max(0, Math.min(last, this.page + (key === 12 ? -1 : 1)));
       vm.redraw();
     }
-    if ((key === 17 || key === 20) && this.type !== 2) return 0;
-    if (key === 18 && this.type !== 0) return 1;
+    if ((key === 17 || key === 20) && this.type !== 100 && this.type !== 2) return 0;
+    if (key === 18 && this.type !== 100 && this.type !== 0) return 1;
     return null;
   }
   render(vm: MrpVM, rgba: Uint8ClampedArray) {
@@ -52,8 +52,8 @@ export class MrpDialog {
     this.lines
       .slice(this.page * this.rows, (this.page + 1) * this.rows)
       .forEach((line, i) => paint(line, 8, 28 + i * 21, 0x102338));
-    if (this.type !== 2) paint('确定', 6, height - 22);
-    if (this.type !== 0) paint('取消', Math.max(0, width - 40), height - 22);
+    if (this.type !== 100 && this.type !== 2) paint('确定', 6, height - 22);
+    if (this.type !== 100 && this.type !== 0) paint('取消', Math.max(0, width - 40), height - 22);
     if (this.lines.length > this.rows)
       paint(
         this.page + 1 + '/' + Math.ceil(this.lines.length / this.rows),

@@ -451,14 +451,26 @@ export class MrpVM {
       case 0xe8:this.host.audio?.({action:'close',id:p+1,serial:++this.audioSerial});return 0;
       case 0xec:case 0xf0:case 0xf8:return -1;
       case 0xf4:return this.network.enabled?0:3;
-      case 0x120:{
-        if(this.dialog||!this.host.text||r>2)return -1;
+      case 0x114:case 0x120:{
+        const kind=offset===0x114?'dialog':'text';
+        if(this.dialog||!this.host.text||(r>2&&!(kind==='dialog'&&r===100)))return -1;
         const title=this.string(p,true),text=this.string(q,true);
-        this.dialog=new MrpDialog(++this.nextDialog,r);
+        this.dialog=new MrpDialog(++this.nextDialog,r,kind);
         this.dialog.update(this,title,text);return this.dialog.id;
       }
-      case 0x124:if(this.dialog?.id!==p)return -1;this.dialog=null;this.redraw();return 0;
-      case 0x128:if(this.dialog?.id!==p)return -1;this.dialog.update(this,this.string(q,true),this.string(r,true));return 0;
+      case 0x118:case 0x124:{
+        if(this.dialog?.id!==p||this.dialog.kind!==(offset===0x118?'dialog':'text'))return -1;
+        this.dialog=null;this.redraw();return 0;
+      }
+      case 0x11c:case 0x128:{
+        const kind=offset===0x11c?'dialog':'text';
+        if(this.dialog?.id!==p||this.dialog.kind!==kind)return -1;
+        const type=kind==='dialog'?s:this.dialog.type;
+        if(type>2&&type!==100)return -1;
+        const title=this.string(q,true),text=this.string(r,true);
+        this.dialog=new MrpDialog(p,type,kind);
+        this.dialog.update(this,title,text);return 0;
+      }
       case 0x12c:return this.editors.create(this.string(p,true),this.string(q,true),r,s|0);
       case 0x130:return this.editors.release(p);
       case 0x138:{

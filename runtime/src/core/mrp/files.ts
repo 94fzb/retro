@@ -104,8 +104,12 @@ export class MrpFiles {
   async open(name: string,mode: number){
     name=this.resolve(name);if(!name||this.handles.size>=64||this.data.directories.includes(name)||![1,2,4].includes(mode&7)||mode&~63)return 0;
     if(this.mounted.has(name)){if((mode&7)!==1)return 0;const id=this.next++;this.handles.set(id,{name,position:0,read:true,write:false,mounted:this.mounted.get(name)});return id;}
-    if(!Object.hasOwn(this.data.files,name)){
-      if(!(mode&8))return 0;
+    // Some SDKs alias SHARD and RECREATE to bit 16. Never truncate
+    // a read-only open, mounted package or file held by another handle.
+    const recreate=!!(mode&16)&&!!(mode&6);
+    if(recreate&&[...this.handles.values()].some(h=>h.name===name))return 0;
+    if(recreate||!Object.hasOwn(this.data.files,name)){
+      if(!recreate&&!(mode&8))return 0;
       if(!await this.commit({...this.data,files:{...this.data.files,[name]:[]}}))return 0;
     }
     const id=this.next++;this.handles.set(id,{name,position:0,read:!!(mode&5),write:!!(mode&6)});return id;
