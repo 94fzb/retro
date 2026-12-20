@@ -98,3 +98,15 @@ owoemu-1795 自带 FullCanvas，依赖其父类 CanvasPlus 转发按键。内置
 站点 54d02d2588f6f386eaa7721fe2d65239.jar 与 v2 wechat-s40 的 SHA-256 均为 03527f2cfd20cdcdf97f7cec0bc4c305f31ca2a17d906a2a14254533e2508892。32 MiB 和临时 256 MiB 均弹出空间不足。AccountMgr 记录 disk free space =0，od.run 用 fileconn.dir.private 匹配 FileSystemRegistry.listRoots，匹配失败按零计算，剩余不超过 3 MiB 就进入告警逻辑。
 
 独立套件公布已有 javaapp:/ 私有根，按原配额和实际占用返回空间。共享卡不开放私有目录。离线 Chrome 插件壳配本地构建，240×320 画布，1360 和 390 宽视口均无警告，点击登录进入 QQ号/微信号和密码表单。未输入凭据、未验证联网登录。未部署。
+
+### 0.4.71 上线核对（2026-12-20）
+
+[发布任务 50597636366](https://github.com/94fzb/zrlog-plugin-retro-runtime/actions/runs/50597636366) 使用插件 26601e8 和运行库 f252daf，构建、原生协议、浏览器及线上验证通过。站点 /toolbox 和 /bounce-tales 为新版。Chrome 在 /toolbox 以 1360 和 390 宽视口加载上述微信附件，校验哈希，未指定分辨率，均选 240×320。点击或触摸登录进入空白凭据表单，未提交登录。
+
+静态 /toolbox.html 和 /bounce-tales.html 仍引用 0.4.69。单独测试 /toolbox.html 的两个视口均加载旧 Worker 并出现空间不足。站点缓存刷新请求返回 HTTP 403，待有 system.manage 权限刷新后复核。
+
+### 本地游戏实测补充
+
+精武少年（owoemu-700）在离线桌面插件壳中选音效，经过 e7play 和横屏提示，按 5 开始游戏，逐页推进开场故事。进入教学模式后按方向上，移动教学变成攻击教学。确认可操作，未测完整关卡。原包横向画面需旋转观看。
+
+超热血天神（owoemu-1454）在桌面和 390 宽视口按右软键关音效，等标题出现按数字 0，按 5 选择新的游戏。标题检测的是位掩码 1，数字 5 对应 32。桌面等待约 26 秒出现战斗演示，按 0 跳过后继续滚动剧情。已越过标题，尚未验证自由操作，不计可玩。
