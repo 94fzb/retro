@@ -74,3 +74,15 @@ test('a fade can draw two frames while a runaway point loop stays bounded',async
   await assert.rejects(run(0x1dc,240*320*2,500),/预算/);
   await assert.rejects(run(0xa0,100001),/预算/);
 });
+
+test('repeated GetTime polling gives worker timers a turn before the callback returns',async()=>{
+  const cpu=(await MrpVM.create(await wasm)).cpu;
+  const words=[0xe1a0400e,0xe1a0e00f,0xe12fff11,0xe2522001,0x1afffffb,0xe12fff14];
+  words.forEach((word,i)=>cpu.u32(RAM_BASE+i*4,word));
+  let timerRan=false;
+  const timer=setTimeout(()=>{timerRan=true;},0);
+  try{
+    await cpu.call(RAM_BASE,[0,0xf0000084,256],()=>0);
+    assert.equal(timerRan,true);
+  }finally{clearTimeout(timer);}
+});

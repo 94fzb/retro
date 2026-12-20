@@ -60,7 +60,7 @@ export class ArmCpu {
     try{
       const sp=RAM_BASE+this.size-256;this.reg(13,sp);this.reg(14,RETURN_ADDRESS);
       args.forEach((v: any,i: number)=>i<4?this.reg(i,v):this.u32(sp+(i-4)*4,v));this.branch(address);
-      let used=0,calls=0,turn=0,yieldedAt=performance.now();
+      let used=0,calls=0,clockPolls=0,turn=0,yieldedAt=performance.now();
       while(!this.stopped){
         if(used>=budget||calls>=100000)throw this.diagnostic(`MRP 回调超过执行预算（指令${used}，接口开销${Math.ceil(calls)}）`);
         const slice=Math.min(20000,budget-used),result=this.exports.mrp_run(slice);used+=this.exports.mrp_steps();
@@ -74,6 +74,14 @@ export class ArmCpu {
           const cheap=offset===0x1dc||offset===0x84||
             ((offset===0x0c||offset===0x10)&&this.reg(2)<=32);
           calls+=cheap?1/8:1;
+          // Busy waits poll GetTime without returning to the worker. Let
+          // real time advance without resetting either execution limit.
+          clockPolls=offset===0x84?clockPolls+1:0;
+          if(clockPolls===128){
+            clockPolls=0;
+            await new Promise(resolve=>setTimeout(resolve,1));
+            if(this.stopped)return 0;
+          }
           const value=await host(id,this);
           if(this.stopped)return 0;
           this.reg(0,value||0);this.branch(this.reg(14));

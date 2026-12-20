@@ -49,7 +49,26 @@ export class MrpFiles {
   constructor(saved: any,store: MrpFiles['store']=async()=>{},log: MrpFiles['log']=()=>{}){this.data=validateMrpSave(saved);this.store=store;this.log=log;this.handles=new Map();this.searches=new Map();this.mounted=new Map();this.next=1;this.cwd='';}
   resolve(name: string){
     const path=mrpPath(name),absolute=/^(?:(?:file:\/\/)?[a-z]:|[\\/]|mythroad[\\/])/i.test(name);
-    return mrpPath(!absolute&&this.cwd?this.cwd+(path?'/'+path:''):path);
+    const full=mrpPath(!absolute&&this.cwd?this.cwd+(path?'/'+path:''):path);
+    // FAT-style lookup. Keep existing spelling on disk and leave the archive
+    // index, script strings and non-ASCII characters untouched.
+    if(!full||this.mounted.has(full)||Object.hasOwn(this.data.files,full)||this.data.directories.includes(full))return full;
+    const fold=(s:string)=>s.replace(/[A-Z]/g,c=>c.toLowerCase());
+    let resolved='';
+    for(const component of full.split('/')){
+      const candidate=resolved?resolved+'/'+component:component;
+      if(this.data.directories.includes(candidate)||Object.hasOwn(this.data.files,candidate)||this.mounted.has(candidate)){
+        resolved=candidate;
+        continue;
+      }
+      const prefix=resolved?resolved+'/':'';
+      const key=fold(component);
+      const matches=new Set([...this.data.directories,...Object.keys(this.data.files),...this.mounted.keys()]
+        .filter(name=>name.startsWith(prefix)&&fold(name.slice(prefix.length))===key));
+      if(matches.size>1)throw new Error('MRP 文件名大小写不唯一');
+      resolved=matches.values().next().value??candidate;
+    }
+    return resolved;
   }
   get currentDirectory(){return 'C:/mythroad/'+(this.cwd?this.cwd+'/':'');}
   changeDirectory(name: string){
