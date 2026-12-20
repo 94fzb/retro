@@ -7,7 +7,7 @@ import {ArmCpu,RAM_BASE,TRAP_BASE} from './cpu.js';
 import {readMrp,readMrpRamResources} from './package.js';
 import {readSplitPak} from './split-pak.js';
 import {mapCmapLiterals} from './cmap-literals.js';
-import {mrpScreen} from './screen.js';
+import {mrpScreen,MrpScreenProbe} from './screen.js';
 import {Heap} from './heap.js';
 import {MrpMenus} from './menu.js';
 import {MrpDialog} from './dialog.js';
@@ -33,6 +33,12 @@ type DrawTarget = {framebuffer:number; width:number; height:number};
 export class MrpVM {
   private readonly convertedStrings=new Map<number,number>();
   private readonly screenRam=new Map<number,number>();
+  private screenProbe?: MrpScreenProbe;
+  private screenCells?: number[];
+  private get lcdBytes(): number {
+    const device = this.screenProbe ?? this;
+    return device.width * device.height * 2;
+  }
   declare borrowedStrings: Map<any, any>;
   declare platformBuffers: Map<any, any>;
   declare package: any;
@@ -103,7 +109,7 @@ export class MrpVM {
     // return it via mrc_free. Only the VM owns the backing framebuffer.
     if(address && address===this.framebuffer){
       if(!this.heap.hostAllocations.has(address) || length===undefined || !Number.isInteger(length) ||
-          length<4 || length>this.width*this.height*2 || this.cpu.u32(address)!==length-4)
+          length<4 || length>this.lcdBytes || this.cpu.u32(address)!==length-4)
         throw new Error('MRP 屏幕缓冲区归还参数无效');
       return;
     }
@@ -180,13 +186,15 @@ export class MrpVM {
     const bytes=encodeMrpFilename(name);if(bytes.length>=length)return -1;
     this.cpu.write(output,Uint8Array.from([...bytes,0]));this.files.findAdvance(handle);return 0;
   }
-  async load(bytes: Uint8Array<ArrayBuffer>,{width,height,stores={},entry,filename='application.mrp',start='start.mr'}: {width?: number; height?: number; stores?: Record<string, unknown>; entry?: string; filename?: string; start?: string}={}){
+  async load(bytes: Uint8Array<ArrayBuffer>,{width,height,autoResolution,stores={},entry,filename='application.mrp',start='start.mr'}: {width?: number; height?: number; autoResolution?:boolean; stores?: Record<string, unknown>; entry?: string; filename?: string; start?: string}={}){
     this.filename=mrpPath(filename);this.startFile=mrpPath(start);bytes=new Uint8Array(bytes);this.packageBytes=bytes;this.package=await readMrp(bytes,{verifyCrc:false});for(const warning of this.package.warnings)this.log(warning);
-    const detected=width===undefined&&height===undefined?mrpScreen(this.package):undefined;
-    width??=detected?.width??240;
-    height??=detected?.height??320;
+    const automatic=autoResolution??(width===undefined&&height===undefined);
+    const detected=automatic?mrpScreen(this.package):undefined;
+    width=detected?.width??width??240;
+    height=detected?.height??height??320;
     if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>640||height>640)throw new Error('MRP 屏幕尺寸无效');
     this.width=width;this.height=height;
+    if(automatic&&!detected)this.screenProbe=new MrpScreenProbe(width,height);
     this.cpu.setBigEndian(this.package.platform===2);
     mapCmapLiterals(this.cpu,this.package.files,this.package.duplicates);
     const names=[...this.package.files.keys()].filter(n=>n.endsWith('.ext'));
@@ -208,6 +216,7 @@ export class MrpVM {
     this.displayList=new MrpDisplayList(this.cpu,this.framebuffer,width,height);
     const data=(offset: number,value: any)=>this.cpu.u32(this.table+offset,value);
     data(0x16c,this.cell(this.framebuffer));data(0x170,this.cell(width));data(0x174,this.cell(height));data(0x178,this.cell(16));
+    this.screenCells=[0x16c,0x170,0x174,0x178].map(offset=>this.cpu.u32(this.table+offset));
     // Native SDKs keep their timer state in an internal pointer table.
     const internal=this.allocate(128);for(let p=4;p<128;p+=4)this.cpu.u32(internal+p,this.allocate(32));
     // The first internal pointer indexes built-in packages *A through *Z.
@@ -423,6 +432,28 @@ export class MrpVM {
     this.host.frame?.({width:this.width,height:this.height,rgba,drawings,texts:drawings.filter((r)=>r.kind==='text')});
   }
   nextRandom(){this.random=((this.random||12345)*1664525+1013904223)>>>0;return this.random>>>1;}
+  private observeScreen(pointer: number, x: number, y: number, w: number, h: number) {
+    const probe = this.screenProbe, cells = this.screenCells;
+    if (!probe || !cells) return;
+    // Only follow the VM's own initialized LCD fields. Never write through
+    // an application-supplied pointer or resize for an offscreen surface.
+    const cpu = this.cpu;
+    if (pointer !== this.framebuffer || this.dialog || this.menus.active || this.editors.active ||
+        cells.some((p,i) => cpu.u32(this.table + 0x16c + i*4) !== p) ||
+        cpu.u32(cells[0]) !== pointer || cpu.u32(cells[1]) !== this.width ||
+        cpu.u32(cells[2]) !== this.height || cpu.u32(cells[3]) !== 16) {
+      probe.present(0,0,0,0);
+      return;
+    }
+    const next = probe.present(x,y,w,h);
+    if (!next) return;
+    this.width = next.width;
+    this.height = next.height;
+    cpu.u32(cells[1], this.width);
+    cpu.u32(cells[2], this.height);
+    this.displayList = new MrpDisplayList(cpu, pointer, this.width, this.height);
+    this.log('MRP 自动适配 '+this.width+'x'+this.height+'（连续整屏清除与刷新）');
+  }
   // SDK drawing primitives use *mr_screenBuf and the current dimensions.
   // mr_drawBitmap still presents to the physical LCD. Games redirect these
   // cells to compose a background off screen before showing it.
@@ -441,7 +472,7 @@ export class MrpVM {
           (framebuffer < start || framebuffer + size > start + length))
         throw new Error('MRP 绘图超出屏幕缓冲区');
     };
-    check(this.framebuffer, this.width * this.height * 2);
+    check(this.framebuffer, this.lcdBytes);
     for (const [start,length] of this.screenRam) check(start,length);
     return {framebuffer,width,height};
   }
@@ -555,7 +586,10 @@ export class MrpVM {
       case 0x28:case 0x2c:case 0x30:{const n=offset===0x2c?r:65536;for(let i=0;i<Math.min(n,65536);i++){const x=c.read(p+i,1)[0],y=c.read(q+i,1)[0];if(x!==y)return x-y;if(!x)return 0;}if(n>=65536)throw new Error('MRP 字符串超过长度限制');return 0;}
       case 0x34:{const i=c.read(p,r).indexOf(q&255);return i<0?0:p+i;}
       case 0x38:
-        if(p===this.framebuffer&&r>this.width*this.height*2)throw new Error('MRP 清屏范围超过画布，请使用自动适配或调整分辨率');
+        if(p===this.framebuffer){
+          if(r>this.lcdBytes)throw new Error('MRP 清屏范围超过画布，请使用自动适配或调整分辨率');
+          this.screenProbe?.clear(r);
+        }
         if(r)c.fill(p,q&255,r);return p;
       case 0x3c:return this.rawString(p).length;
       case 0x40:{const hay=String.fromCharCode(...this.rawString(p)),needle=String.fromCharCode(...this.rawString(q)),i=hay.indexOf(needle);return i<0?0:p+i;}
@@ -575,7 +609,13 @@ export class MrpVM {
       case 0x50:return this.nextRandom();
       case 0x64:{if(this.helper)throw new Error('MRP 重复注册 EXT 回调');c.range(p&~1,2);const state=this.allocate(q);if(!state)return -1;this.helper=p;this.state=state;c.u32(this.loadingBase+4,state);return 0;}
       case 0x68:this.log(this.formatted(this.string(p),1));return 0;
-      case 0x74:{const x=s16(q),y=s16(r),w=s&65535,h=a(4)&65535,left=Math.max(0,x),top=Math.max(0,y),width=Math.min(this.width,x+w)-left,height=Math.min(this.height,y+h)-top;if(p!==this.framebuffer&&width>0&&height>0)this.bitmap(p,left,top,width,height,2,0,left,top,this.width);this.presented=true;this.redraw();return 0;}
+      case 0x74:{
+        const x=s16(q),y=s16(r),w=s&65535,h=a(4)&65535;
+        this.observeScreen(p,x,y,w,h);
+        const left=Math.max(0,x),top=Math.max(0,y),width=Math.min(this.width,x+w)-left,height=Math.min(this.height,y+h)-top;
+        if(p!==this.framebuffer&&width>0&&height>0)this.bitmap(p,left,top,width,height,2,0,left,top,this.width);
+        this.presented=true;this.redraw();return 0;
+      }
       case 0x78:return this.character(p&65535,r,s);
       case 0x7c:this.timerDue=this.elapsedClock()+Math.max(1,p&65535);return 0;
       case 0x80:this.timerDue=null;return 0;

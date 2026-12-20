@@ -10,7 +10,7 @@ export class MrpCore implements RuntimeCore {
   private worker?:Worker;
   private cancelLoad?:()=>void;
   constructor(private receive:(message:MrpMessage)=>void,private audio:AudioEngine){}
-  load(bytes:Uint8Array,options:{width:number;height:number;stores?:Record<string,unknown>;entry?:string;httpBridge?:HttpBridgeOption}):Promise<void>{
+  load(bytes:Uint8Array,options:{width:number;height:number;autoResolution?:boolean;stores?:Record<string,unknown>;entry?:string;httpBridge?:HttpBridgeOption}):Promise<void>{
     this.dispose();
     const worker=new Worker(new URL('../core/mrp/mrp-worker.ts',import.meta.url),{type:'module'});this.worker=worker;
     this.audio.beginSession((status:{error?:string})=>{

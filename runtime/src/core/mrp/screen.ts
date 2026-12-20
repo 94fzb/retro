@@ -2,9 +2,9 @@ import {phoneResolutions} from '../../platform/handset/settings';
 import type {readMrp} from './package';
 
 type ScreenMetadata = Pick<Awaited<ReturnType<typeof readMrp>>, 'width' | 'height' | 'files'>;
+const supported = (w: number, h: number) => phoneResolutions.mrp.includes(w + 'x' + h);
 
 export function mrpScreen(pkg: ScreenMetadata) {
-  const supported = (w: number, h: number) => phoneResolutions.mrp.includes(w + 'x' + h);
   if (supported(pkg.width, pkg.height)) return {width: pkg.width, height: pkg.height, source: '包头'};
   const cover = pkg.files.get('cover.png');
   if (!cover || cover.length < 24) return;
@@ -17,4 +17,45 @@ export function mrpScreen(pkg: ScreenMetadata) {
   if (!supported(width, height)) return;
   if (!png && (cover[4] > 1 || cover.length !== 7 + 2 * view.getUint16(5, true) + width * height)) return;
   return {width, height, source: 'cover.png'};
+}
+
+// Some SDKs switch from a device-sized launcher to a fixed-pitch game.
+// A small dirty rectangle alone says nothing about the framebuffer pitch.
+// Require three independently cleared and presented RGB565 frames. Keep the
+// original allocation, and permit one return to the original device size.
+export class MrpScreenProbe {
+  private cleared = 0;
+  private matches = 0;
+  private candidate = '';
+  private reduced = false;
+  private done = false;
+
+  constructor(readonly width: number, readonly height: number) {}
+
+  clear(bytes: number) { this.cleared = bytes; }
+
+  present(x: number, y: number, width: number, height: number) {
+    const cleared = this.cleared;
+    this.cleared = 0;
+    const key = width + 'x' + height;
+    if (this.done || x !== 0 || y !== 0 || !supported(width, height) ||
+        (this.reduced ? width !== this.width || height !== this.height :
+          width >= this.width || height >= this.height)) {
+      this.matches = 0;
+      return;
+    }
+    if (this.candidate !== key) {
+      this.candidate = key;
+      this.matches = 0;
+    }
+    if (!cleared) return;
+    if (cleared !== width * height * 2) {
+      this.matches = 0;
+      return;
+    }
+    if (!this.reduced && ++this.matches < 3) return;
+    this.done = this.reduced;
+    this.reduced = true;
+    return {width, height};
+  }
 }
