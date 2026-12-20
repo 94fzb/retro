@@ -111,3 +111,27 @@ test('interned strings have VM-local reentrant monitors', () => {
     vm.release(lock, b);
   }
 });
+
+import { createRuntimeSettings } from '../src/platform/handset/settings';
+test('Java starts in automatic mode and explicit overrides survive reopening settings', () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const saved = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+    },
+  });
+  try {
+    const settings = createRuntimeSettings();
+    assert.equal(settings.getSnapshot().j2me.autoResolution, true);
+    settings.update('j2me', { autoResolution: false, resolution: '240x320' });
+    assert.equal(createRuntimeSettings().getSnapshot().j2me.autoResolution, false);
+    settings.update('j2me', { autoResolution: true });
+    assert.equal(createRuntimeSettings().getSnapshot().j2me.autoResolution, true);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});
