@@ -246,6 +246,12 @@ export function scriptGraphics(vm: MrpVM) {
       stride: number
     ) {
       slot(id);
+      if (name === "*") {
+        const old = images.get(id);
+        if (old) vm.free(old.p);
+        images.delete(id);
+        return [];
+      }
       const data = resource(name);
       size(h);
       size(stride);

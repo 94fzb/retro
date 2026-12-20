@@ -167,9 +167,19 @@ export class MrpVM {
     if(result<0||!this.helper||!this.state)throw new Error('MRP EXT 初始化失败：未注册应用回调');
     await this.callback(0);await this.settleRestart();this.redraw();return this.package;
   }
+  // Worker ticks queue behind ARM callbacks. Time queries in a busy wait
+  // must still progress, even when no queued tick has run yet.
+  private callStarted?: number;
+  private elapsedClock(){
+    if(this.callStarted===undefined)return this.clock;
+    return this.clock+Math.floor(performance.now()-this.callStarted);
+  }
   async invoke(address: number,args: any[]){
+    if(this.callStarted!==undefined)throw new Error('MRP 不允许重入 ARM 执行器');
+    this.callStarted=performance.now();
     try{return await this.cpu.call(address,args,(id: number)=>this.api(id*4));}
     catch(e){throw new Error(((e instanceof Error ? e.message : String(e))||e)+'；最近接口：'+this.recent.join(' → '),{cause:e});}
+    finally{this.clock=this.elapsedClock();this.callStarted=undefined;}
   }
   callback(code: number,input=0,length=0){if(this.stopped)return Promise.resolve(0);return this.invoke(this.helper,[this.state,code,input,length,0,0]);}
   async settleRestart(){
@@ -204,6 +214,7 @@ export class MrpVM {
   }
   async tick(now: number){
     if(this.paused||this.stopped)return;
+    now=Math.max(this.clock,now);
     this.clock=now;
     const network=this.network;
     for(const cb of network.callbacks.splice(0)){
@@ -366,9 +377,9 @@ export class MrpVM {
       case 0x68:this.log(this.formatted(this.string(p),1));return 0;
       case 0x74:{const x=s16(q),y=s16(r),w=s&65535,h=a(4)&65535,left=Math.max(0,x),top=Math.max(0,y),width=Math.min(this.width,x+w)-left,height=Math.min(this.height,y+h)-top;if(p!==this.framebuffer&&width>0&&height>0)this.bitmap(p,left,top,width,height,2,0,left,top,this.width);this.redraw();return 0;}
       case 0x78:return this.character(p&65535,r,s);
-      case 0x7c:this.timerDue=this.clock+Math.max(1,p&65535);return 0;
+      case 0x7c:this.timerDue=this.elapsedClock()+Math.max(1,p&65535);return 0;
       case 0x80:this.timerDue=null;return 0;
-      case 0x84:return this.clock>>>0;
+      case 0x84:return this.elapsedClock()>>>0;
       case 0x88:{const d=new Date();c.fill(p,0,8);c.u16(p,d.getFullYear());c.write(p+2,Uint8Array.of(d.getMonth()+1,d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds()));return 0;}
       case 0x8c:c.fill(p,0,64);c.write(p,new TextEncoder().encode('000000000000000'));c.write(p+16,new TextEncoder().encode(simProfile.imsi));c.write(p+32,new TextEncoder().encode('Retro'));c.write(p+40,new TextEncoder().encode('Browser'));c.u32(p+48,2000);return 0;
       case 0x90:if(p>60000)throw new Error('MRP 休眠超过上限');await new Promise(resolve=>setTimeout(resolve,p));return 0;
@@ -420,7 +431,7 @@ export class MrpVM {
       case 0xa4:return this.files.close(p);
       case 0xa8:return this.files.info(this.string(p));
       case 0xac:return this.files.write(p,c.read(q,r).slice());
-      case 0xb0:{c.range(q,r);const bytes=this.files.read(p,r);if(!bytes)return -1;c.write(q,bytes);return bytes.length;}
+      case 0xb0:{if(!this.files.handles.get(p)?.read)return -1;if(!r)return 0;c.range(q,r);const bytes=this.files.read(p,r);if(!bytes)return -1;c.write(q,bytes);return bytes.length;}
       case 0xb4:return this.files.seek(p,q|0,r);
       case 0xb8:return this.files.length(this.string(p));
       case 0xc0:return this.files.rename(this.string(p),this.string(q));

@@ -62,11 +62,19 @@ export class ArmCpu {
       args.forEach((v: any,i: number)=>i<4?this.reg(i,v):this.u32(sp+(i-4)*4,v));this.branch(address);
       let used=0,calls=0,turn=0,yieldedAt=performance.now();
       while(!this.stopped){
-        if(used>=budget||calls>=100000)throw this.diagnostic('MRP 回调超过执行预算');
+        if(used>=budget||calls>=100000)throw this.diagnostic(`MRP 回调超过执行预算（指令${used}，接口开销${Math.ceil(calls)}）`);
         const slice=Math.min(20000,budget-used),result=this.exports.mrp_run(slice);used+=this.exports.mrp_steps();
         if(result===2)return this.reg(0)|0;
         if(result===1){
-          calls++;const id=(this.reg(15)-TRAP_BASE)/4,value=await host(id,this);
+          const id=(this.reg(15)-TRAP_BASE)/4;
+          // A single 240x320 fade can plot multiple full frames. Charge
+          // point, clock and small copy operations in groups of eight, keeping a hard
+          // cap on both guest instructions and all other host operations.
+          const offset=id*4;
+          const cheap=offset===0x1dc||offset===0x84||
+            ((offset===0x0c||offset===0x10)&&this.reg(2)<=32);
+          calls+=cheap?1/8:1;
+          const value=await host(id,this);
           if(this.stopped)return 0;
           this.reg(0,value||0);this.branch(this.reg(14));
         }else if(result===3)throw this.diagnostic(`MRP 非法内存访问 0x${(this.exports.mrp_fault()>>>0).toString(16)}`);

@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: MIT
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {test} from 'node:test';
+import {RAM_BASE} from '../src/core/mrp/cpu';
+import {MrpFiles} from '../src/core/mrp/files';
+import {createMrScript} from '../src/core/mrp/script-host';
+import {MrpVM} from '../src/core/mrp/vm';
+
+const wasm=readFile(new URL('../src/core/mrp/arm.wasm',import.meta.url));
+
+test('legacy script file and byte string operations',async()=>{
+  const vm=await MrpVM.create(await wasm);
+  vm.files=new MrpFiles({});
+  const script=createMrScript(vm);
+  const call=(table:string,key:string,...args:unknown[]) =>
+    script.call(script.globals.get(table).get(key),args,{left:10000,depth:0});
+  assert.deepEqual(await call('sys','getfileinfo','data'),[8]);
+  assert.deepEqual(await call('sys','mkdir','data'),[0]);
+  assert.deepEqual(await call('sys','getFileInfo','data'),[2]);
+  await assert.rejects(call('sys','mkdir','../escape'),/越界/);
+  assert.deepEqual(await call('string','lower','A\xc1.BMP'),['a\xc1.bmp']);
+  assert.deepEqual(await call('string','find','pic.bmp','.bmp'),[4,7]);
+  assert.deepEqual(await call('string','find','abcXbmp','.bmp',-4),[4,7]);
+  assert.deepEqual(await call('string','find','abcXbmp','.bmp',1,true),[null]);
+  assert.deepEqual(await call('string','find','bmp','.bmp'),[null]);
+  await assert.rejects(call('string','find','abc','.*'),/模式/);
+  await script.event('BitmapLoad',[0,'*']);
+  await assert.rejects(script.event('BitmapLoad',[256,'*']),/编号/);
+});
+
+test('virtual file reads check handles and never dereference an empty buffer',async()=>{
+  const vm=await MrpVM.create(await wasm);
+  vm.files=new MrpFiles({});
+  vm.files.mount('file',Uint8Array.of(42));
+  const fd=await vm.files.open('file',1);
+  const read=async(handle:number,p:number,n:number)=>{
+    vm.cpu.reg(0,handle);vm.cpu.reg(1,p);vm.cpu.reg(2,n);
+    return vm.api(0xb0);
+  };
+  assert.equal(await read(0,0,0xffffffff),-1);
+  assert.equal(await read(fd,0,0),0);
+  await assert.rejects(read(fd,0,1),/越界/);
+  assert.equal(await read(fd,RAM_BASE,1),1);
+  assert.equal(vm.cpu.read(RAM_BASE,1)[0],42);
+});
+
+test('native time progresses inside a callback and stale ticks never rewind it',async()=>{
+  const vm=await MrpVM.create(await wasm);
+  vm.clock=100;
+  vm.cpu.call=async()=>{
+    const first=await vm.api(0x84);
+    await new Promise(resolve=>setTimeout(resolve,12));
+    const next=await vm.api(0x84);
+    assert.ok(next>first);
+    return next;
+  };
+  const result=await vm.invoke(RAM_BASE,[]);
+  await vm.tick(101);
+  assert.ok(vm.clock>=result);
+});
+
+test('a fade can draw two frames while a runaway point loop stays bounded',async()=>{
+  const vm=await MrpVM.create(await wasm);
+  const cpu=vm.cpu;
+  // Save link, invoke the supplied SDK routine, count down and return.
+  const words=[0xe1a0400e,0xe1a0e00f,0xe12fff11,0xe2522001,0x1afffffb,0xe12fff14];
+  words.forEach((word,i)=>cpu.u32(RAM_BASE+i*4,word));
+  let calls=0;
+  const run=(offset:number,count:number,budget=40_000_000)=>
+    cpu.call(RAM_BASE,[0,0xf0000000+offset,count],()=>{calls++;return 0;},{budget});
+  await run(0x1dc,240*320*2);
+  assert.equal(calls,240*320*2);
+  await assert.rejects(run(0x1dc,240*320*2,500),/预算/);
+  await assert.rejects(run(0xa0,100001),/预算/);
+});
