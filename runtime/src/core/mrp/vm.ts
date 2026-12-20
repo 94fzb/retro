@@ -18,6 +18,7 @@ import {mrpFontMetrics,mrpGlyphs,mrpGlyphWidth} from './display-metrics.js';
 import {MrpMenus} from './menu.js';
 import {MrpDialog} from './dialog.js';
 import {MrpWap} from './wap.js';
+import {gray565,orientRecord,transformRegion,type Orientation} from './bitmap.js';
 import {MrpPlatformImage} from './platform-image.js';
 import {MrpEditors} from './editors.js';
 import {MrpNetwork} from './network.js';
@@ -549,8 +550,8 @@ export class MrpVM {
     const ptr=this.allocate(bits.length);if(!ptr)return 0;c.write(ptr,bits);this.glyphs.set(code,{ptr,bits,ascent:glyph.ascent});
     this.displayList.trackGlyph(String.fromCharCode(code),bits,width,height,glyph.ascent);return ptr;
   }
-  bitmap(address: number,x: number,y: number,w: number,h: number,rop: number,transparent: number,sx: number,sy: number,stride: number,target: DrawTarget=this){
-    if(rop>9)throw new Error('MRP 未支持的位图操作：'+rop);
+  bitmap(address: number,x: number,y: number,w: number,h: number,rop: number,transparent: number,sx: number,sy: number,stride: number,target: DrawTarget=this,orientation?:Orientation){
+    if(!Number.isInteger(rop)||rop<0||rop>9)throw new Error('MRP 未支持的位图操作：'+rop);
     if(!w||!h)return;
     // SDK digit atlases may encode the same linear offset with a negative column.
     if(stride>0&&sx<0&&sy>=0){
@@ -571,6 +572,7 @@ export class MrpVM {
     // Retain the same sprite when it scrolls through an LCD edge. Only
     // source-copy and transparent-copy have independent offscreen pixels.
     // Keep large blits and destination-dependent ROPs on the clipped path.
+    const masked=rop===6||rop===8||rop===9;
     const whole=target===this&&(rop===2||rop===6)&&(width!==w||height!==h)&&w*h<=256*1024;
     const rw=whole?w:width,rh=whole?h:height,rx=whole?x:left,ry=whole?y:top;
     const record=target===this && this.displayList.prepare({kind:'bitmap',x:rx,y:ry,width:rw,height:rh,rgba:new Uint8ClampedArray(rw*rh*4)},left,top,width,height);
@@ -582,38 +584,27 @@ export class MrpVM {
     }
     for(let yy=top;yy<top+height;yy++)for(let xx=left;xx<left+width;xx++){
       const src=c.u16(address+((sy+yy-y)*stride+sx+xx-x)*2),dest=target.framebuffer+(yy*target.width+xx)*2,old=c.u16(dest);let color=src;
-      if(rop===6&&src===transparent)continue;
+      if(masked&&src===transparent)continue;
       if(rop===0)color=src|old;else if(rop===1)color=src^old;else if(rop===3||rop===9)color=~src;
       else if(rop===4)color=old|~src;else if(rop===5)color=old&~src;else if(rop===7)color=old&src;
-      else if(rop===8){if(src===transparent)continue;const gray=Math.round(((src>>11)*255/31*299+(src>>5&63)*255/63*587+(src&31)*255/31*114)/1000);color=rgb565(gray,gray,gray);}
+      else if(rop===8)color=gray565(src);
       c.u16(dest,color);
       if(record&&!whole)writeRgb565(record.rgba,((yy-top)*width+xx-left)*4,color);
     }
-    if(target===this)this.displayList.commit(record,rop!==6&&rop!==8);
+    if(record&&orientation&&rw===w&&rh===h)orientRecord(record,orientation);
+    if(target===this)this.displayList.commit(record,!masked);
   }
-  transformBitmap(source: any,destination: number,w: number,h: number,matrix: number,transparent: number){
-    const c=this.cpu,descriptor=(p: number)=>({p:c.u32(p),w:c.u16(p+4),h:c.u16(p+6),x:c.u16(p+8),y:c.u16(p+10)}),src=descriptor(source),dst=descriptor(destination);
-    const A=s16(c.u16(matrix)),B=s16(c.u16(matrix+2)),C=s16(c.u16(matrix+4)),D=s16(c.u16(matrix+6)),rop=c.u16(matrix+8),det=A*D-B*C;
-    if(![2,6].includes(rop))throw new Error('MRP 未支持的位图变换 ROP：'+rop);
-    if(!w||!h||!det)return;
-    if(src.x+w>src.w||src.y+h>src.h)throw new Error('MRP 位图变换源区域越界');
-    c.range(src.p,src.w*src.h*2);c.range(dst.p,dst.w*dst.h*2);
-    // Map pixel centers around the center of the requested rectangle. Inverse
-    // sampling avoids holes under rotation/scaling; snapshot supports overlap.
-    const pixels=c.read(src.p,src.w*src.h*2).slice(),view=new DataView(pixels.buffer),cx=dst.x+w/2,cy=dst.y+h/2;
-    const rx=(Math.abs(A)*w+Math.abs(B)*h)/512,ry=(Math.abs(C)*w+Math.abs(D)*h)/512;
-    let record;
-    if(dst.p===this.framebuffer&&dst.w===this.width&&dst.h===this.height&&w*h<=256*1024){
-      const rgba=new Uint8ClampedArray(w*h*4);
-      for(let y=0;y<h;y++)for(let x=0;x<w;x++){const color=view.getUint16(((src.y+y)*src.w+src.x+x)*2,this.cpu.littleEndian);if(rop!==6||color!==transparent)writeRgb565(rgba,(y*w+x)*4,color);}
-      record=this.displayList.prepare({kind:'bitmap',x:dst.x,y:dst.y,width:w,height:h,rgba,transform:[A/256,C/256,B/256,D/256,cx,cy]},cx-rx,cy-ry,rx*2,ry*2);
-    }
-    for(let y=Math.max(0,Math.floor(cy-ry));y<Math.min(dst.h,Math.ceil(cy+ry));y++)for(let x=Math.max(0,Math.floor(cx-rx));x<Math.min(dst.w,Math.ceil(cx+rx));x++){
-      const dx=x+.5-cx,dy=y+.5-cy,sx=Math.floor((D*dx-B*dy)*256/det+w/2),sy=Math.floor((A*dy-C*dx)*256/det+h/2);
-      if(sx<0||sy<0||sx>=w||sy>=h)continue;const color=view.getUint16(((src.y+sy)*src.w+src.x+sx)*2,this.cpu.littleEndian);
-      if(rop===6&&color===transparent)continue;c.u16(dst.p+(y*dst.w+x)*2,color);
-    }
-    if(record)this.displayList.commit(record);
+  transformBitmap(source:number,destination:number,w:number,h:number,matrix:number,transparent:number){
+    const cpu=this.cpu;
+    const descriptor=(p:number)=>({p:cpu.u32(p),w:cpu.u16(p+4),h:cpu.u16(p+6),x:cpu.u16(p+8),y:cpu.u16(p+10)});
+    const src=descriptor(source),dst=descriptor(destination);
+    const values={a:s16(cpu.u16(matrix)),b:s16(cpu.u16(matrix+2)),c:s16(cpu.u16(matrix+4)),
+      d:s16(cpu.u16(matrix+6)),rop:cpu.u16(matrix+8)};
+    if(!w||!h)return;
+    this.checkScreenSpan(src.p,src.w*src.h*2);
+    this.checkScreenSpan(dst.p,dst.w*dst.h*2);
+    const lcd=dst.p===this.framebuffer&&dst.w===this.width&&dst.h===this.height;
+    transformRegion(cpu,src,dst,w,h,values,transparent,lcd?this.displayList:undefined);
   }
   checkBitmap(pointer:number,rect:Rect,key:number,background:number,target:DrawTarget=this){
     if(!rect.width||!rect.height)return 0;

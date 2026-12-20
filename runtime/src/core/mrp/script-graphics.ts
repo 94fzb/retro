@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import {imageOrientation,transformRegion,type Orientation} from './bitmap.js';
 import type { MrpVM } from './vm.js';
 import { binaryBytes, binaryString } from './script.js';
 import { mrpFontMetrics } from './display-metrics.js';
@@ -18,7 +19,7 @@ const decode = (s: string, wide = false) => {
   return new TextDecoder(wide ? 'utf-16be' : 'gbk').decode(binaryBytes(s)).split('\0')[0];
 };
 export function scriptGraphics(vm: MrpVM) {
-  const images = new Map<number, { p: number; w: number; h: number; frame: number }>();
+  const images = new Map<number, { p: number; w: number; h: number; frame: number; orientation?:Orientation }>();
   const grids = new Map<
     number,
     { x: number; y: number; w: number; h: number; step: number; cells: Uint16Array }
@@ -43,8 +44,9 @@ export function scriptGraphics(vm: MrpVM) {
     const b = image(id);
     if (!Number.isInteger(index) || index < 0 || (index + 1) * step > b.h)
       throw Error('MRP 帧越界 ' + [id, index, x, y, step, b.h]);
-    this.spend(1 + Math.ceil((b.w * step) / 32));
-    vm.bitmap(b.p, x | 0, y | 0, b.w, step, rop >>> 0, vm.cpu.u16(b.p), 0, index * step, b.w);
+    const orientation=step===b.h&&(rop===2||rop===6)?b.orientation:undefined;
+    this.spend(1 + Math.ceil((b.w * step) / (orientation?16:32)));
+    vm.bitmap(b.p, x | 0, y | 0, b.w, step, rop >>> 0, vm.cpu.u16(b.p), 0, index * step, b.w,vm,orientation);
     return [];
   }
   function draw(
@@ -123,27 +125,11 @@ export function scriptGraphics(vm: MrpVM) {
     ) {
       const from = image(src),
         to = image(dst);
-      if (a !== 256 || b || c || d !== 256 || ![6, 2].includes(rop)) throw Error('MRP 尚未支持此位图变换');
-      if (
-        ![x, y, sx, sy].every(Number.isInteger) ||
-        sx < 0 ||
-        sy < 0 ||
-        sx + size(w) > from.w ||
-        sy + size(h) > from.h
-      )
-        throw Error('MRP 位图源越界');
-      this.spend(10 + Math.ceil((w * h) / 8));
-      const key = vm.cpu.u16(from.p);
-      for (let j = 0; j < h; j++) {
-        const row = src === dst && y > sy ? h - 1 - j : j;
-        if (row + y < 0 || row + y >= to.h) continue;
-        const start = from.p + ((sy + row) * from.w + sx) * 2;
-        const data = vm.cpu.read(start, w * 2).slice();
-        for (let i = Math.max(0, -x); i < Math.min(w, to.w - x); i++) {
-          const pixel = vm.cpu.littleEndian ? data[2 * i] | (data[2 * i + 1] << 8) : (data[2 * i] << 8) | data[2 * i + 1];
-          if (rop === 2 || pixel !== key) vm.cpu.u16(to.p + ((row + y) * to.w + x + i) * 2, pixel);
-        }
-      }
+      const matrix={a,b,c,d,rop};
+      transformRegion(vm.cpu,{...from,x:sx,y:sy},{...to,x,y},size(w),size(h),
+        matrix,vm.cpu.u16(from.p),undefined,n=>this.spend(n));
+      to.orientation=x===0&&y===0&&w===to.w&&h===to.h&&w===from.w&&h===from.h
+        ?imageOrientation(matrix,w,h,from.orientation):undefined;
       return [];
     },
     _bmpNew(this: ScriptContext, id: number, w: number, h: number) {
