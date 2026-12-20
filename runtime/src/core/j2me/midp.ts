@@ -1,3 +1,4 @@
+import {installMicro3D} from './micro3d.js';
 import { installM3G } from './m3g.js';
 import { installSax } from './sax.js';
 import {installOptionalApis} from './optional-apis.js';
@@ -245,6 +246,7 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   N(G,'drawRegion',`(L${I};IIIIIIII)V`,(s,[im,x,y,w,h,t,dx,dy,a])=>{region(im,x,y,w,h,t,true);anchor(a);if(s.target===im.id)vm.raise('java/lang/IllegalArgumentException');if(w&&h)draw(s,'drawRegion',[im.id,x,y,w,h,t,dx,dy,a]);});
   N(G,'drawRGB','([IIIIIIIZ)V',(s,[a,offset,stride,x,y,w,h,alpha])=>{arrayRegion(a,offset,stride,w,h);if(!w||!h)return;const pixels=[];for(let row=0;row<h;row++)pixels.push(...a.data.slice(offset+row*stride,offset+row*stride+w));draw(s,'drawRGB',[pixels,x,y,w,h,alpha]);});
   installM3G(vm,draw);
+  installMicro3D(vm,draw);
   installNokiaGraphics(vm,{draw,arrayRegion,anchor});
   installLCDUI(vm,{gameAction});
   installGameLayers(vm);
