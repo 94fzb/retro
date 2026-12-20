@@ -1,5 +1,6 @@
 import {
   AudioEngine, J2meCore, MrpCore, MrpRenderer, NesAudio, NesCore, Renderer, RemoteHdImagePack,
+  resolveHandsetScreen,validateMrpFrame,
   loadNesData, loadSave, saveData, saveNesData, loadNesState, saveNesState, type NesSaveSlot, saveKey, sha256Hex,
   type RuntimeSettingsStore,type UIScreen, type LcdCommand,
 } from 'retro-software-runtime';
@@ -16,7 +17,8 @@ export const programs = {
 } as const;
 export type Platform = keyof typeof programs;
 interface SoftwareHost {
-  width:number; height:number; settings:RuntimeSettingsStore;
+  settings:RuntimeSettingsStore;
+  resize(width:number,height:number):void;
   canvas: HTMLCanvasElement; signal: AbortSignal;
   ready(title: string,hash:string): void; note(text: string): void; end(text: string): void;
   artStatus(text:string):void;
@@ -60,9 +62,14 @@ export async function openSoftware(platform: Platform, file: File | undefined, h
   const name = file?.name ?? demo.demo;
   await writes;
   signal.throwIfAborted();
-  canvas.width=host.width;
-  canvas.height=host.height;
-  const {width,height} = canvas;
+  const launch=platform==='nes'?null:await resolveHandsetScreen(
+    platform==='java'?'j2me':'mrp',bytes,host.settings.getSnapshot());
+  signal.throwIfAborted();
+  const width=launch?.width??256,height=launch?.height??240;
+  let logicalWidth=width,logicalHeight=height;
+  canvas.width=width;
+  canvas.height=height;
+  host.resize(width,height);
   if (audio instanceof NesAudio) {
     const {battery} = await loadNesData('battery',hash) as {battery?: number[]};
     signal.throwIfAborted();
@@ -103,10 +110,10 @@ export async function openSoftware(platform: Platform, file: File | undefined, h
     const resize=()=>{
       const {sharp,imageMode,protectSmall}=host.settings.getSnapshot().display;
       // The Java canvas is hidden while a Form covers it. Its LCD still determines the scale.
-      const pixels=(canvas.clientWidth || canvas.parentElement?.clientWidth || width)*window.devicePixelRatio;
+      const pixels=(canvas.clientWidth || canvas.parentElement?.clientWidth || logicalWidth)*window.devicePixelRatio;
       renderer.setImageMode(imageMode,protectSmall);
       const minimum=platform==='java'&&imageMode==='hd'?2:1;
-      renderer.resize(sharp?Math.max(minimum,Math.ceil(pixels/width)):1,sharp);
+      renderer.resize(sharp?Math.max(minimum,Math.ceil(pixels/logicalWidth)):1,sharp);
     };
     resize();
     const observer=new ResizeObserver(resize);
@@ -114,17 +121,32 @@ export async function openSoftware(platform: Platform, file: File | undefined, h
     window.addEventListener('resize',resize);
     const unsubscribe=host.settings.subscribe(resize);
     signal.addEventListener('abort',()=>{observer.disconnect();unsubscribe();window.removeEventListener('resize',resize);},{once:true});
+    return resize;
   }
   if (platform === 'mrp') {
     const id = saveKey('mrp',hash), stores = await loadSave(id);
     signal.throwIfAborted();
     const renderer = new MrpRenderer(canvas);
-    configure(renderer);
+    const resize=configure(renderer);
     const core = new MrpCore(data=>{
       if (signal.aborted) return;
       switch (data.type) {
         case 'ready': host.ready(data.title || name,hash); break;
-        case 'framebuffer': if (data.payload) renderer.frame(data.payload); break;
+        case 'framebuffer': {
+          const frame=data.payload;
+          if(!frame)break;
+          try{
+            validateMrpFrame(launch!,frame);
+            if(logicalWidth!==frame.width||logicalHeight!==frame.height){
+              logicalWidth=frame.width;
+              logicalHeight=frame.height;
+              host.resize(logicalWidth,logicalHeight);
+              resize();
+            }
+            renderer.frame(frame);
+          }catch(error){host.end(String(error));}
+          break;
+        }
         case 'editor': host.editor(data.editor ?? null); break;
         case 'store': persist(()=>saveData(id,data.stores),error=>core.storeResult(data.requestId!,error)); break;
         case 'log': if (data.message?.includes('失败')) host.note(data.message); break;
@@ -132,7 +154,7 @@ export async function openSoftware(platform: Platform, file: File | undefined, h
       }
     },audio);
     signal.addEventListener('abort',()=>{core.dispose(); renderer.dispose();},{once:true});
-    await core.load(bytes,{width,height,stores,httpBridge:null,lcdPages:true});
+    await core.load(bytes,{width,height,stores,httpBridge:null,lcdPages:true,autoResolution:launch!.allowResize});
     return Object.assign(core,{edit:(accepted:boolean,value:string,id:number)=>core.editResult(id,accepted,value)});
   }
   const id = saveKey('j2me',hash), stores = await loadSave(id);

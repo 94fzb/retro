@@ -1,9 +1,9 @@
 import {useSyncExternalStore} from 'react';
 import {Alert,Divider,Flex,Form,Select,Slider,Switch} from 'antd';
-import {phoneResolutions,type RuntimeSettingsStore,type RuntimePreferences} from 'retro-software-runtime';
+import {type RuntimeSettingsStore,type RuntimePreferences} from 'retro-software-runtime';
 import type {Platform} from './software';
 
-import type {FullscreenJavaLayout,HandsetAppearance,PlayerDisplayControls} from 'retro-software-runtime/player';
+import {HandsetResolution,type FullscreenJavaLayout,type HandsetAppearance,type PlayerDisplayControls} from 'retro-software-runtime/player';
 
 const appearanceOptions: {value:HandsetAppearance;label:string}[] = [
   {value:'5310',label:'Nokia 5310 XpressMusic · 红色'},
@@ -37,15 +37,11 @@ export function DisplaySettings({controls}:{controls?:PlayerDisplayControls}){
 }
 
 export function PlayerSettings({settings,platform}:{settings:RuntimeSettingsStore;platform:Platform}) {
-  const {display,audio,j2me,mrp}=useSyncExternalStore(settings.subscribe,settings.getSnapshot);
-  const group=platform==='java'?'j2me':'mrp';
-  const resolution=platform==='java'?j2me.resolution:mrp.resolution;
-  const resolutions=phoneResolutions[group];
+  const {display,audio,j2me}=useSyncExternalStore(settings.subscribe,settings.getSnapshot);
   return <Form layout="vertical" component="div" className="settings-form">
     {platform!=='nes'&&<>
       <Form.Item label="下次启动分辨率" htmlFor="resolution">
-        <Select id="resolution" value={resolution} options={resolutions.map(value=>({value,label:value.replace('x',' × ')}))}
-          onChange={value=>settings.update(group,{resolution:value})}/>
+        <HandsetResolution id="resolution" settings={settings} platform={platform==='java'?'j2me':'mrp'}/>
       </Form.Item>
       {platform==='java'&&<Form.Item label="下次启动机型" htmlFor="java-profile">
         <Select<RuntimePreferences['j2me']['profile']> id="java-profile" value={j2me.profile}

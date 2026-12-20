@@ -192,6 +192,7 @@ button.hub-tool-card{background:none;border:0;cursor:pointer;font-family:inherit
 
 .display-controls-form{margin-bottom:4px}
 .settings-form .ant-form-item{margin-bottom:16px}
+.settings-form select#resolution{width:100%;min-height:32px;padding:0 10px;font:inherit;color:inherit;background:#fff;border:1px solid #d9d9d9;border-radius:6px}
 .settings-form .ant-form-item-label>label{font-weight:580;color:#273247}
 .settings-form .switch-row{padding:8px 0;gap:14px}
 .switch-copy{display:grid;gap:2px;min-width:0}

@@ -88,6 +88,39 @@ test('DirectGraphics reads signed RGB565 rows with negative stride', () => {
 });
 
 import { declaredJavaScreen, readJavaScreen } from '../src/core/j2me/jar';
+import {resolveHandsetScreen,validateMrpFrame} from '../src/platform/handset/resolution';
+import {createRuntimeSettings} from '../src/platform/handset/settings';
+import {app} from './mrp-fixture';
+test('the plugin and standalone loader use manual, package, then host dimensions in that order',async()=>{
+  const settings=createRuntimeSettings();
+  const jar=archive([[manifest[0],manifest[1]+'\r\nSEMC-Screen-Size: 176,220']]);
+  const options={fallback:'320x240'};
+  assert.equal((await resolveHandsetScreen('j2me',jar,settings.getSnapshot(),options)).resolution,'176x220');
+  assert.equal((await resolveHandsetScreen('j2me',jar,settings.getSnapshot(),{
+    ...options,jad:'MIDlet-Screen-Size: 132x176',
+  })).resolution,'132x176');
+  settings.update('j2me',{autoResolution:false,resolution:'128x160'});
+  assert.equal((await resolveHandsetScreen('j2me',jar,settings.getSnapshot(),options)).resolution,'128x160');
+  const mrp=app(176,208);
+  const declared=await resolveHandsetScreen('mrp',mrp,settings.getSnapshot(),options);
+  assert.equal(declared.resolution,'176x208');
+  assert.equal(declared.allowResize,false);
+  settings.update('mrp',{autoResolution:false,resolution:'240x320'});
+  const manual=await resolveHandsetScreen('mrp',mrp,settings.getSnapshot(),options);
+  assert.equal(manual.resolution,'240x320');
+  assert.equal(manual.allowResize,false);
+  settings.update('mrp',{autoResolution:true});
+  assert.deepEqual(await resolveHandsetScreen('mrp',mrp,settings.getSnapshot(),options),declared);
+  const fallback=await resolveHandsetScreen('mrp',app(),settings.getSnapshot(),options);
+  assert.equal(fallback.resolution,'320x240');
+  assert.equal(fallback.allowResize,true);
+  const pixels={width:128,height:160,rgba:new Uint8ClampedArray(128*160*4)};
+  validateMrpFrame(fallback,pixels);
+  for(const screen of [manual,declared])assert.throws(()=>validateMrpFrame(screen,pixels),/尺寸/);
+  assert.throws(()=>validateMrpFrame(fallback,{...pixels,rgba:pixels.rgba.subarray(1)}),/尺寸/);
+  assert.throws(()=>validateMrpFrame(fallback,{width:128,height:128,rgba:new Uint8ClampedArray(128*128*4)}),/尺寸/);
+  await assert.rejects(resolveHandsetScreen('mrp',app(),settings.getSnapshot(),{fallback:'1x2'}),/分辨率/);
+});
 test('Java screen selection respects JAD, folded JAR attributes and bounds', async () => {
   const jar = archive([[manifest[0], manifest[1] + '\r\nSEMC-Screen-Size: 176,\r\n 220']]);
   assert.deepEqual(await readJavaScreen(jar), { width: 176, height: 220, key: 'semc-screen-size' });

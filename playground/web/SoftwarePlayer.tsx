@@ -70,11 +70,9 @@ export function SoftwarePlayer({platform,settings,renderSettings,launch}:{platfo
     setFileError('');setSource(file);setLoading(true);setTitle(file?.name ?? info.demo);
     const controller=current.current=new AbortController(), signal=controller.signal;
     try {
-      const resolution=platform==='nes'?'256x240':preferences[platform==='java'?'j2me':'mrp'].resolution;
-      const [width,height]=resolution.split('x').map(Number);
-      setSize([width,height]);
       const session=await openSoftware(platform,file,{
-        width,height,settings,screenPainted,
+        settings,screenPainted,
+        resize(width,height){if(!signal.aborted)setSize([width,height]);},
         canvas:canvas.current!,signal,
         ready(name,hash){
           if(signal.aborted)return;
