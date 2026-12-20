@@ -19,6 +19,11 @@ import {MrpDisplayList,rgb565Css,rgb565Rgba,writeRgb565} from './text-display.js
 import {MrpFiles,mrpPath,encodeMrpFilename} from './files.js';
 export const MRP_VERSION='0.1.12';
 export const EXT_BASE=RAM_BASE+0x10000;
+// Legacy SDKs access an extended RAM window above the 8 MiB application
+// region. Back it with real per-VM memory without exposing it as mr_malloc
+// space. The ARM stack remains at the top of physical RAM.
+const APP_RAM = 8 * 1024 * 1024;
+const EXTRA_RAM = 2 * 1024 * 1024;
 const gbk=new TextDecoder('gbk'),utf16=new TextDecoder('utf-16be');
 const s16=(n: number)=>(n<<16)>>16;
 const rgb565=(r: number,g: number,b: number)=>((r&248)<<8)|((g&252)<<3)|((b&248)>>3);
@@ -71,7 +76,7 @@ export class MrpVM {
   declare state: any;
   declare simInfo: any;
 
-  static async create(wasm: ArrayBuffer|Uint8Array<ArrayBuffer>,host={}){return new MrpVM(await ArmCpu.create(wasm),host);}
+  static async create(wasm: ArrayBuffer|Uint8Array<ArrayBuffer>,host={}){return new MrpVM(await ArmCpu.create(wasm,APP_RAM+EXTRA_RAM),host);}
   constructor(cpu: ArmCpu,host: any){this.cpu=cpu;this.host=host;this.paused=false;this.stopped=false;this.clock=0;this.timerDue=null;this.audioSerial=0;this.recent=[];this.network=new MrpNetwork(host.http,(message: string)=>this.log(message));this.nextEditorId=0;this.editors=new MrpEditors(this);}
   log(message: string){this.host.log?.(message);}
   string(address: number,unicode=false){
@@ -192,7 +197,7 @@ export class MrpVM {
     if(ext?.length>4*1024*1024)throw new Error('MRP EXT 超过 4 MiB');
     if(ext)this.cpu.write(EXT_BASE,ext);
     this.convertedStrings.clear();
-    this.heap=new Heap(this.cpu,Math.ceil((EXT_BASE+(ext?.length||0))/16)*16,RAM_BASE+this.cpu.size-128*1024);
+    this.heap=new Heap(this.cpu,Math.ceil((EXT_BASE+(ext?.length||0))/16)*16,RAM_BASE+Math.min(this.cpu.size,APP_RAM)-128*1024);
     this.table=RAM_BASE+0x1000;this.eventBuffer=RAM_BASE+0x2000;
     for(let offset=0;offset<0x400;offset+=4)this.cpu.u32(this.table+offset,TRAP_BASE+offset);
     if(ext){this.cpu.u32(EXT_BASE,this.table);this.cpu.u32(EXT_BASE+4,0);}
