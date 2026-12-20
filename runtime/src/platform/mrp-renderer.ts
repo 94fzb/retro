@@ -11,7 +11,7 @@ type BitmapSource = {
   key:string; id:number; canvas:HTMLCanvasElement; rgba:Uint8ClampedArray<ArrayBuffer>;
   hdKey?:string|null;
 };
-type MrpRendererOptions = Partial<ConstructorParameters<typeof ImageEnhancer>[0]> & {imagePack?:HdTexturePack|null};
+type MrpRendererOptions = Partial<ConstructorParameters<typeof ImageEnhancer>[0]> & {imagePack?:HdTexturePack|null;onHdError?:()=>void};
 export class MrpRenderer {
   declare canvas: HTMLCanvasElement;
   declare createCanvas: any;
@@ -33,12 +33,13 @@ export class MrpRenderer {
   private readonly imagePack?:HdTexturePack|null;
   private pendingHd?:Promise<void>;
   private hdUnavailable=false;
+  private readonly onHdError?:()=>void;
   private system?:LcdUiCanvas;
 
   constructor(canvas: HTMLCanvasElement,options: typeof defaultCanvas | MrpRendererOptions={}){
     if(typeof options==='function')options={createCanvas:options};
     const {createCanvas=defaultCanvas,createProcessor,onError=()=>{}}=options;
-    this.imagePack=options.imagePack;
+    this.imagePack=options.imagePack;this.onHdError=options.onHdError;
     Object.assign(this,{canvas,createCanvas});this.scale=1;this.sharp=true;this.imageMode='original';this.protectSmall=true;this.last=null;this.disposed=false;
     this.base=createCanvas(1,1);this.raw=createCanvas(1,1);this.patch=createCanvas(1,1);
     this.sources=new Map();this.assets=new Map();this.nextId=1;this.sourceBytes=0;
@@ -60,7 +61,9 @@ export class MrpRenderer {
     if(!Array.from(this.assets.values()).some(entry=>entry.hdKey===undefined))return;
     this.pendingHd=this.loadHd(pack).catch(()=>{this.hdUnavailable=true;}).finally(()=>{
       this.pendingHd=undefined;
-      this.prepareHd();
+      if(this.disposed||this.imageMode!=='hd')return;
+      if(this.hdUnavailable)this.onHdError?.();
+      else this.paint();
     });
   }
   private async loadHd(pack:HdTexturePack){
@@ -73,7 +76,7 @@ export class MrpRenderer {
     if(matches.size&&!await pack.load(matches)){this.hdUnavailable=true;return;}
     if(this.disposed)return;
     for(const [i,entry] of batch.entries())entry.hdKey=keys[i]??null;
-    if(matches.size&&this.wantsHd)this.paint();
+
   }
   async hdIdle(){while(this.pendingHd)await this.pendingHd;}
   source(record: any){
@@ -145,11 +148,19 @@ export class MrpRenderer {
       lcd.update(frame.system.screen,frame.system.commands);
       return;
     }
+    // Keep the previous complete LCD until every sprite of the current
+    // frame has been identified and its matching replacement decoded.
+    if(this.imageMode==='hd'&&this.sharp&&scale>1&&this.imagePack&&this.assets.size){
+      if(this.hdUnavailable)return;
+      if(Array.from(this.assets.values()).some(entry=>entry.hdKey===undefined)){
+        this.prepareHd();
+        return;
+      }
+    }
     if(canvas.width!==width*scale||canvas.height!==height*scale){canvas.width=width*scale;canvas.height=height*scale;}
     const ctx=canvas.getContext('2d')!;ctx.setTransform(1,0,0,1,0,0);ctx.imageSmoothingEnabled=false;
     ctx.drawImage(this.sharp?this.base:this.raw,0,0,canvas.width,canvas.height);
     if(!this.sharp)return;
-    this.prepareHd();
     ctx.scale(scale,scale);
     const requested=new Set<number>();let filterBytes=0;
     const allowFilter=(id:number,bytes:number)=>{
@@ -169,10 +180,11 @@ export class MrpRenderer {
         const entry=this.assets.get(record);
         let source:CanvasImageSource=entry?.canvas??this.patch;
         if(!entry)this.put(this.patch,w,h,record.rgba);
-        const display=entry&&displayTexture({
+        // A pack may intentionally leave some native assets untouched.
+        const display=entry&&(this.imageMode!=='hd'||entry.hdKey)&&displayTexture({
           source,id:entry.id,region:[0,0,w,h],mode:this.imageMode,scale,
           protectSmall:this.protectSmall,pack:this.wantsHd?this.imagePack:null,
-          key:entry.hdKey,enhancer:this.enhancer,allowFilter,
+          key:entry.hdKey,enhancer:this.enhancer,allowFilter:this.wantsHd?()=>false:allowFilter,
         });
         if(display)source=display.texture.source;
         if(record.transform){ctx.transform(...record.transform as [number, number, number, number, number, number]);ctx.drawImage(source,-w/2,-h/2,w,h);}
