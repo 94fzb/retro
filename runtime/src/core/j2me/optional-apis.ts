@@ -81,6 +81,21 @@ export function installOptionalApis(vm: VM) {
   const content = 'javax/microedition/content/',
     registry = content + 'Registry',
     server = content + 'ContentHandlerServer';
+  // CHAPI requests can be assembled locally. With no external handler,
+  // Registry.invoke raises a catchable ContentHandlerException before dispatch.
+  const invocation = content + 'Invocation';
+  C(invocation);
+  N(invocation, '<init>', '()V', s => { s.responseRequired = 1; });
+  for (const field of ['URL', 'Type', 'Action', 'ID']) {
+    N(invocation, 'set' + field, '(Ljava/lang/String;)V', (s, [value]) => { s[field] = value; });
+    N(invocation, 'get' + field, '()Ljava/lang/String;', s => s[field] ?? null);
+  }
+  N(invocation, 'setData', '([B)V', (s, [data]) => { s.payload = data; });
+  N(invocation, 'getData', '()[B', s => s.payload ?? vm.array('B', 0));
+  N(invocation, 'setResponseRequired', '(Z)V', (s, [required]) => { s.responseRequired = required; });
+  N(invocation, 'getResponseRequired', '()Z', s => s.responseRequired);
+  N(invocation, 'getStatus', '()I', () => 1); // Invocation.INIT
+  N(invocation, 'getInvokingAppName', '()Ljava/lang/String;', () => null);
   C(registry);
   C(content + 'ContentHandler');
   C(server, 'java/lang/Object', [content + 'ContentHandler']);

@@ -203,3 +203,28 @@ test('N-Gage QD target in description is weaker than declared screen sizes', asy
   assert.equal((await readJavaScreen(jar,'MIDlet-Screen-Size: 240x320'))?.width,240);
   assert.equal((await readJavaScreen(archive([[manifest[0],qd+'\r\nSEMC-Screen-Size: 240,320']])))?.height,320);
 });
+
+test('CHAPI invocation can be prepared and a missing handler is catchable on exit', () => {
+  const vm = new VM({properties:{}, files:new Map()});
+  vm.nativeClass('java/lang/Object', null);
+  vm.nativeClass('java/io/IOException');
+  installOptionalApis(vm);
+  const base = 'javax/microedition/content/';
+  const request = vm.object(base+'Invocation');
+  const call = (signature:string,...args:any[]) => vm.natives.get(base+'Invocation.'+signature)!.fn(request,args);
+  call('<init>()V');
+  assert.equal(call('getResponseRequired()Z'),1);
+  call('setResponseRequired(Z)V',0);
+  assert.equal(call('getResponseRequired()Z'),0);
+  for(const field of ['URL','Type','Action']){
+    call('set'+field+'(Ljava/lang/String;)V',field);
+    assert.equal(call('get'+field+'()Ljava/lang/String;'),field);
+  }
+  const data=vm.array('B',2);
+  call('setData([B)V',data);
+  assert.equal(call('getData()[B'),data);
+  const invoke=vm.natives.get(base+'Registry.invoke(L'+base+'Invocation;)Z')!;
+  assert.throws(()=>invoke.fn(vm.object(base+'Registry'),[request]),
+    (e:any)=>e.object?.className===base+'ContentHandlerException');
+  assert.equal(call('getStatus()I'),1);
+});
