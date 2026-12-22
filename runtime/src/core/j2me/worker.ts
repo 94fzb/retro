@@ -37,6 +37,7 @@ self.onmessage=async({data})=>{
       persistence=createSaveBridge((payload: any)=>send('store',payload));
       filePersistence=createSaveBridge(({requestId,stores}: {requestId: any; stores: any})=>send('files',{requestId,files:stores}));
       vm=new VM(jar,{
+        m3gHD:data.m3gHD,m3gTextures:data.m3gTextures,
         sharedCard:data.sharedCardId?{
           open:async()=>(await import('../../platform/handset/java-card')).openJavaCard(data.sharedCardId),
           write:async(...args:Parameters<typeof import('../../platform/handset/java-card').persistJavaCard>)=>
@@ -100,6 +101,7 @@ self.onmessage=async({data})=>{
     else if(data.type==='pointer')vm?.pointer(data.name,data.x,data.y);
     else if(data.type==='pause'){if(vm&&!vm.paused){clearTimeout(timer);vm.paused=true;pausedAt=Date.now();vm.keys.clear();vm.keyLatch=0;}}
     else if(data.type==='resume'){if(vm?.paused){const delta=Date.now()-pausedAt;for(const t of vm.threads)if(t.wakeAt)t.wakeAt+=delta;for(const p of vm.mediaPlayers?.values()||[])p.startedAt+=delta;for(const timer of vm.timers||[])for(const task of timer.tasks)task.due+=delta;if(vm.screen?.dismissAt)vm.screen.dismissAt+=delta;vm.clock+=delta;vm.paused=false;if(runTurn)timer=setTimeout(runTurn,0);}}
+    else if(data.type==='m3gHD' && vm){vm.host.m3gHD=data.enabled;vm.host.m3gTextures=data.textures;}
     else if(data.type==='stop')stop();
   }catch(e){fail(e);}
 };

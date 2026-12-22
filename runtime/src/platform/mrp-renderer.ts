@@ -50,7 +50,7 @@ export class MrpRenderer {
     if(mode!==this.imageMode||protectSmall!==this.protectSmall){this.imageMode=mode;this.protectSmall=protectSmall;this.enhancer.clear();this.paint();}
   }
   private get wantsHd(){
-    return !this.disposed && !this.hdUnavailable && this.imageMode==='hd' && this.sharp && this.scale>1;
+    return !this.disposed && !this.hdUnavailable && this.imageMode==='hd' && this.scale>1;
   }
   // Gameplay and timers never wait on an optional texture. Only the current,
   // bounded source set is retained while a previous batch finishes.
@@ -156,7 +156,7 @@ export class MrpRenderer {
     if(canvas.width!==width*scale||canvas.height!==height*scale){canvas.width=width*scale;canvas.height=height*scale;}
     const ctx=canvas.getContext('2d')!;ctx.setTransform(1,0,0,1,0,0);ctx.imageSmoothingEnabled=false;
     ctx.drawImage(this.sharp?this.base:this.raw,0,0,canvas.width,canvas.height);
-    if(!this.sharp)return;
+    if(!this.sharp&&this.imageMode==='original')return;
     ctx.scale(scale,scale);
     const requested=new Set<number>();let filterBytes=0;
     const allowFilter=(id:number,bytes:number)=>{
@@ -167,7 +167,8 @@ export class MrpRenderer {
     for(const record of this.drawings){
       ctx.save();this.clip(ctx,record);
       const {kind,x,y,width:w,height:h}=record;
-      if(kind==='text'){
+      if(!this.sharp&&kind!=='bitmap')ctx.drawImage(this.raw,0,0);
+      else if(kind==='text'){
         ctx.font=record.font;ctx.fillStyle=record.color;
         drawHandsetText(ctx,record.text,x,y,'top',record.advances,record.ascent);
       }

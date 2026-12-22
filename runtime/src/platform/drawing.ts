@@ -53,7 +53,11 @@ export function paintCommand(c: any, command: any, source: any, createCanvas: (v
     }else if(op==='drawRGB'){
       const [pixels,x,y,w,h,alpha]=a,buffer=createCanvas(w,h),ctx=buffer.getContext('2d'),data=ctx.createImageData(w,h);
       for(let i=0;i<pixels.length;i++){const v=pixels[i];data.data[i*4]=v>>>16&255;data.data[i*4+1]=v>>>8&255;data.data[i*4+2]=v&255;data.data[i*4+3]=alpha?v>>>24:255;}
-      ctx.putImageData(data,0,0);c.drawImage(buffer,x,y);
+      ctx.putImageData(data,0,0);
+      if(a[6]===3){
+        c.imageSmoothingEnabled=true;
+        c.drawImage(buffer,x,y,w/3,h/3);
+      } else c.drawImage(buffer,x,y);
     }else throw new Error('Unknown drawing operation '+op);
   }finally{c.restore();}
 }

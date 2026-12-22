@@ -1,3 +1,4 @@
+import {displayTexture} from './m3g-texture.js';
 import { loadScene, sceneClasses } from './m3g-loader.js';
 export function inverse(m: number[]) {
   const a = Array.from({ length: 4 }, (_, i) => [...m.slice(i * 4, i * 4 + 4), ...I().slice(i * 4, i * 4 + 4)]);
@@ -316,14 +317,17 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
     const g = vm.nonnull(s.target),
       cam = vm.nonnull(world.camera),
       [fov, aspect, near, far] = cam.projection;
-    const w = vm.width,
-      h = vm.height,
+    // Keep projection and VM coordinates logical. Only increase texture raster density.
+    const density = vm.host.m3gHD && vm.width * vm.height <= 180000 ? 3 : 1;
+    const w = vm.width * density,
+      h = vm.height * density,
       k = 0.5 / Math.tan((fov * Math.PI) / 360);
     const view = transform ?? cam.m.map((_: any, i: number) => cam.m[(i % 4) * 4 + (i >> 2)]);
     const triangles: { z: number; color: number; alpha: number; points: number[] }[] = [];
     let budget = 100000,
-      pixelBudget = 4000000;
+      pixelBudget = 4000000 * density * density;
     let buffer: Int32Array | undefined;
+    let x0=w, y0=h, x1=0, y1=0;
     if (s.depth?.length !== w * h) s.depth = new Float32Array(w * h);
     for (const mesh of world.children) {
       if (!mesh.vb || !mesh.opacity) continue;
@@ -372,7 +376,7 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
               const uv = mesh.vb.uv?.[0],
                 texture = app.textures?.[0];
               if (texture && uv) {
-                const image = texture.image,
+                const image = density>1 ? displayTexture(texture.image,vm.host.m3gTextures) : texture.image,
                   { palette, pixels, channels } = image;
                 const left = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]))),
                   right = Math.min(w, Math.ceil(Math.max(a[0], b[0], c[0]))),
@@ -380,6 +384,8 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
                   bottom = Math.min(h, Math.ceil(Math.max(a[1], b[1], c[1])));
                 pixelBudget -= Math.max(0, right - left) * Math.max(0, bottom - top);
                 if (pixelBudget < 0) throw Error('M3G raster budget exceeded');
+                x0=Math.min(x0,left);y0=Math.min(y0,top);
+                x1=Math.max(x1,right);y1=Math.max(y1,bottom);
                 const det = area * (j % 2 ? -1 : 1);
                 const coords = (axis: number) =>
                   [i - 3, i - 2, i - 1].map(
@@ -402,8 +408,10 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
                       depth = l + m + n,
                       offset = y * w + x;
                     if (depth < s.depth[offset]) continue;
-                    const tx = sample((l * u[0] + m * u[1] + n * u[2]) / depth, image.w, texture.wrap[0]);
-                    const ty = sample((l * v[0] + m * v[1] + n * v[2]) / depth, image.h, texture.wrap[1]);
+                    const fu=(l * u[0] + m * u[1] + n * u[2]) / depth;
+                    const fv=(l * v[0] + m * v[1] + n * v[2]) / depth;
+                    const tx = sample(fu, image.w, texture.wrap[0]);
+                    const ty = sample(fv, image.h, texture.wrap[1]);
                     const pixel = ty * image.w + tx,
                       data = palette.length ? palette : pixels,
                       o = (palette.length ? pixels[pixel] : pixel) * channels;
@@ -411,7 +419,21 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
                     if (!alpha || alpha < 255 * (app.CompositingMode?.threshold ?? 0)) continue;
                     s.depth[offset] = depth;
                     buffer ??= new Int32Array(w * h);
-                    buffer[offset] = (alpha << 24) | (data[o] << 16) | (data[o + 1] << 8) | data[o + 2];
+                    if (density > 1 && channels === 3) {
+                      // Filter opaque texels around their centers. Keep cutout alpha tests exact.
+                      const px=fu*image.w-0.5, py=fv*image.h-0.5;
+                      const ix=Math.floor(px), iy=Math.floor(py), fx=px-ix, fy=py-iy;
+                      const at=(x:number,y:number)=>{
+                        const index=sample((y+0.5)/image.h,image.h,texture.wrap[1])*image.w+
+                          sample((x+0.5)/image.w,image.w,texture.wrap[0]);
+                        return (palette.length ? pixels[index] : index)*3;
+                      };
+                      const p00=at(ix,iy),p10=at(ix+1,iy),p01=at(ix,iy+1),p11=at(ix+1,iy+1);
+                      const channel=(i:number)=>Math.round(
+                        (data[p00+i]*(1-fx)+data[p10+i]*fx)*(1-fy)+
+                        (data[p01+i]*(1-fx)+data[p11+i]*fx)*fy);
+                      buffer[offset]=(alpha<<24)|(channel(0)<<16)|(channel(1)<<8)|channel(2);
+                    } else buffer[offset] = (alpha << 24) | (data[o] << 16) | (data[o + 1] << 8) | data[o + 2];
                   }
               } else {
                 const alpha = (color >>> 24) * mesh.opacity;
@@ -420,7 +442,7 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
                     z,
                     color: color & 0xffffff,
                     alpha: Math.round(alpha),
-                    points: [a[0], a[1], b[0], b[1], c[0], c[1]],
+                    points: [a[0], a[1], b[0], b[1], c[0], c[1]].map(value=>value/density),
                   });
               }
             }
@@ -430,8 +452,17 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
         }
       });
     }
-    if (!transform) draw({ ...g, color: 0, alpha: 255 }, 'fillRect', [0, 0, w, h]);
-    if (buffer) draw(g, 'drawRGB', [buffer, 0, 0, w, h, true]);
+    if (!transform) draw({ ...g, color: 0, alpha: 255 }, 'fillRect', [0, 0, vm.width, vm.height]);
+    if (buffer && density>1) {
+      // Crop each projected layer before posting it to the canvas thread.
+      const width=x1-x0, height=y1-y0;
+      const tile=new Int32Array(width*height);
+      for(let row=0;row<height;row++){
+        const offset=(y0+row)*w+x0;
+        tile.set(buffer.subarray(offset,offset+width),row*width);
+      }
+      draw(g,'drawRGB',[tile,x0/density,y0/density,width,height,true,density]);
+    } else if (buffer) draw(g, 'drawRGB', [buffer, 0, 0, w, h, true]);
     for (const t of triangles.sort((a, b) => b.z - a.z))
       draw({ ...g, color: t.color, alpha: t.alpha }, 'fillTriangle', t.points);
   }

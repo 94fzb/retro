@@ -15,6 +15,7 @@ export function identifyRgba(pack: HdTexturePack, pixels: Uint8Array<ArrayBuffer
 }
 
 export class HdImagePack {
+  readonly m3gHD: boolean;
   declare decodeImage: any;
   declare readBytes: typeof fetchImageBytes;
   declare onError: (message:string) => void;
@@ -41,6 +42,7 @@ export class HdImagePack {
     if (manifest?.version !== 1 || manifest.gameSha256 !== gameSha256 ||
         !/^[a-f0-9]{64}$/.test(gameSha256) || ![2, 3, 4].includes(manifest.factor) ||
         !Array.isArray(manifest.entries) || manifest.entries.length > 512) throw new Error('高清素材包版本不匹配');
+    this.m3gHD = manifest.m3gHD === true;
     this.factor = manifest.factor;this.entries = [];this.sources = new Map();this.textures = new Map();this.atlases = new Map();
     this.bytes = 0;this.loadedBytes = 0;this.hits = 0;this.disposed = false;this.failed = false;
     Object.assign(this, {decodeImage, readBytes, onError, timeout});
@@ -65,7 +67,7 @@ export class HdImagePack {
       keys.add(key);this.sources.set(sourceKey, {width: sourceWidth, height: sourceHeight});
       this.bytes += width * height * 4;compressed += bytes;
       if (this.bytes > maxBytes || compressed > HD_MAX_FILE_BYTES) throw new Error('高清素材包超过内存或下载上限');
-      this.entries.push({key, sourceSha256: sourceKey, atlas: item.atlas === true, width, height, bytes, sha256, offset: compressed - bytes, url: new URL(file, baseUrl).href});
+      this.entries.push({m3g:item.m3g===true && item.atlas===true && encoding==="rgba8",key, sourceSha256: sourceKey, atlas: item.atlas === true, width, height, bytes, sha256, offset: compressed - bytes, url: new URL(file, baseUrl).href});
       if (item.atlas) this.atlases.set(sourceKey,key);
     }
     this.fillReplacements=validateFillRules(manifest.fillReplacements,manifest.entries);

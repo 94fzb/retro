@@ -40,6 +40,35 @@ async function readBytes(response: Response, signal: AbortSignal, onProgress: No
 
 /** Hosts select the same-origin library or relay. Each game is matched by its exact JAR hash. */
 export class RemoteHdImagePack {
+  // Send only explicitly tagged, full texture maps to the M3G worker.
+  async m3gTextures(): Promise<import('../core/j2me/m3g-texture').M3gTextures> {
+    const pack=this.pack;
+    const result:import('../core/j2me/m3g-texture').M3gTextures=new Map();
+    if(!pack || !this.m3gHD)return result;
+    const entries=pack.entries.filter(e=>e.m3g);
+    if(!entries.length || entries.reduce((n,e)=>n+e.width*e.height,0)>2097152)return result;
+    if(!await pack.load(new Set(entries.map(e=>e.sourceSha256))))return result;
+    for(const e of entries){
+      const {width:w,height:h}=e;
+      const canvas=document.createElement('canvas');
+      canvas.width=w;canvas.height=h;
+      const ctx=canvas.getContext('2d');
+      const texture=pack.textures.get(e.key);
+      if(!ctx || !texture)continue;
+      ctx.drawImage(texture.source,0,0);
+      const rgba=ctx.getImageData(0,0,w,h).data;
+      const pixels=new Uint8Array(w*h*3);
+      let i=0;
+      for(;i<w*h && rgba[i*4+3]===255;i++){
+        pixels[3*i]=rgba[4*i];pixels[3*i+1]=rgba[4*i+1];pixels[3*i+2]=rgba[4*i+2];
+      }
+      result.set(w/pack.factor+'x'+h/pack.factor+':'+e.sourceSha256,
+        i===w*h ? {w,h,pixels,channels:3,palette:new Uint8Array()}
+          : {w,h,pixels:new Uint8Array(rgba.buffer,rgba.byteOffset,rgba.byteLength),channels:4,palette:new Uint8Array()});
+    }
+    return result;
+  }
+  get m3gHD() { return !this.disposed && this.pack?.m3gHD === true; }
   private readonly resolveUrl: (epoch: number) => string;
   private readonly now: () => number;
   private currentUrl: string;

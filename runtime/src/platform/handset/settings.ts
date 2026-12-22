@@ -24,7 +24,7 @@ export function loadDisplayPreferences(initialImageMode: InitialImageMode): Disp
     return {
       imageMode,
       protectSmall: typeof value.protectSmall === 'boolean' ? value.protectSmall : defaults.protectSmall,
-      sharp: imageMode !== 'original' || (typeof value.sharp === 'boolean' ? value.sharp : defaults.sharp),
+      sharp: value.imageMode !== imageMode || (typeof value.sharp === 'boolean' ? value.sharp : defaults.sharp),
     };
   } catch {
     // Disabled storage or older/corrupted data must not prevent opening software.
@@ -75,7 +75,7 @@ function readPreferences(value: unknown, imageMode: InitialImageMode): RuntimePr
     return {
       display: {
         imageMode: mode,
-        sharp: mode !== 'original' || (typeof display.sharp === 'boolean' ? display.sharp : defaults.display.sharp),
+        sharp: (display.imageMode !== undefined && display.imageMode !== mode) || (typeof display.sharp === 'boolean' ? display.sharp : defaults.display.sharp),
         protectSmall: typeof display.protectSmall === 'boolean' ? display.protectSmall : defaults.display.protectSmall,
       },
       audio: {

@@ -1,3 +1,4 @@
+import {roundedBar,roundedOutline,menuTriangle} from './rounded-bar.js';
 import {VideoLayer} from './video.js';
 import { paintCommand } from './drawing.js';
 import { ImageEnhancer } from './image-enhancer.js';
@@ -41,7 +42,9 @@ export class Renderer {
     mode=normalizeImageMode(mode);
     if(this.imageMode!==mode||this.protectSmall!==protectSmall){this.imageMode=mode;this.protectSmall=protectSmall;this.enhancer.clear();this.clearBuffers();}
   }
-  resize(scale: number){
+  private sharp=true;
+  resize(scale: number,sharp=true){
+    this.sharp=sharp;
     scale=Math.max(1,Math.min(8,Math.round(scale)));if(this.disposed||scale===this.scale)return;
     this.enhancer.clear();
     const previous=this.createCanvas(this.canvas.width,this.canvas.height);previous.getContext('2d')!.drawImage(this.canvas,0,0);
@@ -115,6 +118,36 @@ export class Renderer {
     }
     return {drawing,source,imageScale};
   }
+  // Replay only the foreground on a transparent display surface. Applying
+  // opacity after compositing avoids seams between overlapping shapes.
+  private async rgbLayer(commands:any[], command:any){
+    const {start,end,opacity}=command.rgbLayer;
+    const [,x,y,w,h]=command.args;
+    const scale=Math.min(4,this.scale);
+    const layer=this.createCanvas(w*scale,h*scale);
+    const ctx=layer.getContext('2d')!;
+    ctx.setTransform(scale,0,0,scale,0,0);
+    for(let i=start;i<end;i++){
+      const c=commands[i];
+      let source=null;
+      if(c.op==='drawImage'||c.op==='drawRegion'){
+        if(this.mutableImages.has(c.args[0]))return false;
+        source=await this.images.get(c.args[0]);
+        if(!source || this.disposed)return false;
+      }
+      const part=this.displayImage(c,source,scale,w,h);
+      paintCommand(ctx,part.drawing,part.source,this.createCanvas,part.imageScale,scale);
+    }
+    const c=this.ctx;
+    c.save();
+    try {
+      const [left,top,width,height]=command.clip;
+      c.beginPath();c.rect(left,top,width,height);c.clip();
+      c.globalAlpha=opacity/255;
+      c.drawImage(layer,x+command.tx,y+command.ty,w,h);
+    }finally{c.restore();}
+    return true;
+  }
   async frame(commands: any, onScreenPaint?: () => void){
     let screenPainted = false;
     if(this.imageMode==='hd'&&this.scale>1&&this.imagePack){
@@ -126,9 +159,23 @@ export class Renderer {
       await this.imagePack.load(hashes);
       this.imagePack.beginFrame?.(commands);
     }
-    for(const command of commands){
+    for(let i=0;i<commands.length;i++){
+      let command=commands[i];
+      if(this.sharp&&this.scale>1&&!command.target&&
+         (command.op==='drawLine'||command.op==='fillRect')&&
+         (commands[i+1]?.op==='drawLine'||commands[i+1]?.op==='fillRect')){
+        const bar=command.op==='fillRect'&&roundedBar(commands,i);
+        const shape=bar?{command:bar,count:5}:menuTriangle(commands,i)??roundedOutline(commands,i);
+        if(shape&&!this.imagePack?.fillSourceHashes?.(commands.slice(i,i+shape.count)).size){
+          command=shape.command;i+=shape.count-1;
+        }
+      }
       if(command.op==='video'&&!this.disposed){(this.video??=new VideoLayer(this.canvas,()=>this.scale)).command(command);continue;}
       if(this.disposed)return;
+      if(command.rgbLayer && this.sharp && this.scale>1 && await this.rgbLayer(commands,command)){
+        screenPainted=true;
+        continue;
+      }
       let source=['drawImage','drawRegion'].includes(command.op)?await this.images.get(command.args[0]):null;
       const target=command.target?await this.images.get(command.target):this.canvas;
       if(!target)throw new Error('图片缓冲不存在：'+command.target);

@@ -1,3 +1,4 @@
+import {keyedLayer} from './rgb-layer.js';
 import {installMicro3D} from './micro3d.js';
 import { installM3G } from './m3g.js';
 import { installSax } from './sax.js';
@@ -169,7 +170,8 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
     if(g.target){const image=vm.images.get(g.target);paintCommand(image.surface.getContext('2d'),command,vm.images.get(args[0])?.surface,vm.host.createCanvas);}
     if(!g.localOnly)vm.draws.push(command);
   };
-  vm.flush=()=>{if(vm.draws.length){vm.host.frame?.(vm.draws);vm.draws=[];}};
+  let readback: {array:any; target:number; last:any; bytes:Uint8ClampedArray; width:number; height:number}|undefined;
+  vm.flush=()=>{readback=undefined;if(vm.draws.length){vm.host.frame?.(vm.draws);vm.draws=[];}};
   N(G,'setColor','(I)V',(s,[v])=>{s.color=v&0xffffff;s.alpha=255;});
   N(G,'setColor','(III)V',(s,[r,g,b])=>{s.color=((r&255)<<16)|((g&255)<<8)|(b&255);s.alpha=255;});
   N(G,'getColor','()I',s=>s.color);
@@ -237,6 +239,8 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   const arrayRegion=(a: any,offset: number,stride: number,w: number,h: number)=>{vm.nonnull(a);if(w<0||h<0)vm.raise('java/lang/IllegalArgumentException');if(!w||!h)return;const end=offset+(h-1)*stride;if(Math.min(offset,end)<0||Math.max(offset,end)+w>a.data.length)vm.raise('java/lang/ArrayIndexOutOfBoundsException');};
   N(I,'getRGB','([IIIIIII)V',(s,[a,offset,stride,x,y,w,h])=>{
     arrayRegion(a,offset,stride,w,h);if(!w||!h)return;region(s,x,y,w,h,0);const bytes=s.surface.getContext('2d').getImageData(x,y,w,h).data;
+    readback=s.mutable && !offset && stride===w && w===s.width && h===s.height && w*h<=65536 &&
+      vm.draws.at(-1)?.target===s.id ? {array:a,target:s.id,last:vm.draws.at(-1),bytes,width:w,height:h} : undefined;
     for(let row=0;row<h;row++)for(let col=0;col<w;col++){const i=(row*w+col)*4;a.data[offset+row*stride+col]=(bytes[i+3]<<24)|(bytes[i]<<16)|(bytes[i+1]<<8)|bytes[i+2];}
   });
   N(I,'createRGBImage',`([IIIZ)L${I};`,(_,[a,w,h,alpha])=>{
@@ -252,7 +256,15 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   // Old MIDP 1.0 games rely on this; the renderer takes a source snapshot.
   N(G,'drawImage',`(L${I};III)V`,(s,[im,x,y,a])=>{vm.nonnull(im);anchor(a);draw(s,'drawImage',[im.id,im.width,im.height,x,y,a]);});
   N(G,'drawRegion',`(L${I};IIIIIIII)V`,(s,[im,x,y,w,h,t,dx,dy,a])=>{region(im,x,y,w,h,t,true);anchor(a);if(s.target===im.id)vm.raise('java/lang/IllegalArgumentException');if(w&&h)draw(s,'drawRegion',[im.id,x,y,w,h,t,dx,dy,a]);});
-  N(G,'drawRGB','([IIIIIIIZ)V',(s,[a,offset,stride,x,y,w,h,alpha])=>{arrayRegion(a,offset,stride,w,h);if(!w||!h)return;const pixels=[];for(let row=0;row<h;row++)pixels.push(...a.data.slice(offset+row*stride,offset+row*stride+w));draw(s,'drawRGB',[pixels,x,y,w,h,alpha]);});
+  N(G,'drawRGB','([IIIIIIIZ)V',(s,[a,offset,stride,x,y,w,h,alpha])=>{arrayRegion(a,offset,stride,w,h);if(!w||!h)return;const pixels=[];for(let row=0;row<h;row++)pixels.push(...a.data.slice(offset+row*stride,offset+row*stride+w));
+    const prior=readback;
+    readback=undefined;
+    const layer=prior && !s.target && !s.localOnly && alpha && !offset && stride===w &&
+      prior.array===a && prior.width===w && prior.height===h && prior.last===vm.draws.at(-1)
+      ? keyedLayer(vm.draws,prior.target,w,h,prior.bytes,pixels) : undefined;
+    draw(s,'drawRGB',[pixels,x,y,w,h,alpha]);
+    if(layer)vm.draws.at(-1).rgbLayer=layer;
+  });
   installM3G(vm,draw);
   installMicro3D(vm,draw);
   installNokiaGraphics(vm,{draw,arrayRegion,anchor});

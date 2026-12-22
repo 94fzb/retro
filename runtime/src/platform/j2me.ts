@@ -13,9 +13,15 @@ export class J2meCore implements RuntimeCore {
   readonly id = 'j2me';
   readonly capabilities = { persistentData: true, snapshots: false, pointer: true };
   private worker?: Worker;
+  private m3gHD = false;
+  setM3gHD(enabled: boolean, textures?:import('../core/j2me/m3g-texture').M3gTextures) {
+    if(this.m3gHD===enabled)return;
+    this.m3gHD=enabled;
+    this.worker?.postMessage({type:'m3gHD',enabled,textures});
+  }
   constructor(private receive: (message: RuntimeMessage) => void, private audio: AudioEngine) {}
-  async load(bytes: Uint8Array, options: { width: number; height: number; midlet?: string; jad?:string; stores?: Record<string, unknown>; files?:PhoneFiles; sharedCardId?:string; profile?: string; httpBridge?: HttpBridgeOption; ringtones?: RingtoneResource[] }) {
-    this.dispose();
+  async load(bytes: Uint8Array, options: { m3gHD?:boolean; m3gTextures?:import('../core/j2me/m3g-texture').M3gTextures; width: number; height: number; midlet?: string; jad?:string; stores?: Record<string, unknown>; files?:PhoneFiles; sharedCardId?:string; profile?: string; httpBridge?: HttpBridgeOption; ringtones?: RingtoneResource[] }) {
+    this.dispose();this.m3gHD=options.m3gHD===true;
     this.worker = new Worker(new URL('../core/j2me/worker.ts', import.meta.url), { type: 'module' });
     this.audio.beginSession((status: unknown) => this.worker?.postMessage({ type: 'audioStatus', status }));
     const worker=this.worker;
