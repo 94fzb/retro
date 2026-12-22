@@ -275,7 +275,7 @@ export class VM {
     const locals = new Array(method.maxLocals).fill(null);
     let index = 0;
     if (!(method.flags & 8)) locals[index++] = self;
-    for (let i = 0; i < args.length; i++) { locals[index] = args[i]; index += ['J', 'D'].includes(method.args[i]) ? 2 : 1; }
+    for (let i = 0; i < args.length; i++) { locals[index] = args[i]; index += (method.args[i]==='J'||method.args[i]==='D') ? 2 : 1; }
     const frame: VmFrame = { method, locals, stack: [], pc: 0, lastPC: 0 };
     if (method.flags & 32) frame.enterMonitor = method.flags & 8 ? method.owner : self;
     t.frames.push(frame);
@@ -323,7 +323,7 @@ export class VM {
         t.waiting = null;
       }
       if (t.wakeAt > now) continue;
-      t.sleeping=false;t.yielded=false;
+      t.sleeping=false;t.yielded=false;t.frameYield=false;
       if (t.waitClass) { if (!t.waitClass.initialized && !t.waitClass.initFailed) continue; t.waitClass = null; }
       try {
         if (t.nativeError) { const error = t.nativeError; t.nativeError = null; this.handle(t, error); }
@@ -536,7 +536,15 @@ export class VM {
             const ref=m.owner.reference(u2()); if(op===185){u1();u1();}
             const call=this.resolveCall(ref), declared=call.declared;
             if(op===184 && !this.initClass(declared.owner.name,t)){f.pc=pc;break;}
-            const args=s.splice(s.length-declared.args.length,declared.args.length), self=op===184?null:this.nonnull(pop());
+            // Avoid splice and its temporary array for the common small arities.
+            // Each native still owns a fresh argument array.
+            const count=declared.args.length;
+            let args:any[];
+            if(count===0)args=[];
+            else if(count===1)args=[pop()];
+            else if(count===2){const b=pop();args=[pop(),b];}
+            else {args=s.slice(-count);s.length-=count;}
+            const self=op===184?null:this.nonnull(pop());
             let method=declared;
             if(op===182||op===185){
               const receiver=this.nameOf(self);

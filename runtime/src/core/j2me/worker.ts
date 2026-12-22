@@ -1,3 +1,4 @@
+import {turnDelay} from './turn-delay.js';
 import {createTextCanvas} from '../handset/font';
 import {decodeHandsetImage} from '../handset/image.js';
 import { parseManifest, readJar } from './jar.js';
@@ -25,7 +26,16 @@ function mountRingtones(resources: RingtoneResource[] = []) {
 let runTurn: (() => void) | undefined;
 let vm: VM, timer: ReturnType<typeof setTimeout>, persistence: ReturnType<typeof createSaveBridge>, filePersistence: ReturnType<typeof createSaveBridge>, pausedAt=0;
 const send=(type: string,payload: object = {})=>postMessage({type,...payload});
-function stop(){clearTimeout(timer);if(vm){vm.stopped=true;vm.closeNetwork?.();}}
+// Only interrupt an idle poll. Do not reschedule animation frames, VM
+// timeslices, sleeps, or timers. The next tick still reads wall time.
+let idleInput=false;
+function wakeOnInput(){
+  if(!idleInput||!runTurn||!vm||vm.paused||vm.stopped||!vm.events.length)return;
+  idleInput=false;
+  clearTimeout(timer);
+  timer=setTimeout(runTurn,0);
+}
+function stop(){idleInput=false;clearTimeout(timer);if(vm){vm.stopped=true;vm.closeNetwork?.();}}
 function fail(error: any){stop();send('error',{message:error.message||String(error)});}
 self.onmessage=async({data})=>{
   try{
@@ -47,7 +57,14 @@ self.onmessage=async({data})=>{
         viewport:(viewport: unknown)=>send('viewport',{viewport}),
         rendersLCDUI:true,
         ui:(ui: unknown)=>send('ui',{ui}),
-        frame:(commands: any[])=>send('frame',{commands}),
+        frame:(commands: any[])=>{
+          // Only transfer private MIDP snapshots. 3D surfaces may be reused.
+          const transfer:ArrayBuffer[]=[];
+          for(const c of commands){
+            if(c.midpSnapshot)transfer.push(c.args[0].buffer);
+          }
+          postMessage({type:'frame',commands},transfer);
+        },
         commands:(commands: any[])=>send('commands',{commands}),
         image:(id: number,payload: unknown)=>send('image',{id,payload}),
         audio:(payload: any)=>send('audio',{audio:payload}),
@@ -69,6 +86,7 @@ self.onmessage=async({data})=>{
       runTurn = () => {
         if (vm.paused || vm.stopped) return;
         try {
+          idleInput=false;
           const start = performance.now();
           const sliceExhausted = vm.tick(Date.now(), budget);
           vm.paint();
@@ -82,12 +100,9 @@ self.onmessage=async({data})=>{
           // Poll idle VMs for native completions. Wake sooner for pending paint,
           // unfinished bytecode or a Java thread whose sleep expires first.
           const now = Date.now();
-          let delay = sliceExhausted || vm.events.length ? 0 : 16;
-          for (const thread of vm.threads) {
-            if (thread.wakeAt && (thread.sleeping || thread.waiting && !thread.waiting.notified)) {
-              delay = Math.min(delay, thread.wakeAt - now);
-            }
-          }
+          const delay=turnDelay(vm,now,sliceExhausted);
+          idleInput=delay===16 && elapsed<16 && !vm.eventThread && !vm.repaintRequested &&
+            vm.threads.every(t=>t.nativeWait || t.waiting || t.wakeAt>now);
           timer = setTimeout(runTurn!, Math.max(1, Math.ceil(elapsed), delay));
         } catch (error) { fail(error); }
       };
@@ -95,10 +110,10 @@ self.onmessage=async({data})=>{
     }else if(data.type==='storeResult')persistence?.acknowledge(data);
     else if(data.type==='filesResult')filePersistence?.acknowledge(data);
     else if(data.type==='audioStatus')vm?.audioStatus?.(data.status);
-    else if(data.type==='uiInput')vm?.uiInput(data.input);
-    else if(data.type==='input')vm?.input(data.key,data.pressed);
-    else if(data.type==='command')vm?.command(data.index);
-    else if(data.type==='pointer')vm?.pointer(data.name,data.x,data.y);
+    else if(data.type==='uiInput'){vm?.uiInput(data.input);wakeOnInput();}
+    else if(data.type==='input'){vm?.input(data.key,data.pressed);wakeOnInput();}
+    else if(data.type==='command'){vm?.command(data.index);wakeOnInput();}
+    else if(data.type==='pointer'){vm?.pointer(data.name,data.x,data.y);wakeOnInput();}
     else if(data.type==='pause'){if(vm&&!vm.paused){clearTimeout(timer);vm.paused=true;pausedAt=Date.now();vm.keys.clear();vm.keyLatch=0;}}
     else if(data.type==='resume'){if(vm?.paused){const delta=Date.now()-pausedAt;for(const t of vm.threads)if(t.wakeAt)t.wakeAt+=delta;for(const p of vm.mediaPlayers?.values()||[])p.startedAt+=delta;for(const timer of vm.timers||[])for(const task of timer.tasks)task.due+=delta;if(vm.screen?.dismissAt)vm.screen.dismissAt+=delta;vm.clock+=delta;vm.paused=false;if(runTurn)timer=setTimeout(runTurn,0);}}
     else if(data.type==='m3gHD' && vm){vm.host.m3gHD=data.enabled;vm.host.m3gTextures=data.textures;}

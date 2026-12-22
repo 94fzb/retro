@@ -1,7 +1,7 @@
 // A full mutable-image read followed by a uniform fade and color key can
 // retain its vector outlines. Any other pixel edit needs the guest bitmap.
 export function keyedLayer(draws:any[], target:number, width:number, height:number,
-                           rgba:Uint8ClampedArray, pixels:number[]) {
+                           rgba:Uint8ClampedArray, pixels:ArrayLike<number>) {
   const end=draws.length;
   let start=end-1, curved=false;
   for(;start>=0 && end-start<=128;start--){

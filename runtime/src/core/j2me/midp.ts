@@ -76,8 +76,11 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
     if(s.sizedHeight===h)return;
     s.sizedHeight=h;vm.event(s,'sizeChanged','(II)V',[width,h]);
   }
+  // Track the application's own repaint cadence separately from key redraws.
+  let lastRequest=-Infinity, fastUntil=-Infinity, selfPresented=false, screenEpoch=0;
   vm.setScreen=(screen: any,next)=>{
     const old=vm.screen;if(old===screen&&next===undefined)return;vm.screen=screen;
+    screenEpoch++;lastRequest=fastUntil=-Infinity;selfPresented=false;
     if(screen&&vm.instance(screen,U+'Alert'))vm.alertShown(screen,old,next);
     if(screen)sizeScreen(screen);
     publishWindow(screen);
@@ -116,8 +119,14 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
     s.fullScreen=!!full;
     if(s===vm.screen){sizeScreen(s);publishWindow(s);vm.repaintRequested=true;}
   });
-  N(canvas,'repaint','()V',s=>{if(s===vm.screen)vm.repaintRequested=true;});
-  N(canvas,'repaint','(IIII)V',s=>{if(s===vm.screen)vm.repaintRequested=true;});
+  for(const desc of ['()V','(IIII)V'])N(canvas,'repaint',desc,s=>{
+    if(s!==vm.screen)return;
+    if(!vm.repaintRequested){
+      if(vm.clock-lastRequest<60)fastUntil=vm.clock+250;
+      lastRequest=vm.clock;
+    }
+    vm.repaintRequested=true;
+  });
   // MIDP serviceRepaints is a completion barrier, not a one-tick delay.
   N(canvas,'serviceRepaints','()V',(s,a,t)=>{
     if(s===vm.screen&&t!==vm.eventThread&&(vm.repaintRequested||vm.painting))t.waitPaint={screen:s,sequence:vm.paintStarted+(vm.repaintRequested?1:0)};
@@ -135,14 +144,23 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   N(gc,'getGraphics',`()L${U}Graphics;`,()=>vm.graphics());
   N(gc,'getKeyStates','()I',()=>{let state=vm.keyLatch;for(const k of vm.keys)state|=1<<gameAction(k);vm.keyLatch=0;return state;});
   // Present frames on a scheduler boundary so frame timing includes the display update.
-  for(const desc of ['()V','(IIII)V'])N(gc,'flushGraphics',desc,(_,args,t)=>{vm.flush();t.wakeAt=vm.clock+1;});
+  for(const desc of ['()V','(IIII)V'])N(gc,'flushGraphics',desc,(screen,args,t)=>{if(screen===vm.screen)selfPresented=true;vm.flush();t.frameYield=true;t.wakeAt=vm.clock+1;});
   N(gc,'paint',`(L${U}Graphics;)V`,()=>{});
   vm.input=(key,pressed: boolean)=>{
     if(vm.stopped||vm.paused||!vm.screen)return;
     if(motoE2&&(key===-6||key===-7))key-=15;
     const repeated=pressed&&vm.keys.has(key);
     if(pressed){vm.keys.add(key);const action=gameAction(key);if(action)vm.keyLatch|=1<<action;}else vm.keys.delete(key);
-    if(vm.instance(vm.screen,canvas)&&!vm.screen.suppress)vm.event(vm.screen,pressed?(repeated?'keyRepeated':'keyPressed'):'keyReleased','(I)V',[key]);
+    if(vm.instance(vm.screen,canvas)&&!vm.screen.suppress){
+      const screen=vm.screen,epoch=screenEpoch;
+      // The same Canvas can alternate between menus and animation. Only
+      // ask for a paint after a fresh press, never on auto-repeat or release.
+      const refresh=pressed&&!repeated&&!selfPresented?()=>{
+        if(epoch===screenEpoch&&vm.screen===screen&&!selfPresented&&vm.clock>=fastUntil&&
+           !vm.stopped&&!vm.paused&&!vm.repaintRequested&&!vm.painting)vm.repaintRequested=true;
+      }:undefined;
+      vm.event(screen,pressed?(repeated?'keyRepeated':'keyPressed'):'keyReleased','(I)V',[key],refresh);
+    }
     else vm.highLevelKey?.(key,pressed,repeated);
   };
   vm.pointer=(name: string,x,y)=>{if(vm.screen&&vm.instance(vm.screen,canvas))vm.event(vm.screen,name,'(II)V',[x,y]);};
@@ -163,10 +181,15 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   N(font,'getHeight','()I',s=>fontSpec(s).height);N(font,'getBaselinePosition','()I',s=>fontSpec(s).baseline);
   const G=U+'Graphics';
   vm.graphics=(image: any)=>({...O(G),color:0,font:vm.defaultFont,tx:0,ty:0,stroke:0,target:image?.id,bounds:image||contentHeight(vm.screen)===height?undefined:[0,0,width,contentHeight(vm.screen)],clip:[0,0,image?.width||width,image?.height||contentHeight(vm.screen)]});
+  // MIDP fonts are immutable. Share their descriptor across commands so
+  // structured clone only has to serialize it once per frame.
+  const fonts=new WeakMap<object,ReturnType<typeof fontSpec>>();
   const draw=(g: any,op: string,args: any)=>{
     if(g.target&&vm.draws.length>=2048&&vm.draws.every((command: any)=>command.target))vm.flush();
     if(vm.draws.length>=20000)throw new Error('单帧绘图指令超过限制');
-    const command={op,args,color:g.color,alpha:g.alpha??255,font:fontSpec(g.font),style:g.font.style,tx:g.tx,ty:g.ty,stroke:g.stroke,target:g.target,clip:[...g.clip]};
+    let spec=fonts.get(g.font);
+    if(!spec){spec=fontSpec(g.font);fonts.set(g.font,spec);}
+    const command={op,args,color:g.color,alpha:g.alpha??255,font:spec,style:g.font.style,tx:g.tx,ty:g.ty,stroke:g.stroke,target:g.target,clip:[...g.clip]};
     if(g.target){const image=vm.images.get(g.target);paintCommand(image.surface.getContext('2d'),command,vm.images.get(args[0])?.surface,vm.host.createCanvas);}
     if(!g.localOnly)vm.draws.push(command);
   };
@@ -256,13 +279,19 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   // Old MIDP 1.0 games rely on this; the renderer takes a source snapshot.
   N(G,'drawImage',`(L${I};III)V`,(s,[im,x,y,a])=>{vm.nonnull(im);anchor(a);draw(s,'drawImage',[im.id,im.width,im.height,x,y,a]);});
   N(G,'drawRegion',`(L${I};IIIIIIII)V`,(s,[im,x,y,w,h,t,dx,dy,a])=>{region(im,x,y,w,h,t,true);anchor(a);if(s.target===im.id)vm.raise('java/lang/IllegalArgumentException');if(w&&h)draw(s,'drawRegion',[im.id,x,y,w,h,t,dx,dy,a]);});
-  N(G,'drawRGB','([IIIIIIIZ)V',(s,[a,offset,stride,x,y,w,h,alpha])=>{arrayRegion(a,offset,stride,w,h);if(!w||!h)return;const pixels=[];for(let row=0;row<h;row++)pixels.push(...a.data.slice(offset+row*stride,offset+row*stride+w));
+  N(G,'drawRGB','([IIIIIIIZ)V',(s,[a,offset,stride,x,y,w,h,alpha])=>{arrayRegion(a,offset,stride,w,h);if(!w||!h)return;
+    const pixels=new Int32Array(w*h);
+    for(let row=0,dst=0;row<h;row++){
+      const start=offset+row*stride;
+      for(let col=0;col<w;col++)pixels[dst++]=a.data[start+col];
+    }
     const prior=readback;
     readback=undefined;
     const layer=prior && !s.target && !s.localOnly && alpha && !offset && stride===w &&
       prior.array===a && prior.width===w && prior.height===h && prior.last===vm.draws.at(-1)
       ? keyedLayer(vm.draws,prior.target,w,h,prior.bytes,pixels) : undefined;
     draw(s,'drawRGB',[pixels,x,y,w,h,alpha]);
+    if(!s.localOnly)vm.draws.at(-1).midpSnapshot=true;
     if(layer)vm.draws.at(-1).rgbLayer=layer;
   });
   installM3G(vm,draw);

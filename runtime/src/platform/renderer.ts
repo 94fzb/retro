@@ -1,11 +1,40 @@
 import {roundedBar,roundedOutline,menuTriangle} from './rounded-bar.js';
 import {VideoLayer} from './video.js';
-import { paintCommand } from './drawing.js';
+import { paintCommand, imagePosition } from './drawing.js';
 import { ImageEnhancer } from './image-enhancer.js';
 import { visibleImageRegion } from './image-region.js';
 import { identifyRgba, type HdTexturePack, type HdImagePack } from './hd-image-pack.js';
 import {normalizeImageMode} from './handset/settings.js';
 import {displayTexture} from './handset/texture.js';
+// MIDP fillRect uses integer coordinates. Clip in logical pixels before
+// drawing so rows of gradients do not need individual Canvas clip paths.
+function paintSolid(c:CanvasRenderingContext2D,command:any){
+  const {args:[x,y,w,h],tx,ty,clip:[cx,cy,cw,ch],color}=command;
+  const l=Math.max(cx,x+tx),t=Math.max(cy,y+ty);
+  const r=Math.min(cx+cw,x+tx+w),b=Math.min(cy+ch,y+ty+h);
+  if(r<=l||b<=t)return;
+  c.save();
+  c.fillStyle='#'+color.toString(16).padStart(6,'0');
+  c.fillRect(l,t,r-l,b-t);
+  c.restore();
+}
+
+function paintSprite(c:CanvasRenderingContext2D,command:any,source:CanvasImageSource,imageScale:number){
+  const {op,args:a,clip,tx,ty}=command;
+  // Screen sprites fully inside the clip need no path, transform or state
+  // changes. Keep the full path for mirrored, cropped and self draws.
+  if(op==='drawRegion' && a[5]===0 && source!==c.canvas &&
+     !c.imageSmoothingEnabled && c.globalAlpha===1){
+    const [,sx,sy,w,h,,x,y,anchor]=a;
+    const [left,top]=imagePosition(x+tx,y+ty,w,h,anchor);
+    if(w>0&&h>0&&left>=clip[0]&&top>=clip[1]&&
+       left+w<=clip[0]+clip[2]&&top+h<=clip[1]+clip[3]){
+      c.drawImage(source,sx*imageScale,sy*imageScale,w*imageScale,h*imageScale,left,top,w,h);
+      return true;
+    }
+  }
+  return false;
+}
 export class Renderer {
   private video?:VideoLayer;
   declare canvas: HTMLCanvasElement;
@@ -54,6 +83,9 @@ export class Renderer {
     this.ctx.drawImage(previous,0,0,this.canvas.width,this.canvas.height);
     this.ctx.setTransform(scale,0,0,scale,0,0);
   }
+  // Keep resolved images tied to their original promise. Reusing an ID
+  // must never give a later frame pixels from an earlier decode.
+  private readyImages=new WeakMap<Promise<any>,any>();
   image(id: number|undefined,payload: any){
     if(id===undefined)return;
     this.enhancer.invalidate(id);this.mutableImages.delete(id);
@@ -80,7 +112,7 @@ export class Renderer {
       else{ctx.fillStyle='#ffffff';ctx.fillRect(0,0,payload.width,payload.height);}
       return canvas;
     })();
-    task.catch(()=>{});this.images.set(id,task);
+    task.then(image=>this.readyImages.set(task,image),()=>{});this.images.set(id,task);
   }
   dropBuffer(id: number){const entry=this.displayBuffers.get(id);if(entry){this.bufferBytes-=entry.bytes;this.displayBuffers.delete(id);}}
   clearBuffers(){this.displayBuffers.clear();this.bufferBytes=0;}
@@ -176,10 +208,13 @@ export class Renderer {
         screenPainted=true;
         continue;
       }
-      let source=['drawImage','drawRegion'].includes(command.op)?await this.images.get(command.args[0]):null;
-      const target=command.target?await this.images.get(command.target):this.canvas;
+      const isImage=command.op==='drawImage'||command.op==='drawRegion';
+      const input=isImage?this.images.get(command.args[0]):null;
+      const output=command.target?this.images.get(command.target):null;
+      const source=input?(this.readyImages.get(input)??await input):null;
+      const target=command.target?(this.readyImages.get(output)??await output):this.canvas;
       if(!target)throw new Error('图片缓冲不存在：'+command.target);
-      if(['drawImage','drawRegion'].includes(command.op)&&!source)throw new Error('图片资源不存在：'+command.args[0]);
+      if(isImage&&!source)throw new Error('图片资源不存在：'+command.args[0]);
       if(this.disposed)return;
       if(command.target&&!this.mutableImages.has(command.target)){this.mutableImages.add(command.target);this.enhancer.invalidate(command.target);this.imageKeys.delete(command.target);}
       // Keep the Java-visible image at its original size. A separate bounded
@@ -192,6 +227,11 @@ export class Renderer {
         const fill=this.imageMode==='hd'&&scale>1?this.imagePack?.getFill?.(command):null;
         if(fill){const [x,y,w,h]=command.args;display={drawing:{...command,op:fill.offsetY===undefined?'drawImage':'drawTexture',args:fill.offsetY===undefined?[0,w,h,x,y,20]:[x,y,w,h,fill.offsetY,fill.mirror]},source:fill.source,imageScale:fill.factor};}
         if(!command.target)screenPainted=true;
+        if(!command.target && scale>1 && display.drawing.op==='fillRect' && command.alpha===255 && this.ctx.globalAlpha===1){
+          paintSolid(this.ctx,command);
+          continue;
+        }
+        if(!command.target && scale>1 && paintSprite(this.ctx,display.drawing,display.source,display.imageScale))continue;
         paintCommand((buffer?.source||target).getContext('2d')!,display.drawing,display.source,this.createCanvas,display.imageScale,scale);
       }
     }
