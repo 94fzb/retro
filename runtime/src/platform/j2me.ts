@@ -20,7 +20,7 @@ export class J2meCore implements RuntimeCore {
     this.worker?.postMessage({type:'m3gHD',enabled,textures});
   }
   constructor(private receive: (message: RuntimeMessage) => void, private audio: AudioEngine) {}
-  async load(bytes: Uint8Array, options: { m3gHD?:boolean; m3gTextures?:import('../core/j2me/m3g-texture').M3gTextures; width: number; height: number; midlet?: string; jad?:string; stores?: Record<string, unknown>; files?:PhoneFiles; sharedCardId?:string; profile?: string; httpBridge?: HttpBridgeOption; ringtones?: RingtoneResource[] }) {
+  async load(bytes: Uint8Array, options: { language?:string; m3gHD?:boolean; m3gTextures?:import('../core/j2me/m3g-texture').M3gTextures; width: number; height: number; midlet?: string; jad?:string; stores?: Record<string, unknown>; files?:PhoneFiles; sharedCardId?:string; profile?: string; httpBridge?: HttpBridgeOption; ringtones?: RingtoneResource[] }) {
     this.dispose();this.m3gHD=options.m3gHD===true;
     this.worker = new Worker(new URL('../core/j2me/worker.ts', import.meta.url), { type: 'module' });
     this.audio.beginSession((status: unknown) => this.worker?.postMessage({ type: 'audioStatus', status }));
@@ -36,7 +36,7 @@ export class J2meCore implements RuntimeCore {
       this.receive(event.data);
     };
     this.worker.onerror = event => this.receive({ type: 'error', message: event.message || '运行内核加载失败' });
-    this.worker.postMessage({type:'load',bytes,...options,language:document.documentElement.lang||navigator.language});
+    this.worker.postMessage({type:'load',bytes,...options,language:options.language||document.documentElement.lang||navigator.language});
   }
   start() { this.resume(); }
   pause() { this.audio.pause(); this.worker?.postMessage({ type: 'pause' }); }

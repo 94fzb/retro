@@ -17,9 +17,10 @@ test('plain Form text preserves the browser glyphs and scrolls on the handset',a
   const result=await page.evaluate(async()=>{
     const url='/runtime.js';
     const {LcdUiCanvas:Display}=await import(url) as {LcdUiCanvas:typeof LcdUiCanvas};
+    document.documentElement.lang='en';
     const canvas=document.querySelector('canvas')!,ctx=canvas.getContext('2d')!;
     const lcd=new Display(canvas,{command(){},input(){},edit(){},image(){},key(){}});
-    const text='手机QQ浏览器Mini',lines=[text,'',...Array<string>(16).fill('说明'), '客服电话'];
+    const text='QQ门户账户者逝魂',lines=[text,'',...Array<string>(16).fill('说明'), '客服电话'];
     const font={face:0,size:8,style:0};
     const referenceCanvas=canvas.cloneNode() as HTMLCanvasElement;
     document.body.append(referenceCanvas);
@@ -29,7 +30,7 @@ test('plain Form text preserves the browser glyphs and scrolls on the handset',a
     let last=false;
     ctx.fillText=(s,x,y)=>{
       if(s===text){
-        ref.fillStyle='#ededed';ref.font='12px sans-serif';ref.textBaseline='top';ref.fillText(text,x,y);
+        ref.fillStyle='#ededed';ref.font='12px "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "Source Han Sans SC", sans-serif';ref.textBaseline='top';ref.fillText(text,x,y);
       }
       if(s==='客服电话'&&y>=28&&y+15<=182)last=true;
       draw(s,x,y);
@@ -59,4 +60,24 @@ test('a touch-selected checkbox keeps its option when Java acknowledges Form foc
     lcd.key(-2,true);lcd.key(-2,false);lcd.dispose();return keys;
   });
   expect(events).toEqual([true,false]);
+});
+
+test('MIDP and MRP select SC glyphs even on an English canvas',async({page})=>{
+  const {midpFont,mrpFont}=await import('../../src/core/handset/font');
+  const fonts=[midpFont().css,midpFont({face:32}).css,mrpFont()];
+  const matches=await page.evaluate(fonts=>{
+    const ctx=new OffscreenCanvas(320,32).getContext('2d')!;
+    ctx.lang='en';
+    function draw(font:string){
+      ctx.clearRect(0,0,320,32);
+      ctx.font=font;
+      ctx.fillText('者门逝魂门户热门账户所羅門',0,22);
+      return ctx.getImageData(0,0,320,32).data;
+    }
+    const sc=draw('16px "Noto Sans CJK SC"'),jp=draw('16px "Noto Sans CJK JP"');
+    if(sc.every((v,i)=>v===jp[i]))return null;
+    return fonts.map(font=>draw(font).every((v,i)=>v===sc[i]));
+  },fonts);
+  test.skip(matches===null,'No distinct Noto SC and JP reference glyphs');
+  expect(matches).toEqual([true,true,true]);
 });

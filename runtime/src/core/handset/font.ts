@@ -1,4 +1,7 @@
-export const browserFontFamily = 'sans-serif';
+// Generic CJK fallback can select Japanese glyphs, especially in workers.
+const scFonts = '"Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "Source Han Sans SC"';
+export const browserFontFamily = scFonts + ', sans-serif';
+const monoFontFamily = '"Noto Sans Mono CJK SC", Menlo, Consolas, ' + scFonts + ', monospace';
 
 export function canvasFont(size:number,family:string,style=0){
   return (style&2?'italic ':'')+(style&1?'bold ':'')+size+'px '+family;
@@ -6,7 +9,7 @@ export function canvasFont(size:number,family:string,style=0){
 export function midpFont(font?:{size?:number;face?:number;style?:number},family=browserFontFamily){
   const size=font?.size===8?12:font?.size===16?20:16;
   const style=font?.style??0;
-  return {size,height:size+3,baseline:size,css:canvasFont(size,font?.face===32?'monospace':family,style),underline:!!(style&4)};
+  return {size,height:size+3,baseline:size,css:canvasFont(size,font?.face===32?monoFontFamily:family,style),underline:!!(style&4)};
 }
 export function mrpFont(size=16){return canvasFont(size,browserFontFamily);}
 

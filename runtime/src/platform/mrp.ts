@@ -18,7 +18,7 @@ export class MrpCore implements RuntimeCore {
   constructor(private receive:(message:MrpMessage)=>void,private audio:AudioEngine){}
   // Only opt into model-only system frames with a DOM-backed MrpRenderer.
   // Other hosts keep the original RGBA frame contract.
-  load(bytes:Uint8Array,options:{width:number;height:number;autoResolution?:boolean;vibration?:boolean;lcdPages?:boolean;stores?:Record<string,unknown>;entry?:string;httpBridge?:HttpBridgeOption}):Promise<void>{
+  load(bytes:Uint8Array,options:{language?:string;width:number;height:number;autoResolution?:boolean;vibration?:boolean;lcdPages?:boolean;stores?:Record<string,unknown>;entry?:string;httpBridge?:HttpBridgeOption}):Promise<void>{
     this.dispose();
     const worker=new Worker(new URL('../core/mrp/mrp-worker.ts',import.meta.url),{type:'module'});this.worker=worker;
     const vibration=this.vibration=new HandsetVibration();
@@ -44,7 +44,7 @@ export class MrpCore implements RuntimeCore {
         this.receive(data);
       };
       worker.onerror=event=>{if(this.worker!==worker)return;vibration.enable(false);const message=event.message||'MRP Worker 加载失败';finish(new Error(message));this.receive({type:'error',message});};
-      worker.postMessage({type:'load',bytes,...options,vibration:vibration.enable(options.vibration===true),language:document.documentElement.lang||navigator.language});
+      worker.postMessage({type:'load',bytes,...options,vibration:vibration.enable(options.vibration===true),language:options.language||document.documentElement.lang||navigator.language});
     });
   }
   start(){this.resume();}
