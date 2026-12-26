@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
-import {RAM_BASE} from '../src/core/mrp/cpu';
+import {RAM_BASE,TRAP_BASE} from '../src/core/mrp/cpu';
 import {MrpFiles} from '../src/core/mrp/files';
 import {readMrp} from '../src/core/mrp/package';
 import {makeSmsPlugin,needsSmsPlugin} from '../src/core/mrp/sms-plugin';
@@ -27,6 +27,17 @@ function game(big=false) {
   bytes.set(original.subarray(265),265+extra);
   bytes.set(dependency,original.length+extra);
   return bytes;
+}
+
+async function registerPlugin(vm:MrpVM,ext:Uint8Array) {
+  const c=vm.cpu;
+  const base=vm.allocate(ext.length);
+  c.write(base,ext); c.u32(base,vm.table); c.u32(base+4,0);
+  vm.loadingBase=base;
+  assert.equal(await vm.invoke(base+8,[1]),0);
+  assert.equal(c.u32(base+4),vm.state);
+  assert.ok(vm.heap.allocations.get(vm.state)>=20);
+  return base;
 }
 
 for (const big of [false,true]) {
@@ -75,7 +86,7 @@ for (const big of [false,true]) {
   test(order+' missing external SMS dependency loads a local MRPG that passes game input through',async()=>{
     const vm=await MrpVM.create(await wasm);
     await vm.load(game(big));
-    const fs=vm.files, c=vm.cpu;
+    const fs=vm.files;
     const fd=await fs.open('PLUGINS\\NetPay.mrp',1);
     assert.ok(fd);
     const plugin=await readMrp(fs.read(fd,fs.length(pluginPath))!);
@@ -88,17 +99,54 @@ for (const big of [false,true]) {
     assert.deepEqual(fs.data.directories,[]);
     // Run the same registration and event entry points the loader uses.
     const ext=plugin.files.get('smsend.ext')!;
-    const base=vm.allocate(ext.length);
-    c.write(base,ext); c.u32(base,vm.table); c.u32(base+4,0);
-    vm.loadingBase=base;
-    assert.equal(await vm.invoke(base+8,[1]),0);
-    assert.equal(c.u32(base+4),vm.state);
-    assert.ok(vm.heap.allocations.get(vm.state)>=20);
+    const base=await registerPlugin(vm,ext);
     for(const code of [6,8,0,4,5])assert.equal(await vm.callback(code),0);
     assert.equal(await vm.callback(1),1);
     const extended=await vm.callback(10);
     assert.ok(extended>=base+8 && extended<base+ext.length);
     assert.equal(await vm.invoke(extended,[]),1);
+  });
+
+  test(order+' legacy loader registers the local SMS handler and only answers an empty status query',async()=>{
+    const vm=await MrpVM.create(await wasm);
+    await vm.load(game(big));
+    const plugin=await readMrp(makeSmsPlugin(!big));
+    await registerPlugin(vm,plugin.files.get('smsend.ext')!);
+    const c=vm.cpu,desc=vm.allocate(56),handler=await vm.callback(10);
+    c.fill(desc,0,56);
+    c.u32(vm.state+12,desc);
+    c.u32(desc,0x7fd854eb);
+    c.u32(desc+28,vm.state);
+    c.u32(desc+48,handler);
+    const calls:number[][]=[];
+    // Stand in for the SDK dispatcher, keeping the actual guest calling convention.
+    const init=()=>c.call(vm.helper,[vm.state,0,0,0,0,0],id=>{
+      assert.equal(id,0);
+      assert.equal(c.reg(13)%8,0);
+      calls.push(Array.from({length:8},(_,i)=>c.argument(i)));
+      return 0;
+    });
+    assert.equal(await init(),0); // no dispatcher
+    c.u32(desc+40,TRAP_BASE);
+    for(const offset of [0,28,48]){
+      const saved=c.u32(desc+offset);
+      c.u32(desc+offset,0);
+      assert.equal(await init(),0);
+      c.u32(desc+offset,saved);
+    }
+    assert.deepEqual(calls,[]);
+    assert.equal(await init(),0);
+    assert.deepEqual(calls,[[1,0x24,10,handler,0,0,0,2]]);
+    const query=[0x31,0,0,0,0,0,vm.state,handler];
+    assert.equal(await vm.invoke(handler,query),0);
+    for(const index of [0,1,2,3,4,5,7]){
+      const other=query.slice();
+      other[index]++;
+      assert.equal(await vm.invoke(handler,other),1);
+    }
+    assert.equal(await vm.callback(1),1);
+    assert.equal(vm.sms.takeResult(),false);
+    assert.deepEqual(vm.files.data.files,{});
   });
 }
 
