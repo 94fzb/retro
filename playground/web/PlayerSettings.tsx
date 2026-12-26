@@ -42,7 +42,11 @@ export function PlayerSettings({settings,platform}:{settings:RuntimeSettingsStor
   const resolution=platform==='java'?j2me.resolution:mrp.resolution;
   const resolutions=phoneResolutions[group];
   return <Form layout="vertical" component="div" className="settings-form">
-    {platform!=='nes'&&<>
+    {platform==='nes'?<Form.Item label="图片效果" htmlFor="image-mode" extra="按卡带版本匹配高清素材，未匹配的图块保留原始像素。">
+      <Select<'original'|'hd'> id="image-mode" value={display.imageMode==='hd'?'hd':'original'}
+        options={[{value:'original',label:'原始像素'},{value:'hd',label:'高清素材优先'}]}
+        onChange={imageMode=>settings.update('display',{imageMode})}/>
+    </Form.Item>:<>
       <Form.Item label="下次启动分辨率" htmlFor="resolution">
         <Select id="resolution" value={resolution} options={resolutions.map(value=>({value,label:value.replace('x',' × ')}))}
           onChange={value=>settings.update(group,{resolution:value})}/>

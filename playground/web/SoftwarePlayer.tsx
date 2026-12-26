@@ -96,7 +96,7 @@ export function SoftwarePlayer({platform,settings,renderSettings,launch}:{platfo
     else player.current?.input(code,down);
   }
   const touch=(name:string,x:number,y:number)=>{if(!paused)player.current?.pointer?.(name,Math.floor(x*size[0]/canvas.current!.width),Math.floor(y*size[1]/canvas.current!.height));};
-  const currentMode=platform==='mrp'&&preferences.display.imageMode==='hd'?'xbr':preferences.display.imageMode;
+  const currentMode=platform==='nes'&&preferences.display.imageMode==='xbr'?'original':platform==='mrp'&&preferences.display.imageMode==='hd'?'xbr':preferences.display.imageMode;
   const statusTone:PlayerStatusTone = active ? (paused ? 'paused' : 'running') : loading ? 'loading' : 'idle';
 
   return <div className="workbench software-bench">
@@ -107,9 +107,9 @@ export function SoftwarePlayer({platform,settings,renderSettings,launch}:{platfo
           title={fast?'恢复原速和声音':'两倍快进，暂时静音'} onClick={()=>{
             player.current?.setFastForward?.(!fast);setFast(!fast);focusPlayer();
           }}><FastForwardOutlined aria-hidden="true"/> {fast?'2× 静音':'快进'}</button>}
-        {platform!=='nes'&&<button type="button" className="mode-pill" onClick={()=>settings.open('display')}>
+        <button type="button" className="mode-pill" onClick={()=>settings.open('display')}>
           画面 · {imageModeLabels[currentMode]}
-        </button>}
+        </button>
       </div>
       <h2 title={source?.name}>{source?.name??info.demo}</h2>
       <div className="launch-actions" role="group" aria-label="运行控制">
@@ -162,7 +162,7 @@ export function SoftwarePlayer({platform,settings,renderSettings,launch}:{platfo
       softwareId={active?softwareId:undefined}
       lit={active} enabled={active&&!paused&&!editor} send={input} width={size[0]} height={size[1]}
       status={<><p className="status" role="status">{status}</p>
-        {platform==='java'&&preferences.display.imageMode==='hd'&&artStatus&&<p className="art-status" role="status">{artStatus}</p>}</>}>
+        {platform!=='mrp'&&preferences.display.imageMode==='hd'&&artStatus&&<p className="art-status" role="status">{artStatus}</p>}</>}>
         <canvas hidden={!active||!!screen} ref={canvas} style={{width:platform==='nes'?size[0]:'100%',maxWidth:'100%',imageRendering:platform==='nes'||!preferences.display.sharp?'pixelated':'auto'}} tabIndex={0} aria-label="软件屏幕"
           onPointerDown={e=>canvasTouch(e,'pointerPressed',touch)} onPointerMove={e=>canvasTouch(e,'pointerDragged',touch)}
           onPointerUp={e=>canvasTouch(e,'pointerReleased',touch)} onPointerCancel={e=>canvasTouch(e,'pointerReleased',touch)}/>

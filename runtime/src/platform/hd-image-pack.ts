@@ -5,6 +5,29 @@ import {fillMatches, validateFillRules} from './hd-fill.js';
 const keyOf = (hash: string, region: any) => [hash, ...region].join(':');
 export const imageSourceKey = (hash: string, encoding = 'png') => encoding === 'png' ? hash : encoding + ':' + hash;
 
+// A normal 8x8 RGBA entry can be used by either NES layer. Larger sheets
+// opt in with one layer-qualified RGBA digest per cell, in row-major order.
+function nesCells(item: any, seen: Set<string>): (string | null)[] | undefined {
+  const {nesTiles, sourceEncoding, sourceWidth, sourceHeight, sourceSha256} = item;
+  if (nesTiles === undefined) {
+    if (sourceEncoding === 'rgba8' && sourceWidth === 8 && sourceHeight === 8 &&
+        item.region[2] === 8 && item.region[3] === 8) return [sourceSha256];
+    return;
+  }
+  if (sourceEncoding !== 'rgba8' || item.atlas !== true || sourceWidth % 8 || sourceHeight % 8 ||
+      !Array.isArray(nesTiles) || nesTiles.length !== sourceWidth * sourceHeight / 64) {
+    throw new Error('NES 高清图集尺寸不符');
+  }
+  for (const key of nesTiles) {
+    if (key === null) continue;
+    if (typeof key !== 'string' || !/^[bs]:[a-f0-9]{64}$/.test(key) || seen.has(key)) {
+      throw new Error('NES 图块标识无效或重复');
+    }
+    seen.add(key);
+  }
+  return nesTiles;
+}
+
 export class HdImagePack {
   declare decodeImage: any;
   declare readBytes: typeof fetchImageBytes;
@@ -37,6 +60,7 @@ export class HdImagePack {
     Object.assign(this, {decodeImage, readBytes, onError, timeout});
     let compressed = 0;
     const keys = new Set();
+    const tileKeys = new Set<string>();
     for (const item of manifest.entries) {
       const {sourceSha256, sourceWidth, sourceHeight, region, sha256, file, bytes} = item;
       const encoding = item.sourceEncoding ?? 'png';
@@ -56,7 +80,7 @@ export class HdImagePack {
       keys.add(key);this.sources.set(sourceKey, {width: sourceWidth, height: sourceHeight});
       this.bytes += width * height * 4;compressed += bytes;
       if (this.bytes > maxBytes || compressed > HD_MAX_FILE_BYTES) throw new Error('高清素材包超过内存或下载上限');
-      this.entries.push({key, sourceSha256: sourceKey, atlas: item.atlas === true, width, height, bytes, sha256, offset: compressed - bytes, url: new URL(file, baseUrl).href});
+      this.entries.push({nesTiles:nesCells(item,tileKeys),key, sourceSha256: sourceKey, atlas: item.atlas === true, width, height, bytes, sha256, offset: compressed - bytes, url: new URL(file, baseUrl).href});
       if (item.atlas) this.atlases.set(sourceKey,key);
     }
     this.fillReplacements=validateFillRules(manifest.fillReplacements,manifest.entries);

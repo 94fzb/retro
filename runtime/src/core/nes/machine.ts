@@ -1,6 +1,7 @@
-import { NES } from 'jsnes';
+import {NesHardware} from './hardware';
+import type {NesTileTrace} from './tiles';
 
-import {inspectRom,validateBattery,NES_ENGINE,NES_RATE,NES_WIDTH,NES_HEIGHT} from './rom.js';
+import {inspectRom,validateBattery,NES_ENGINE,NES_WIDTH,NES_HEIGHT} from './rom.js';
 export {inspectRom,validateBattery} from './rom.js';
 
 // JSNES initializes these PPU registers/caches to null before the first draw.
@@ -28,41 +29,39 @@ function validateShape(value: any, reference: any, path = 'state') {
   }
 }
 
-/** Owns the emulated machine only; the Worker owns timing and the page owns storage. */
-type NesHardware = NES & {
-  mmap: {prgRam?: Uint8Array};
-  cpu: {mem: Uint8Array};
-  ppu: {buffer: Uint32Array<ArrayBuffer>};
-};
 export class NesRollbackError extends Error {}
 
+/** The worker schedules this machine. The host owns presentation and storage. */
 export class NesMachine {
-  declare info: { mapper: number; battery: boolean; width: number; height: number; };
-  declare samples: any[];
-  declare nes: NesHardware;
-  declare pixels: Uint32Array<ArrayBuffer>;
-  declare ram: () => Uint8Array;
-  declare lastBattery: unknown[];
+  readonly info: ReturnType<typeof inspectRom>;
+  readonly samples: number[] = [];
+  readonly nes: NesHardware;
+  private lastBattery: number[];
 
   constructor(bytes: Uint8Array<ArrayBuffer>, battery?: Uint8Array | number[] | null) {
     this.info = inspectRom(bytes);
-    this.samples = [];
-    this.nes = new NES({sampleRate:NES_RATE, onFrame:pixels=>{this.pixels=pixels.slice();}, onAudioSample:(l,r)=>this.samples.push(l,r)}) as NesHardware;
-    try { this.nes.loadROM(bytes); } catch (error) { throw new Error(`NES 加载失败（Mapper ${this.info.mapper}）：${(error instanceof Error ? error.message : String(error))}`); }
-    this.ram = () => this.nes.mmap.prgRam || this.nes.cpu.mem.subarray(0x6000,0x8000);
+    try {
+      this.nes = new NesHardware(bytes, (l,r)=>this.samples.push(l,r));
+    } catch (error) {
+      throw new Error(`NES 加载失败（Mapper ${this.info.mapper}）：${error instanceof Error ? error.message : String(error)}`);
+    }
     if (battery != null) this.ram().set(validateBattery(battery,this.ram().length));
     this.lastBattery = Array.from(this.ram());
   }
+  ram(): Uint8Array {
+    return this.nes.mmap.prgRam ?? this.nes.cpu.mem.subarray(0x6000,0x8000);
+  }
   input(key: number, pressed: boolean) {
     const player = key >= 8 ? 2 : 1, button = key % 8;
-    if (Number.isInteger(key) && key >= 0 && key < 16) this.nes[pressed?'buttonDown':'buttonUp'](player,button as Parameters<NES['buttonDown']>[1]);
+    if (Number.isInteger(key) && key >= 0 && key < 16) this.nes.controllers[player][pressed?'buttonDown':'buttonUp'](button);
   }
   release() { for (let key=0;key<16;key++) this.input(key,false); }
-  step() {
-    this.samples.length=0;this.nes.frame();
-    return {rgba:this.frame(), samples:new Float32Array(this.samples), battery:this.batteryChange()};
+  step(trace?: NesTileTrace) {
+    this.samples.length=0;
+    const tiles = this.nes.frame(trace);
+    return {rgba:this.frame(), tiles, samples:new Float32Array(this.samples), battery:this.batteryChange()};
   }
-  frame(pixels=this.pixels) {
+  frame(pixels=this.nes.ppu.buffer) {
     const rgba = new Uint8ClampedArray(NES_WIDTH*NES_HEIGHT*4);
     for(let i=0;i<pixels.length;i++) {
       const pixel=pixels[i],p=i*4;rgba[p]=pixel&255;rgba[p+1]=(pixel>>>8)&255;rgba[p+2]=(pixel>>>16)&255;rgba[p+3]=255;
@@ -72,7 +71,7 @@ export class NesMachine {
   batteryChange() {
     if(!this.info.battery)return null;
     const ram=this.ram();
-    if(ram.every((v: any,i: number)=>v===this.lastBattery[i]))return null;
+    if(ram.every((v,i)=>v===this.lastBattery[i]))return null;
     this.lastBattery=Array.from(ram);return this.lastBattery;
   }
   snapshot() { return {engine:NES_ENGINE,state:JSON.parse(JSON.stringify(this.nes.toJSON()))}; }

@@ -66,17 +66,17 @@ export async function openSoftware(platform: Platform, file: File | undefined, h
   if (audio instanceof NesAudio) {
     const {battery} = await loadNesData('battery',hash) as {battery?: number[]};
     signal.throwIfAborted();
-    const context = canvas.getContext('2d')!;
-    const frame = context.createImageData(width,height);
+    const imagePack = new RemoteHdImagePack(hash,new URL('hd-library/',document.baseURI));
     const core = new NesCore(data=>{
       if (signal.aborted) return;
       if (data.type === 'ready') host.ready(name,hash);
-      if (data.rgba) { frame.data.set(data.rgba); context.putImageData(frame,0,0); }
       if (data.battery) void saveNesData('battery',hash,{battery:data.battery}).catch(error=>host.note(String(error)));
       if (data.type === 'error') host.end(data.message || 'NES 执行失败');
     },audio);
     signal.addEventListener('abort',()=>core.dispose(),{once:true});
-    await core.load(bytes,{width,height,battery});
+    const mode = () => host.settings.getSnapshot().display.imageMode;
+    signal.addEventListener('abort',host.settings.subscribe(()=>core.setImageMode(mode())),{once:true});
+    await core.load(bytes,{width,height,battery,display:{canvas,imagePack,imageMode:mode(),onStatus:host.artStatus}});
     return Object.assign(core,{
       async slotInfo(slot:NesSaveSlot){
         const saved=await loadNesState(hash,slot);
