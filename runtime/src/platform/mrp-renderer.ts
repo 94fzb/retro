@@ -6,7 +6,11 @@ import {displayTexture} from './handset/texture.js';
 import {drawHandsetText} from '../core/handset/font.js';
 import {LcdUiCanvas} from './lcdui-canvas.js';
 const defaultCanvas=(w: number,h: number)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
-const equalBytes=(a: any,b: any)=>a.length===b.length&&a.every((v: any,i: string|number)=>v===b[i]);
+function equalBytes(a:Uint8ClampedArray,b:Uint8ClampedArray){
+  if(a.length!==b.length)return false;
+  for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;
+  return true;
+}
 type BitmapSource = {
   key:string; id:number; canvas:HTMLCanvasElement; rgba:Uint8ClampedArray<ArrayBuffer>;
   hdKey?:string|null;
@@ -78,7 +82,7 @@ export class MrpRenderer {
   async hdIdle(){while(this.pendingHd)await this.pendingHd;}
   source(record: any){
     const {width,height,rgba}=record;let hash=2166136261;
-    for(const b of rgba)hash=Math.imul(hash^b,16777619);
+    for(let i=0;i<rgba.length;i++)hash=Math.imul(hash^rgba[i],16777619);
     const key=width+':'+height+':'+(hash>>>0);
     // Source addresses are mutable in MRP. Cache snapshots by content and compare
     // bytes as well as hashes, so reused guest allocations cannot show stale sprites.
@@ -101,7 +105,22 @@ export class MrpRenderer {
     // each patch immediately before its draw would flatten enhanced lower layers.
     for(let i=this.drawings.length-1;i>=0;i--){
       const {rect:[x,y,w,h],background,mask}=this.drawings[i];
-      for(let yy=0;yy<h;yy++)for(let xx=0;xx<w;xx++){const p=yy*w+xx;if(!mask||mask[p])clean.set(background.subarray(p*4,p*4+4),((y+yy)*frame.width+x+xx)*4);}
+      if(!mask && w===frame.width){
+        clean.set(background,y*frame.width*4);
+        continue;
+      }
+      for(let row=0;row<h;row++){
+        const from=row*w,to=(y+row)*frame.width+x;
+        if(!mask){
+          clean.set(background.subarray(from*4,(from+w)*4),to*4);
+          continue;
+        }
+        for(let col=0;col<w;col++)if(mask[from+col]){
+          const p=(from+col)*4,q=(to+col)*4;
+          clean[q]=background[p];clean[q+1]=background[p+1];
+          clean[q+2]=background[p+2];clean[q+3]=background[p+3];
+        }
+      }
     }
     this.put(this.base,frame.width,frame.height,clean);
     this.assets.clear();const used=new Set();let bytes=0;

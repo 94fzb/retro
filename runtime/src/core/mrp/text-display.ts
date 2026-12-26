@@ -2,8 +2,23 @@
 // Retain drawing calls and confirmed native glyphs without changing guest RGB565 memory.
 import {mrpFont} from '../handset/font.js';
 import {argbFrom565} from '../handset/raster.js';
+// Build packed values through an RGBA byte view so the host byte order
+// never changes the displayed colour. Small patches use the scalar path.
+let palette:Uint32Array<ArrayBuffer>|undefined;
 export function rgb565Rgba(pixels: Uint8Array<ArrayBuffer>,littleEndian=true){
   const rgba=new Uint8ClampedArray(pixels.length*2);
+  if(pixels.length>=2048 && pixels.length%2===0){
+    if(!palette){
+      palette=new Uint32Array(65536);
+      const bytes=new Uint8ClampedArray(palette.buffer);
+      for(let i=0;i<65536;i++)writeRgb565(bytes,i*4,i);
+    }
+    const out=new Uint32Array(rgba.buffer);
+    for(let i=0,j=0;i<pixels.length;i+=2,j++){
+      out[j]=palette[littleEndian?pixels[i]|pixels[i+1]<<8:pixels[i]<<8|pixels[i+1]];
+    }
+    return rgba;
+  }
   for(let i=0,j=0;i<pixels.length;i+=2,j+=4)
     writeRgb565(rgba,j,littleEndian?pixels[i]|pixels[i+1]<<8:pixels[i]<<8|pixels[i+1]);
   return rgba;
@@ -64,11 +79,19 @@ export class MrpDisplayList {
   sync(){
     this.finishGlyph();
     const dirty=this.cpu.dirtyPixels;
-    if(dirty.includes(1))for(const record of this.records){
+    const first=dirty.indexOf(1);
+    if(first<0)return;
+    const last=dirty.lastIndexOf(1);
+    for(const record of this.records){
       const [x,y,w,h]=record.rect;
-      for(let yy=0;yy<h;yy++)for(let xx=0;xx<w;xx++)if(dirty[(y+yy)*this.width+x+xx])this.invalidate(record,yy*w+xx);
+      const top=Math.max(0,Math.floor(first/this.width)-y);
+      const bottom=Math.min(h,Math.floor(last/this.width)-y+1);
+      for(let row=top;row<bottom;row++){
+        const start=(y+row)*this.width+x;
+        for(let col=0;col<w;col++)if(dirty[start+col])this.invalidate(record,row*w+col);
+      }
     }
-    this.records=this.records.filter((r)=>r.remaining>0);dirty.fill(0);
+    this.records=this.records.filter((r)=>r.remaining>0);dirty.fill(0,first,last+1);
   }
   snapshot(){return this.records.map(({remaining,...record})=>({...record,mask:record.mask?.slice()}));}
   prepare(command: any,x: number,y: number,w: number,h: number,before?: any){
@@ -87,7 +110,8 @@ export class MrpDisplayList {
       const previous=this.records[i];if(!intersects(previous.rect,rect))continue;
       if(previous.kind==='text'&&previous.text===command.text&&previous.x===command.x&&previous.y===command.y&&previous.color===command.color&&
           !!previous.advances===!!command.advances&&previous.rect.every((v: number,j: number)=>v===rect[j])){
-        for(let p=0;p<width*height;p++)if(!previous.mask||previous.mask[p])background.set(previous.background.subarray(p*4,p*4+4),p*4);
+        if(!previous.mask)background.set(previous.background);
+        else for(let p=0;p<width*height;p++)if(previous.mask[p])background.set(previous.background.subarray(p*4,p*4+4),p*4);
         this.records.splice(i,1);
       }
       break;
@@ -101,7 +125,8 @@ export class MrpDisplayList {
     if(record.kind==='bitmap'&&!opaque&&!partialAlpha)for(let i=this.records.length-1;i>=0;i--){
       const old=this.records[i];if(!intersects(old.rect,record.rect))continue;
       if(old.kind==='bitmap'&&old.x===record.x&&old.y===record.y&&old.width===record.width&&old.height===record.height&&old.rect.every((v: any,j: number)=>v===record.rect[j])&&String(old.transform)===String(record.transform)&&old.rgba.every((v: any,j: number)=>v===record.rgba[j])){
-        for(let p=0;p<old.rect[2]*old.rect[3];p++)if(!old.mask||old.mask[p])record.background.set(old.background.subarray(p*4,p*4+4),p*4);
+        if(!old.mask)record.background.set(old.background);
+        else for(let p=0;p<old.rect[2]*old.rect[3];p++)if(old.mask[p])record.background.set(old.background.subarray(p*4,p*4+4),p*4);
         this.records.splice(i,1);
       }
       break;
@@ -111,6 +136,7 @@ export class MrpDisplayList {
     if(opaque)for(const old of this.records){
       if(!intersects(old.rect,record.rect))continue;
       const [x,y,w,h]=old.rect,[l,t,rw,rh]=record.rect;
+      if(l<=x&&t<=y&&l+rw>=x+w&&t+rh>=y+h){old.remaining=0;continue;}
       for(let yy=Math.max(y,t);yy<Math.min(y+h,t+rh);yy++)for(let xx=Math.max(x,l);xx<Math.min(x+w,l+rw);xx++)this.invalidate(old,(yy-y)*w+xx-x);
     }
     this.cpu.dirtyPixels.fill(0);this.records=this.records.filter((r)=>r.remaining>0);this.records.push(record);
