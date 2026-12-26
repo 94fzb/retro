@@ -20,9 +20,13 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
   const padPointer=useRef<number|null>(null);
   const waitingForPad=useRef(new Set<number>());
   function emit(key:string,down:boolean) {
-    root.current?.querySelectorAll(`[data-contact="${CSS.escape(key)}"]`).forEach(button=>{
-      button.toggleAttribute('data-pressed',down);
-    });
+    // A host merging its own keyboard shortcuts with these contacts paints the combined state.
+    const node=root.current;
+    if(node && node.dataset.keyFeedback!=='host'){
+      node.querySelectorAll(`[data-contact="${CSS.escape(key)}"]`).forEach(button=>{
+        button.toggleAttribute('data-pressed',down);
+      });
+    }
     handler.current(key,down);
   }
   function press(source:string,key:string) {
@@ -161,23 +165,41 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
   return {bind,pad,startPad,releaseAll};
 }
 
-export function PlayerKeys({profile,bind,gameLayout,pad,gameActions}:{profile:KeyProfile;bind:Bind;gameLayout:boolean;pad:HTMLAttributes<HTMLDivElement>;gameActions?:GameActions}) {
+export function PlayerKeys({profile,bind,gameLayout,pad,gameActions,nesPlayer}:{profile:KeyProfile;bind:Bind;gameLayout:boolean;pad:HTMLAttributes<HTMLDivElement>;gameActions?:GameActions;nesPlayer?:number}) {
   const nes=profile==='nes';
-  const keyCode=(key:string)=>profile==='firmware'?undefined:playerKeyCode(profile,key);
-  const button=(key:string,label=key,caption=label)=><button type="button" key={key} data-contact={key} data-phone-key={keyCode(key)} aria-label={label} {...bind(key)}>
-    {gameLayout?<span className="game-key-face">{caption}</span>:caption}
+  const keyProps=(key:string,label:string)=>{
+    const code=profile==='firmware'?undefined:playerKeyCode(profile,key);
+    return {'data-contact':key,'data-phone-key':nes&&nesPlayer===2&&code!==undefined?code+8:code,
+      'aria-label':nes&&nesPlayer?`${nesPlayer}P ${label}`:label};
+  };
+  const button=(key:string,label=key,caption=label)=><button type="button" key={key} {...keyProps(key,label)} {...bind(key)}>
+    {nes||gameLayout?<span className="game-key-face">{caption}</span>:caption}
   </button>;
-  if(gameLayout){
+  if(nes||gameLayout){
     const arrow=(key:string,label:string,icon:string)=>{
       const {disabled,onClick}=bind(key);
-      return <button type="button" data-contact={key} data-phone-key={keyCode(key)} aria-label={label} disabled={disabled} onClick={onClick}><span className="game-key-face">{icon}</span></button>;
+      return <button type="button" {...keyProps(key,label)} disabled={disabled} onClick={onClick}><span className="game-key-face">{icon}</span></button>;
     };
-    return <div className="player-keys game-controls" role="group" aria-label="游戏手柄">
-      <div className="game-steering" {...pad}>
-        <div className="game-dpad" role="group" aria-label="十字方向键">
-          {arrow('ArrowUp','上','▲')}{arrow('ArrowLeft','左','◀')}{arrow('ArrowRight','右','▶')}{arrow('ArrowDown','下','▼')}
+    const steering=<div className="game-steering" {...pad}>
+      <div className="game-dpad" role="group" aria-label="十字方向键">
+        {arrow('ArrowUp','上','▲')}{arrow('ArrowLeft','左','◀')}{arrow('ArrowRight','右','▶')}{arrow('ArrowDown','下','▼')}
+      </div>
+    </div>;
+    if(nes)return <div className="player-keys game-controls nes-pad" role="group" aria-label="NES 手柄">
+      <div className="nes-case">
+        {steering}
+        <div className="nes-switches">
+          {button('Select',nesPlayer?'选择':'Select','SELECT')}
+          {button('Start',nesPlayer?'开始':'Start','START')}
+        </div>
+        <div className="nes-fire">
+          <span className="nes-channel" aria-hidden="true">{nesPlayer===2?'Ⅱ':'Ⅰ'}</span>
+          {button('B')}{button('A')}
         </div>
       </div>
+    </div>;
+    return <div className="player-keys game-controls" role="group" aria-label="游戏手柄">
+      {steering}
       <div className="game-actions">
         {button('SoftLeft','左软键')}{button('SoftRight','右软键')}
         <div className="game-face-buttons">
@@ -187,14 +209,13 @@ export function PlayerKeys({profile,bind,gameLayout,pad,gameActions}:{profile:Ke
       </div>
     </div>;
   }
-  return <div className="player-keys" aria-label={nes?'NES 手柄':'手机键盘'}>
+  return <div className="player-keys" aria-label="手机键盘">
     <div className="navigation-keys">
-      {!nes&&button('SoftLeft','左软键')}{button('ArrowUp','上','▲')}{!nes&&button('SoftRight','右软键')}
-      {button('ArrowLeft','左','◀')}{!nes&&button('Enter','中键','OK')}{button('ArrowRight','右','▶')}
-      {!nes&&button('Call','接听')}{button('ArrowDown','下','▼')}{profile==='firmware'&&button('EndCall','挂断')}
+      {button('SoftLeft','左软键')}{button('ArrowUp','上','▲')}{button('SoftRight','右软键')}
+      {button('ArrowLeft','左','◀')}{button('Enter','中键','OK')}{button('ArrowRight','右','▶')}
+      {button('Call','接听')}{button('ArrowDown','下','▼')}{profile==='firmware'&&button('EndCall','挂断')}
     </div>
-    {nes?<div className="nes-actions">{['B','A','Select','Start'].map(key=>button(key))}</div>:
-      <div className="number-keys">{Array.from('123456789*0#',key=>button(key))}</div>}
+    <div className="number-keys">{Array.from('123456789*0#',key=>button(key))}</div>
     {profile==='firmware'&&<div className="side-keys">
       {button('Previous','上一曲','⏮')}{button('PlayPause','播放或暂停','⏯')}{button('Next','下一曲','⏭')}
       {button('VolumeDown','音量减','音量−')}{button('VolumeUp','音量加','音量+')}
