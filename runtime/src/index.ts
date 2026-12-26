@@ -1,6 +1,7 @@
 export {J2meCore, type RuntimeMessage, type RingtoneResource, type Midlet, type MidpViewport, type PhoneFiles} from './platform/j2me';
 export {MrpCore, type MrpMessage} from './platform/mrp';
-export {NesCore, type NesSnapshot} from './platform/nes';
+export {NesRenderer, type NesDisplay} from './platform/nes-renderer';
+export {NesCore, type NesSnapshot, type NesMessage} from './platform/nes';
 export {NesAudio} from './platform/nes-audio';
 export {AudioEngine} from './platform/audio';
 export {Renderer} from './platform/renderer';

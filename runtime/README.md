@@ -89,3 +89,5 @@ settingsButton.onclick = () => player.settings.open('display');
 此例中的 `mountRuntime` 来自 ZrLog 插件，`openHostPanel` 由宿主实现。省略 `onOpen` 时由默认面板响应打开请求。Java 与 MRP 在运行时应用显示和声音偏好，默认分辨率在下次启动生效。
 
 `phoneResolutions.j2me` 和 `phoneResolutions.mrp` 列出两类软件可选的逻辑分辨率，包含 128×160、176×208、176×220、240×320。选项代表可配置的画布大小，旧软件可能自行假设固定尺寸。Java 机型可通过 `settings.update('j2me',{profile:'nokia'})` 显式选择，使用 `auto` 恢复自动判断。
+
+NES 主机可直接将 Canvas 和素材包传给 `NesCore.load`。参见[高清图块与存档兼容](docs/nes-hd.md)。

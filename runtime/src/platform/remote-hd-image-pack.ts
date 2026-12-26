@@ -38,8 +38,15 @@ async function readBytes(response: Response, signal: AbortSignal, onProgress: No
   return bytes;
 }
 
-/** Hosts select the same-origin library or relay. Each game is matched by its exact JAR hash. */
+/** Hosts select the same-origin library or relay. Match the exact game file hash. */
 export class RemoteHdImagePack {
+  async nesAtlases(): Promise<{keys: (string | null)[]; source: ImageBitmap; factor: number}[]> {
+    if (!await this.preload() || !this.pack) return [];
+    const pack = this.pack;
+    const entries = pack.entries.filter(e => e.nesTiles);
+    if (!entries.length || !await pack.load(new Set(entries.map(e => e.sourceSha256))) || this.disposed) return [];
+    return entries.map(e => ({keys:e.nesTiles, source:pack.textures.get(e.key).source, factor:pack.factor}));
+  }
   // Send only explicitly tagged, full texture maps to the M3G worker.
   async m3gTextures(): Promise<import('../core/j2me/m3g-texture').M3gTextures> {
     const pack=this.pack;

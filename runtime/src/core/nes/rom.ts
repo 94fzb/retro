@@ -1,3 +1,4 @@
+// Existing save schema identifier, independent of the active renderer.
 export const NES_ENGINE = 'jsnes-2.1.0';
 export const NES_WIDTH = 256, NES_HEIGHT = 240, NES_RATE = 48000;
 export const MAX_NES_BYTES = 16 * 1024 * 1024;

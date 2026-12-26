@@ -50,7 +50,6 @@
   },
   "dependencies": {
     "fatfs-wasm": "4.0.0",
-    "jsnes": "2.1.0",
     "node-forge": "1.4.4",
     "saxes": "6.0.0",
     "xbr-js": "2.0.1"

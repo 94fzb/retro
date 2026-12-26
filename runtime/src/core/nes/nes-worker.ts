@@ -1,9 +1,11 @@
 /// <reference lib="webworker" />
 import { NesMachine, NesRollbackError } from './machine.js';
 import { NES_ENGINE } from './rom.js';
+import {NesTileTrace} from './tiles';
 const worker = self as unknown as DedicatedWorkerGlobalScope;
 let machine: NesMachine, timer: ReturnType<typeof setInterval>|undefined, running=false, next=0;
 let fastForward=false;
+let trace: NesTileTrace | undefined;
 function pause(){running=false;clearTimeout(timer);machine?.release();}
 function fail(error: any,requestId?: number){pause();worker.postMessage({type:'error',message:error.message||String(error),requestId});}
 function rejectRequest(requestId:number,error:unknown){
@@ -17,9 +19,11 @@ function tick(){
       const {battery}=machine.step();
       if(battery)worker.postMessage({type:'battery',battery});
     }
-    const {rgba,samples,battery}=machine.step();
-    if(fastForward)worker.postMessage({type:'frame',rgba},[rgba.buffer]);
-    else worker.postMessage({type:'frame',rgba,samples},[rgba.buffer,samples.buffer]);
+    const {rgba,samples,battery,tiles}=machine.step(trace);
+    const transfer: Transferable[] = [rgba.buffer];
+    if (tiles) transfer.push(tiles.buffer);
+    if (!fastForward) transfer.push(samples.buffer);
+    worker.postMessage({type:'frame',rgba,...(tiles && {tiles}),...(!fastForward && {samples})},transfer);
     if(battery)worker.postMessage({type:'battery',battery});
     next+=1000/60;
     if(performance.now()-next>100)next=performance.now();
@@ -30,7 +34,8 @@ function resume(){if(!machine||running)return;running=true;next=performance.now(
 worker.onmessage=({data})=>{
   try{
     switch(data.type){
-      case 'load':pause();fastForward=false;machine=new NesMachine(data.bytes,data.battery);worker.postMessage({type:'ready',info:machine.info,engine:NES_ENGINE});resume();break;
+      case 'load':pause();fastForward=false;trace=undefined;machine=new NesMachine(data.bytes,data.battery);worker.postMessage({type:'ready',info:machine.info,engine:NES_ENGINE});resume();break;
+      case 'tiles':trace=data.keys.length ? new NesTileTrace(data.keys) : undefined;break;
       case 'fastForward':fastForward=data.enabled===true;break;
       case 'pause':pause();break;
       case 'resume':resume();break;
@@ -48,7 +53,7 @@ worker.onmessage=({data})=>{
           rejectRequest(data.requestId,error);
           break;
         }
-        const rgba=machine.frame(machine.nes.ppu.buffer);worker.postMessage({type:'restoredFrame',rgba},[rgba.buffer]);
+        const rgba=machine.frame();worker.postMessage({type:'restoredFrame',rgba},[rgba.buffer]);
         const battery=machine.batteryChange();if(battery)worker.postMessage({type:'battery',battery});
         worker.postMessage({type:'result',requestId:data.requestId});break;
       }

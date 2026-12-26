@@ -39,7 +39,11 @@ export function DisplaySettings({controls}:{controls?:PlayerDisplayControls}){
 export function PlayerSettings({settings,platform}:{settings:RuntimeSettingsStore;platform:Platform}) {
   const {display,audio,j2me}=useSyncExternalStore(settings.subscribe,settings.getSnapshot);
   return <Form layout="vertical" component="div" className="settings-form">
-    {platform!=='nes'&&<>
+    {platform==='nes'?<Form.Item label="图片效果" htmlFor="image-mode" extra="按卡带版本匹配高清素材，未匹配的图块保留原始像素。">
+      <Select<'original'|'hd'> id="image-mode" value={display.imageMode==='hd'?'hd':'original'}
+        options={[{value:'original',label:'原始像素'},{value:'hd',label:'高清素材优先'}]}
+        onChange={imageMode=>settings.update('display',{imageMode})}/>
+    </Form.Item>:<>
       <Form.Item label="下次启动分辨率" htmlFor="resolution">
         <HandsetResolution id="resolution" settings={settings}/>
       </Form.Item>

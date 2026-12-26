@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {NES} from 'jsnes';
+import {NesHardware} from '../src/core/nes/hardware.js';
 import {NesMachine} from '../src/core/nes/machine.js';
 import {NesCore, type NesMessage} from '../src/platform/nes.js';
 import {NesAudio} from '../src/platform/nes-audio.js';
@@ -45,8 +45,8 @@ test('NES save errors reject one request without ending or resuming the game',as
   t.mock.timers.tick(50);
   assert.equal(frameCount(),paused);
   assert.deepEqual(await core.snapshot(),progress);
-  const fromJSON=NES.prototype.fromJSON;
-  t.mock.method(NES.prototype,'fromJSON',function(this:NES,state){
+  const fromJSON=NesHardware.prototype.fromJSON;
+  t.mock.method(NesHardware.prototype,'fromJSON',function(this:NesHardware,state){
     fromJSON.call(this,state);
     throw Error('restore interrupted');
   },{times:1});
@@ -76,7 +76,7 @@ test('NES save errors reject one request without ending or resuming the game',as
   assert.equal(push.mock.callCount(),played+1);
 
   // A failed rollback leaves no trustworthy machine state and remains fatal.
-  t.mock.method(NES.prototype,'fromJSON',()=>{throw Error('rollback failed');});
+  t.mock.method(NesHardware.prototype,'fromJSON',()=>{throw Error('rollback failed');});
   await assert.rejects(core.restore(saved),/无法恢复/);
   assert.equal(events.at(-1),'error');
   await assert.rejects(core.snapshot(),/尚未运行/);
