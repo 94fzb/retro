@@ -46,9 +46,9 @@ export class MrpFiles {
   declare mounted: Map<any, any>;
   declare next: number;
   declare cwd: string;
-  private resourceDirectory?: string;
+  private readonly resourceDirectories = new Set<string>();
   private get directories() {
-    return this.resourceDirectory ? [...this.data.directories, this.resourceDirectory] : this.data.directories;
+    return this.resourceDirectories.size ? [...this.data.directories, ...this.resourceDirectories] : this.data.directories;
   }
 
   constructor(saved: any,store: MrpFiles['store']=async()=>{},log: MrpFiles['log']=()=>{}){this.data=validateMrpSave(saved);this.store=store;this.log=log;this.handles=new Map();this.searches=new Map();this.mounted=new Map();this.next=1;this.cwd='';}
@@ -93,10 +93,17 @@ export class MrpFiles {
   findStop(id: number){return this.searches.delete(id)?0:-1;}
   mount(name: string,bytes: Uint8Array<ArrayBuffer>){name=mrpPath(name);if(!name||this.directories.includes(name))throw new Error("MRP 挂载路径无效");this.mounted.set(name,new Uint8Array(bytes));}
   mountResource({folder, name, bytes}: SplitPak) {
-    if (this.resourceDirectory || !/^[a-z0-9_-]{1,8}$/i.test(folder) || !/^[a-z0-9_-]{1,8}\.pak$/i.test(name) ||
-        !bytes.length || bytes.length > MAX_FILE || mrpPath(folder) !== folder) return false;
+    if (!/^[a-z0-9_-]{1,8}$/i.test(folder) || !/^[a-z0-9_-]{1,8}\.pak$/i.test(name) ||
+        mrpPath(folder) !== folder) return false;
+    return this.mountReadOnly(folder,name,bytes);
+  }
+  mountSmsPlugin(bytes: Uint8Array<ArrayBuffer>) {
+    return this.mountReadOnly('plugins','netpay.mrp',bytes);
+  }
+  private mountReadOnly(folder: string, name: string, bytes: Uint8Array<ArrayBuffer>) {
+    if (!bytes.length || bytes.length > MAX_FILE) return false;
     const same = (a: string, b: string) => a.replace(/[A-Z]/g, c => c.toLowerCase()) === b.toLowerCase();
-    const dirs = this.data.directories.filter(d => same(d, folder));
+    const dirs = this.directories.filter(d => same(d, folder));
     if (dirs.length > 1) return false;
     const target = (dirs[0] ?? folder) + '/' + name;
     // Existing saves, directories and mounted files always win, including
@@ -104,18 +111,18 @@ export class MrpFiles {
     if ([...Object.keys(this.data.files), ...this.mounted.keys()].some(x => same(x, folder) || same(x, target)) ||
         this.data.directories.some(x => same(x, target))) return false;
     this.mount(target, bytes);
-    if (!dirs.length) this.resourceDirectory = folder;
+    if (!dirs.length) this.resourceDirectories.add(folder);
     return true;
   }
   async commit(next: any){
     try{
       // Materialize a virtual parent only when a real save needs it. The
       // archive itself never enters the save, even on unrelated writes.
-      const dir=this.resourceDirectory;
-      if(dir && [...next.directories,...Object.keys(next.files)].some(x=>x.startsWith(dir+'/')))
-        next={...next,directories:[...next.directories,dir]};
+      const materialized = [...this.resourceDirectories].filter(dir =>
+        [...next.directories,...Object.keys(next.files)].some(x=>x.startsWith(dir+'/')));
+      if(materialized.length)next={...next,directories:[...next.directories,...materialized]};
       const valid=validateMrpSave(next);await this.store(valid);this.data=valid;
-      if(dir && valid.directories.includes(dir))this.resourceDirectory=undefined;
+      for(const dir of materialized)this.resourceDirectories.delete(dir);
       return true;
     }
     catch(e){this.log('MRP 文件保存失败：'+((e instanceof Error ? e.message : String(e))||e));return false;}

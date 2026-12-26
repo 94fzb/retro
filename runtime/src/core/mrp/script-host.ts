@@ -9,6 +9,10 @@ import {mrpPath} from './files.js';
 import type {ScriptContext} from './script.js';
 import type {MrpVM} from './vm.js';
 type ScriptFunction = (this: ScriptContext, ...args: any[]) => any;
+// Mythroad's _strCom(501) is a Base64 byte-string encoder with a different
+// alphabet. Some scripts use it to prepare the body before phone.sendSms.
+const base64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const mrBase64 = 'abcdefgDijkABChEFGHIJKLMNOPQRSTUVWXYZ0123456789lmnopqrstuvw/yz+x';
 export function createMrScript(vm: MrpVM): MrScript{
   const cpu=vm.cpu,pinned=new Map(),scripts=new Map();
   const loadScript=(name: string)=>{name=mrpPath(name);if(scripts.has(name))return scripts.get(name);const bytes=vm.package.files.get(name);if(!bytes)throw new Error('MRP 脚本文件不存在：'+name);const fn={proto:readMrScript(bytes),up:[]};scripts.set(name,fn);return fn;};
@@ -79,7 +83,10 @@ export function createMrScript(vm: MrpVM): MrScript{
     TestCom:command,
     GetSysInfo:info,
     c2u:toUnicode, charToUnicode:toUnicode,
-    phone:new Map<string,ScriptFunction>([['getNetID',()=>vm.network.enabled?0:3]]),
+    phone:new Map<string,ScriptFunction>([
+      ['getNetID',()=>vm.network.enabled?0:3],
+      ['sendSms',(number,content,flags)=>vm.sms.script(number,content,flags)],
+    ]),
     sys:new Map<string,ScriptFunction>([['info',info],['getInfo',info],['getFileInfo',fileInfo],['getfileinfo',fileInfo],['mkdir',(name:string)=>vm.files.mkdir(name)]]),
     GetNetworkID:()=>vm.network.enabled?0:3,
     TimerStop:(id: number)=>{vm.scriptTimers?.delete(id);return 0;},
@@ -90,7 +97,12 @@ export function createMrScript(vm: MrpVM): MrScript{
     },
     print:(...args: any[])=>{vm.log(args.join(' '));return [];},
     Exit:()=>{vm.stop();vm.host.exited?.({reason:'script_exit',status:0});return [];},
-    _strCom:async(code: string|number,input: string | Map<number, number>,param=0,length: number)=>{
+    _strCom:async function(this: ScriptContext,code: string|number,input: string | Map<number, number>,param=0,length: number){
+      if(code===501){
+        if(typeof input!=='string' || input.length>65536)throw new Error('MRP 编码参数无效');
+        this.spend(100+input.length);
+        return btoa(input).replace(/[^=]/g, c=>mrBase64[base64.indexOf(c)]);
+      }
       if(code===601){if(typeof input!=='string')throw new Error('MRP 文件名无效');const bytes=vm.package.files.get(input.split("\0",1)[0]);return bytes?binaryString(bytes):null;}
       if(code===600){if(input!=='*'+vm.filename)throw new Error('MRP 未支持的跨包读取：'+input);if(!Number.isInteger(param)||!Number.isInteger(length)||param<0||length<0||param>vm.packageBytes.length-length)throw new Error('MRP 包读取越界');return binaryString(vm.packageBytes.subarray(param,param+length));}
       if(code===800){

@@ -10,6 +10,8 @@ import {ArmCpu,RAM_BASE,TRAP_BASE} from './cpu.js';
 import {readMrp,readMrpRamResources} from './package.js';
 import {MrpRom} from './rom.js';
 import {readSplitPak} from './split-pak.js';
+import {MR_SMS_RESULT,MrpSms} from './sms.js';
+import {makeSmsPlugin,needsSmsPlugin} from './sms-plugin.js';
 import {mapCmapLiterals} from './cmap-literals.js';
 import {mrpScreen,MrpScreenProbe} from './screen.js';
 import {Heap} from './heap.js';
@@ -79,6 +81,7 @@ export class MrpVM {
   declare audioSerial: number;
   declare recent: any[];
   declare network: MrpNetwork;
+  readonly sms = new MrpSms();
   declare nextEditorId: number;
   declare editors: MrpEditors;
   declare filename: string;
@@ -286,6 +289,9 @@ export class MrpVM {
     this.files=new MrpFiles(stores,(data: any)=>this.host.store?.(data),(message: string)=>this.log(message));
     this.files.mount(this.filename,bytes);
     if(pak&&this.files.mountResource(pak))this.log('MRP 只读分块资源：'+pak.folder+'/'+pak.name);
+    if(needsSmsPlugin(this.package.files,this.package.duplicates) &&
+       this.files.mountSmsPlugin(makeSmsPlugin(this.cpu.littleEndian)))
+      this.log('MRP 已挂载本地模拟短信插件，不会发送真实短信');
     if(script){
       this.script=createMrScript(this);
       await this.script.run(script);
@@ -333,7 +339,7 @@ export class MrpVM {
     if(this.cpu.busy)throw new Error('MRP 不能在原生回调中重启');
     for(const id of [1,2,3])this.host.audio?.({action:'close',id,serial:++this.audioSerial});
     this.wap?.close();
-    this.network.close();this.editors.clear();
+    this.network.close();this.sms.stop();this.editors.clear();
     this.cancelVibration();
     const {host,width,height,clock,audioSerial,nextEditorId,vibrationEnabled}=this,stores=this.files.data,depth=(this.restartDepth||0)+1;
     const cpu=new ArmCpu({exports:this.cpu.exports},this.cpu.size);
@@ -426,6 +432,12 @@ export class MrpVM {
     if(now!==undefined&&now>this.clock)this.clock=now;
     this.wap?.tick(this);
     const network=this.network;
+    // One requested result per tick, after the sending callback has returned.
+    // A handler may enqueue another SMS, exit or start a different package.
+    if(this.sms.takeResult()){
+      await this.guestEvent(MR_SMS_RESULT,0,0);
+      if(network!==this.network||this.stopped)return;
+    }
     for(const cb of network.callbacks.splice(0)){
       if(network!==this.network||this.stopped)return;
       if(cb.generation!==network.generation)continue;
@@ -489,6 +501,7 @@ export class MrpVM {
     this.scriptTimers?.clear();
     this.wap?.close();this.wap=undefined;
     this.network.close();
+    this.sms.stop();
     this.editors.clear();
     if(this.statePointer)this.cpu.u32(this.statePointer,4);
     this.stopped=true;
@@ -823,7 +836,8 @@ export class MrpVM {
       case 0xe0:return this.shake(0);
       case 0xe4:{if(p>2){this.log('MRP 暂不支持此声音格式：'+p);return -1;}const id=p+1,serial=++this.audioSerial,bytes=c.read(q,r).slice();this.host.audio?.({action:'create',id,serial,type:['audio/midi','audio/x-wav','audio/mpeg'][p],bytes});this.host.audio?.({action:'start',id,serial,position:0,loops:s?-1:1});return 0;}
       case 0xe8:this.host.audio?.({action:'close',id:p+1,serial:++this.audioSerial});return 0;
-      case 0xec:case 0xf0:return -1;
+      case 0xec:return this.sms.native(c,p,q,r);
+      case 0xf0:return -1;
       case 0xf8:{
         if(!this.host.http||!this.host.text){this.log('本站未启用 MRP 网页预览');return -1;}
         if(this.wap||this.editors.active||this.paused||this.stopped)return -1;
