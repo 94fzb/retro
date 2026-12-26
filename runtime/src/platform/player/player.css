@@ -145,14 +145,13 @@
 }
 .retro-player[data-appearance=keypad] .stage>[role=group],.retro-player[data-appearance=keypad] .stage>[role=group]>div{display:contents}
 
-/* Keypad & NES controller */
+/* Keypad */
 :where(.retro-player) .player-keys{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:.75rem;width:min(100%,26rem);margin:.85rem auto 0}
-:where(.retro-player) .navigation-keys,:where(.retro-player) .number-keys,:where(.retro-player) .nes-actions,:where(.retro-player) .side-keys{display:grid;gap:.3rem;grid-template-columns:repeat(3,minmax(0,1fr))}
+:where(.retro-player) .navigation-keys,:where(.retro-player) .number-keys,:where(.retro-player) .side-keys{display:grid;gap:.3rem;grid-template-columns:repeat(3,minmax(0,1fr))}
 :where(.retro-player) .navigation-keys{grid-template-areas:"soft-left up soft-right" "left center right" "call down end"}
 :where(.retro-player) [data-contact=SoftLeft]{grid-area:soft-left}:where(.retro-player) [data-contact=SoftRight]{grid-area:soft-right}
-:where(.retro-player) [data-contact=ArrowUp]{grid-area:up}:where(.retro-player) [data-contact=ArrowDown]{grid-area:down}:where(.retro-player) [data-contact=ArrowLeft]{grid-area:left}:where(.retro-player) [data-contact=ArrowRight]{grid-area:right}
+:where(.retro-player,.nes-pad) [data-contact=ArrowUp]{grid-area:up}:where(.retro-player,.nes-pad) [data-contact=ArrowDown]{grid-area:down}:where(.retro-player,.nes-pad) [data-contact=ArrowLeft]{grid-area:left}:where(.retro-player,.nes-pad) [data-contact=ArrowRight]{grid-area:right}
 :where(.retro-player) [data-contact=Enter]{grid-area:center}:where(.retro-player) [data-contact=Call]{grid-area:call}:where(.retro-player) [data-contact=EndCall]{grid-area:end}
-:where(.retro-player) .nes-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
 :where(.retro-player) .side-keys{grid-column:1/-1;grid-template-columns:repeat(5,minmax(0,1fr))}
 :where(.retro-player) .player-keys button{
   padding:.25rem .15rem;min-height:2.55rem;
@@ -161,16 +160,9 @@
   font-size:.84rem;font-weight:560;touch-action:none;user-select:none;
   box-shadow:inset 0 1px 0 #ffffff14,0 2px 0 #090d16;
 }
-:where(.retro-player) .nes-actions :is([data-contact=A],[data-contact=B]){
-  background:linear-gradient(180deg,#c94a4a,#9b3334);
-  border-color:#d86868;border-radius:2rem;color:#fff;font-weight:700;
-}
 :where(.retro-player) .player-keys:not(.game-controls) button:is(:active,[data-pressed]){
   background:var(--player-key-active);border-color:#748bff;
   box-shadow:inset 0 1px 2px #00000044;transform:translateY(1px);
-}
-:where(.retro-player) .nes-actions button:is([data-contact=A],[data-contact=B]):is(:active,[data-pressed]){
-  background:#de5c5c;border-color:#f28f8f;
 }
 
 /* Fullscreen modes */
@@ -194,22 +186,20 @@ html:has(.retro-player[data-mode=page]){overflow:hidden}
 .retro-player:not([data-mode=off]) .device canvas.lcd-display{position:absolute;bottom:0;left:0}
 .retro-player:not([data-mode=off]) .device form{position:absolute;inset:0;background:#fff;padding:.75rem;overflow:auto}
 .retro-player:not([data-mode=off]) .player-keys{grid-area:keys;align-self:center;margin:0 auto}
-.retro-player:not([data-mode=off]) .player-keys button{min-height:clamp(2.5rem,6dvh,3.25rem)}
+.retro-player:not([data-mode=off]) .player-keys:where(:not(.nes-pad)) button{min-height:clamp(2.5rem,6dvh,3.25rem)}
 @media(orientation:landscape) and (min-width:520px){
   .retro-player:not([data-mode=off]){grid-template:"header header" auto "stage keys" minmax(0,1fr) / minmax(0,1fr) clamp(12rem,32vw,24rem)}
   .retro-player:not([data-mode=off]) .player-keys{grid-template-columns:1fr;max-width:18rem}
-  .retro-player:not([data-mode=off]) .nes-actions{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 @media(orientation:landscape) and (min-width:520px) and (max-height:520px){
   .retro-player:not([data-mode=off]){grid-template-columns:minmax(0,1fr) clamp(17rem,47vw,25rem)}
   .retro-player:not([data-mode=off]) .player-keys{grid-template-columns:1fr 1fr;max-width:none}
-  .retro-player:not([data-mode=off]) .nes-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 
 .retro-player[data-layout=touch]{
   grid-template:"header" auto "stage" minmax(0,1fr) / minmax(0,1fr);
 }
-.retro-player[data-layout=game]{
+.retro-player[data-layout=game]:where(:not([data-profile=nes])){
   -webkit-tap-highlight-color:transparent;
   --toolbar-height:2.5rem;
   --confirm-size:clamp(3rem,8dvh,4.75rem);
@@ -228,21 +218,21 @@ html:has(.retro-player[data-mode=page]){overflow:hidden}
 .retro-player[data-layout=game] .stage{border-radius:0}
 /* The skin's transparent side switches must not intercept the fullscreen D-pad. */
 .retro-player[data-layout=game] .nokia5310 > :not(.nokia5310-lcd){display:none!important}
-.retro-player[data-layout=game] header{
+.retro-player[data-layout=game]:where(:not([data-profile=nes])) header{
   align-self:start;justify-self:center;justify-content:center;flex-wrap:wrap;
   align-content:center;min-height:var(--toolbar-height);gap:.25rem;max-width:100%;
   border-bottom:0;padding-bottom:0;
 }
-.retro-player[data-layout=game] header>:is(strong,span,.control-help){display:none}
-.retro-player[data-layout=game] .player-toolbar-actions{margin-left:0;gap:.25rem}
-.retro-player[data-layout=game] header :is(button,select){padding-inline:.45rem;min-height:1.9rem}
-.retro-player[data-layout=game] .game-controls{display:contents}
+.retro-player[data-layout=game]:where(:not([data-profile=nes])) header>:is(strong,span,.control-help){display:none}
+.retro-player[data-layout=game]:where(:not([data-profile=nes])) .player-toolbar-actions{margin-left:0;gap:.25rem}
+.retro-player[data-layout=game]:where(:not([data-profile=nes])) header :is(button,select){padding-inline:.45rem;min-height:1.9rem}
+.retro-player[data-layout=game] .game-controls:not(.nes-pad){display:contents}
 .retro-player[data-layout=game] .game-actions button:not([data-contact=Enter]){min-height:2.5rem}
-:where(.retro-player) .game-steering{
+:where(.retro-player,.nes-pad) .game-steering{
   grid-area:directions;display:grid;place-items:center;grid-template:minmax(0,1fr) / minmax(0,1fr);
   min-width:0;min-height:0;touch-action:none;user-select:none;
 }
-:where(.retro-player) .game-dpad{
+:where(.retro-player,.nes-pad) .game-dpad{
   --pitch:0deg;--roll:0deg;
   width:var(--pad-size);aspect-ratio:1;display:grid;position:relative;isolation:isolate;
   grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
@@ -251,11 +241,11 @@ html:has(.retro-player[data-mode=page]){overflow:hidden}
   background:radial-gradient(circle,#1e273d 48%,#111625 72%);
   box-shadow:inset 0 2px 5px #070a12,0 1px 0 #3f4e73;
 }
-:where(.retro-player) .game-dpad:has([data-contact=ArrowUp][data-pressed]){--pitch:7deg}
-:where(.retro-player) .game-dpad:has([data-contact=ArrowDown][data-pressed]){--pitch:-7deg}
-:where(.retro-player) .game-dpad:has([data-contact=ArrowLeft][data-pressed]){--roll:-7deg}
-:where(.retro-player) .game-dpad:has([data-contact=ArrowRight][data-pressed]){--roll:7deg}
-:where(.retro-player) .game-dpad::before{
+:where(.retro-player,.nes-pad) .game-dpad:has([data-contact=ArrowUp][data-pressed]){--pitch:7deg}
+:where(.retro-player,.nes-pad) .game-dpad:has([data-contact=ArrowDown][data-pressed]){--pitch:-7deg}
+:where(.retro-player,.nes-pad) .game-dpad:has([data-contact=ArrowLeft][data-pressed]){--roll:-7deg}
+:where(.retro-player,.nes-pad) .game-dpad:has([data-contact=ArrowRight][data-pressed]){--roll:7deg}
+:where(.retro-player,.nes-pad) .game-dpad::before{
   content:"";position:absolute;inset:4%;z-index:-1;pointer-events:none;border-radius:12%;
   background:radial-gradient(circle at center,#202a42 0%,#3d4e75 10%,transparent 12%),linear-gradient(150deg,#52638b,#334263 55%,#232e47);
   clip-path:polygon(33% 0,67% 0,67% 33%,100% 33%,100% 67%,67% 67%,67% 100%,33% 100%,33% 67%,0 67%,0 33%,33% 33%);
@@ -265,8 +255,8 @@ html:has(.retro-player[data-mode=page]){overflow:hidden}
 .retro-player[data-layout=game] .game-dpad button{
   min-height:0;padding:0;border:0;background:transparent;color:#d6e0f5;font-size:1rem;box-shadow:none;
 }
-:where(.retro-player) .game-dpad .game-key-face{display:inline-block;text-shadow:0 1px 2px #090d16;transition:transform 65ms ease-out}
-:where(.retro-player) .game-dpad [data-pressed] .game-key-face{transform:translateY(2px) scale(.94);color:#fff;text-shadow:0 0 8px #99afff}
+:where(.retro-player,.nes-pad) .game-dpad .game-key-face{display:inline-block;text-shadow:0 1px 2px #090d16;transition:transform 65ms ease-out}
+:where(.retro-player,.nes-pad) .game-dpad [data-pressed] .game-key-face{transform:translateY(2px) scale(.94);color:#fff;text-shadow:0 0 8px #99afff}
 :where(.retro-player) .game-actions{
   grid-area:actions;justify-self:center;align-self:end;width:min(13rem,calc(100% - .75rem));
   padding-bottom:.35rem;display:grid;align-items:center;gap:.4rem;
@@ -297,11 +287,11 @@ html:has(.retro-player[data-mode=page]){overflow:hidden}
   filter:brightness(1.12);transition-duration:0s;
 }
 @media(prefers-reduced-motion:reduce){
-  :where(.retro-player) .game-dpad::before,:where(.retro-player) .game-controls .game-key-face{transition:none;transform:none}
-  :where(.retro-player) .game-controls [data-pressed] .game-key-face{transform:none}
+  :where(.retro-player,.nes-pad) .game-dpad::before,:is(.retro-player .game-controls,.nes-pad) .game-key-face{transition:none;transform:none}
+  :is(.retro-player .game-controls,.nes-pad) [data-pressed] .game-key-face{transform:none}
 }
 @media(orientation:landscape){
-  .retro-player[data-layout=game]{
+  .retro-player[data-layout=game]:where(:not([data-profile=nes])){
     --min-wing:min(7.5rem,24dvw);
     --screen-width:min(calc(var(--usable-height) * var(--lcd-ratio)),calc(100% - 2 * var(--min-wing)));
     --pad-size:min(14rem,calc(100% - 1rem),55dvh);
@@ -310,6 +300,6 @@ html:has(.retro-player[data-mode=page]){overflow:hidden}
     grid-template-columns:minmax(0,1fr) var(--screen-width) minmax(0,1fr);
     grid-template-rows:auto minmax(0,1fr);
   }
-  .retro-player[data-layout=game] header{padding:.5rem .25rem}
+  .retro-player[data-layout=game]:where(:not([data-profile=nes])) header{padding:.5rem .25rem}
   :where(.retro-player) .game-actions{margin-bottom:min(9dvh,3rem);row-gap:min(5dvh,1.25rem)}
 }

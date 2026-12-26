@@ -77,10 +77,10 @@ export function PlayerSettings({settings,platform}:{settings:RuntimeSettingsStor
       </Flex>
       <Divider className="settings-divider"/>
     </>}
-    {platform==='java'&&typeof navigator.vibrate==='function'&&
+    {platform!=='mrp'&&typeof navigator.vibrate==='function'&&
       <Flex className="switch-row" justify="space-between" align="center">
         <div className="switch-copy">
-          <label htmlFor="game-key-vibration">全屏游戏按键振动</label>
+          <label htmlFor="game-key-vibration">游戏按键振动</label>
           <span>触屏按下方向键或动作键时提供短促触觉反馈</span>
         </div>
         <Switch id="game-key-vibration" checked={j2me.gameKeyVibration!==false}

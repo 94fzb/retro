@@ -5,6 +5,7 @@ import {PlayerKeys,useKeyContacts} from './Controls';
 import {keyHints as keyboardHints,usePlayerKeyboard,type PlayerKeyboard} from './keyboard';
 import {gameActionsForJar,type GameActions,type KeyProfile} from './profiles';
 import './player.css';
+import './nes-pad.css';
 
 export type HandsetAppearance = 'mtk' | '5310' | '5310-blue' | 'keypad';
 export type FullscreenJavaLayout = 'touch' | 'game' | 'keypad';
@@ -60,7 +61,7 @@ export function PlayerInstrument({profile,mrpFace,name,title,active,enabled,lit,
   const plainKeypad=handset&&appearance==='keypad';
   const [javaLayout,setJavaLayout]=useState<FullscreenJavaLayout>(()=>
     typeof window!=='undefined' && window.matchMedia('(pointer: coarse)').matches?'touch':'keypad');
-  const layout=expanded&&profile==='java'?javaLayout:'keypad';
+  const layout=profile==='nes'?'game':expanded&&profile==='java'?javaLayout:'keypad';
   const actions=gameActions??gameActionsForJar(jarSha256);
   const keyboard=usePlayerKeyboard(profile,active?softwareId:undefined);
   const {bind,pad,startPad,releaseAll}=useKeyContacts(root,profile,send,enabled,layout==='game'&&gameKeyVibration,keyboard??true,gamepad&&active,actions?.secondary?.key);
@@ -108,7 +109,7 @@ export function PlayerInstrument({profile,mrpFace,name,title,active,enabled,lit,
     {!lit&&!active&&placeholder&&<div className="player-placeholder" aria-hidden="true">{placeholder}</div>}
   </div>;
 
-  return <div className="retro-player instrument" role="region" aria-label={name} ref={root} tabIndex={-1} data-mode={mode} data-profile={profile} data-layout={layout} data-appearance={handset?appearance:undefined} data-state={tone}
+  return <div className={'retro-player instrument'+(expanded&&!handset?' nes-expanded':'')} role="region" aria-label={name} ref={root} tabIndex={-1} data-mode={mode} data-profile={profile} data-layout={layout} data-appearance={handset?appearance:undefined} data-state={tone}
     onPointerDownCapture={layout==='game'?startPad:undefined}
     style={{'--lcd-ratio':width/height} as CSSProperties}>
     <header>
@@ -116,7 +117,7 @@ export function PlayerInstrument({profile,mrpFace,name,title,active,enabled,lit,
         <div className="control-help">
           <p className="keyboard-hint">{keyHints.map(([keys,action])=>
             <span className="hint-item" key={keys}><kbd>{keys}</kbd><span>{action}</span></span>)}</p>
-          <p className="touch-hint">{handset?'点方向键移动，点中键确认。左右软键对应屏幕下方的选项。':'点手柄方向键移动，Start 开始，A / B 操作。'}</p>
+          <p className="touch-hint">{handset?'点方向键移动，点中键确认。左右软键对应屏幕下方的选项。':'滑动十字键移动，可斜向。Start 开始，A / B 操作。'}</p>
         </div>}
       <div className="player-toolbar-actions">
         {readout}

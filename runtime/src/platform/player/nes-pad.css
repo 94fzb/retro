@@ -1,0 +1,165 @@
+/* Shared FC controls. The painted caps sit inside larger touch targets. */
+.player-keys.nes-pad {
+  --shell:linear-gradient(175deg,#b72c39,#911728 45%,#761022);
+  --plate:repeating-linear-gradient(0deg,#fff1 0 1px,transparent 1px 3px),
+    linear-gradient(110deg,#ce9e60,#f2d79c 35%,#dfbf80 70%,#f1d397);
+  --ink:#3c231e;
+  --cap:linear-gradient(155deg,#454448,#19191c 60%,#09090b);
+  display:block;container:controller / inline-size;
+  width:min(100%,560px);max-width:none;margin:14px auto 0;
+  user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent;
+}
+.nes-pad .nes-case {
+  --pad-size:clamp(132px,28cqw,176px);
+  --fire-size:clamp(46px,12cqw,76px);
+  display:grid;position:relative;align-items:center;
+  grid-template:"directions switches fire" 1fr / var(--pad-size) minmax(0,1fr) auto;
+  gap:2cqw;padding:3.4cqw 4.6cqw;
+  background:var(--shell);border:1px solid #460e16;border-radius:clamp(12px,3cqw,22px);
+  box-shadow:inset 0 2px 1px #fff5,inset 0 -4px 1px #37061088,0 4px 8px #0006;
+}
+.nes-pad .nes-case::before {
+  content:"";position:absolute;inset:1.9cqw 2.4cqw 2.4cqw;pointer-events:none;
+  background:var(--plate);border-radius:1.5cqw;
+  box-shadow:0 0 0 1px #631319,inset 0 1px #ffe6bd,0 1px 1px #ffb4a7;
+}
+.nes-pad .nes-case > * {position:relative}
+.nes-pad .nes-case button,.nes-pad .nes-case button:not(:disabled):hover {
+  box-sizing:border-box;min-width:0;min-height:0;padding:0;border:0;position:relative;
+  background:none;color:var(--ink);box-shadow:none;touch-action:none;
+  font:900 12px/1 Arial,sans-serif;cursor:pointer;
+}
+.nes-pad .nes-case button:focus-visible {outline:3px solid #0078ce;outline-offset:1px}
+.nes-pad .game-dpad {
+  background:radial-gradient(ellipse,#c4915022 38%,#88562c33 66%,#fff1c6 73%);
+  box-shadow:inset 0 1px 4px #5a30166b,0 1px #fff9;
+}
+.nes-pad .game-dpad::before {
+  background:radial-gradient(circle,#111116 0,#222329 10%,#55545a 11%,transparent 12%),var(--cap);
+}
+.nes-pad .game-dpad button .game-key-face {color:#afadb0;font-size:15px}
+.nes-pad .game-dpad button[data-pressed] .game-key-face {color:white;text-shadow:0 0 6px white}
+.nes-pad .nes-switches,.nes-pad .nes-fire {
+  display:flex;align-items:center;justify-content:center;justify-self:center;
+}
+.nes-pad .nes-switches {
+  grid-area:switches;width:min(100%,174px);min-width:100px;
+  border-block:2px solid #8a1926;padding-block:5px;
+}
+.nes-pad .nes-switches button {flex:1;height:48px;display:grid;justify-items:center;align-content:center;gap:6px}
+.nes-pad .nes-switches button::after {
+  content:"";width:70%;max-width:56px;height:14px;border-radius:20px;background:var(--cap);
+  box-shadow:inset 0 1px #fffa,0 2px 0 2px #0f0d0b,0 0 0 4px #93633188,0 5px 2px #fff9;
+}
+.nes-pad .nes-fire {grid-area:fire;gap:clamp(5px,1.5cqw,12px)}
+.nes-pad .nes-channel {
+  position:absolute;bottom:calc(100% + 12px);left:0;right:0;display:flex;align-items:center;gap:6px;
+  color:#771c24;font:bold 17px/1 Georgia,serif;pointer-events:none;
+}
+.nes-pad .nes-channel::after {
+  content:"";flex:1;height:3px;border-block:2px solid currentColor;
+}
+.nes-pad .nes-fire button {
+  width:var(--fire-size);height:var(--fire-size);border-radius:50%;isolation:isolate;
+}
+.nes-pad .nes-fire button::before,.nes-pad .nes-fire button::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;z-index:-1;
+}
+.nes-pad .nes-fire button::before {
+  background:linear-gradient(140deg,#711226,#bf3546);box-shadow:inset 0 2px 3px #440619,0 1px #fff6;
+}
+.nes-pad .nes-fire button::after {
+  inset:10% 11% 14%;background:radial-gradient(ellipse at 55% 72%,#333136,#17171a 62%,#414146 76%,#111);
+  box-shadow:inset 0 1px 2px #ffffff7d,0 3px 0 1px #100e12,0 5px 3px #2c051799;
+}
+.nes-pad .nes-fire .game-key-face{
+  position:absolute;top:calc(100% + 4px);inset-inline:0;color:var(--ink);font:bold 16px/1 Arial,sans-serif;
+}
+.nes-pad .nes-case :is(.nes-fire,.nes-switches) button[data-pressed]::after {
+  transform:translateY(3px);box-shadow:inset 0 2px 5px #000,0 1px 1px #180c0c;
+}
+@container controller (width < 420px){
+  .nes-pad .nes-case {
+    --pad-size:clamp(132px,39cqw,158px);
+    --fire-size:clamp(44px,15cqw,64px);
+    grid-template:"directions fire" auto "switches switches" auto / var(--pad-size) minmax(0,1fr);
+    gap:0 2cqw;padding:4cqw 3.5cqw 5cqw;
+  }
+  .nes-pad .nes-switches {border:0;padding:0;width:140px}
+  .nes-pad .nes-switches button {height:44px}
+  .nes-pad .nes-fire {gap:2cqw}
+  .nes-pad .nes-channel {bottom:calc(100% + 10px)}
+}
+@container controller (width < 262px){
+  .nes-pad .nes-case {--pad-size:48cqw;--fire-size:17cqw}
+}
+
+/* Fullscreen keeps the original screen ratio, with a complete pad below it
+   in portrait and a separate thumb area on either side in landscape. */
+.nes-expanded[data-layout=game]:is(.retro-player,.play-area){
+  --lcd-ratio:1.06666667;
+  display:grid;grid-template:"header" auto "stage" minmax(0,1fr) "keys" auto / minmax(0,1fr);
+  background:#111114;color:#f3eeeb;overflow:hidden;gap:0;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.nes-expanded[data-layout=game] > :is(header,.fullscreen-bar){
+  grid-area:header;align-self:center;padding:6px 10px;border:0;gap:6px;
+}
+.nes-expanded[data-layout=game] > :is(header,.fullscreen-bar) :is(button,select){
+  min-width:44px;min-height:44px;box-sizing:border-box;border:1px solid #fff3;
+  border-radius:8px;color:#ffedcc;background:linear-gradient(#393537,#211e21);
+  box-shadow:inset 0 1px #ffffff18,0 2px 1px #19050880;
+}
+.nes-expanded[data-layout=game] > :is(header,.fullscreen-bar) button:not(:disabled):hover{
+  background:#494042;color:white;
+}
+.nes-expanded[data-layout=game] > :is(.stage,.screen-stage){
+  grid-area:stage;min-height:0;min-width:0;margin:0;border:0;border-radius:0;background:#08080a;
+}
+.nes-expanded[data-layout=game] > .nes-pad{
+  grid-area:keys;width:min(100%,max(430px,68dvh),720px);margin:0 auto;
+}
+@media (min-aspect-ratio:4/3) and (min-width:460px) {
+  .nes-expanded[data-layout=game]:is(.retro-player,.play-area){
+    --wing:clamp(146px,16dvw,220px);
+    --screen:min(calc(100% - 2 * var(--wing)),calc(100dvh * var(--lcd-ratio)));
+    --rim:clamp(5px,1dvw,14px);
+    --grip:clamp(152px,min(65dvh,calc(100dvh - 84px)),290px);
+    background:#0c0b0c;
+    grid-template:". stage ." minmax(0,1fr) "switches stage header" 66px
+      "directions stage fire" var(--grip) ". stage ." minmax(0,1fr)
+      / minmax(0,1fr) var(--screen) minmax(0,1fr);
+  }
+  .nes-expanded[data-layout=game]::before,.nes-expanded[data-layout=game]::after {
+    content:"";grid-row:2 / 4;grid-column:1;justify-self:center;pointer-events:none;
+    width:min(100%,310px);border-radius:16px;
+    background:linear-gradient(165deg,#ae2639,#811124 70%);box-shadow:inset 0 2px 2px #fff4,inset 0 -4px 2px #3a0115;
+  }
+  .nes-expanded[data-layout=game]::after {grid-column:3}
+  .nes-expanded[data-layout=game] > :is(header,.fullscreen-bar){
+    position:relative;z-index:1;justify-content:center;flex-wrap:wrap;padding:4px;min-width:0;
+  }
+  .nes-expanded[data-layout=game] .fullscreen-title{display:none}
+  .nes-expanded[data-layout=game] .player-toolbar-actions,
+  .nes-expanded[data-layout=game] .fullscreen-buttons{margin:0;gap:4px}
+  .nes-expanded[data-layout=game] .player-toolbar-actions button,
+  .nes-expanded[data-layout=game] .fullscreen-buttons button{padding-inline:6px}
+  .nes-expanded[data-layout=game] .nes-controller-label{font-size:0;gap:0}
+  .nes-expanded[data-layout=game] > .nes-pad,.nes-expanded .nes-pad .nes-case{display:contents}
+  .nes-expanded .nes-pad .nes-case::before{display:none}
+  .nes-expanded .nes-pad .game-steering,.nes-expanded .nes-pad .nes-fire{
+    background:var(--plate);box-shadow:inset 0 1px #fff9,0 2px 1px #390b18;
+    width:calc(min(100%,310px) - 2 * var(--rim));height:calc(100% - 2 * var(--rim));
+    border-radius:12px;justify-self:center;align-self:center;
+  }
+  .nes-expanded .nes-pad .game-steering{
+    --pad-size:max(132px,min(94%,54dvh,222px));
+  }
+  .nes-expanded .nes-pad .nes-fire{--fire-size:min(44%,18dvh,84px);gap:4%}
+  .nes-expanded .nes-pad .nes-fire button{height:auto;aspect-ratio:1}
+  .nes-expanded .nes-pad .nes-channel{top:9%;bottom:auto;left:8%;right:8%}
+  .nes-expanded .nes-pad .nes-switches{
+    --ink:#ffedc1;width:min(88%,188px);align-self:center;border:0;
+    padding-block:2px;font-size:11px;
+  }
+}
