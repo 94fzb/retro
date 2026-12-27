@@ -31,6 +31,7 @@ export {readMrp} from './core/mrp/package';
 export {mrpScreen} from './core/mrp/screen';
 export {resolveHandsetScreen,validateMrpFrame,type HandsetScreen} from './platform/handset/resolution';
 export {inspectRom} from './core/nes/rom';
+export {getPackageIcon} from './core/package-icon';
 export {validateStores} from './core/j2me/rms';
 export {validateFiles, importFiles, FILE_LIMIT, DISK_LIMIT} from './core/j2me/virtual-files';
 export {validateMrpSave} from './core/mrp/files';

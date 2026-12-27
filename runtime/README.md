@@ -28,6 +28,20 @@
 
 [项目主页](../homepage/README.md) 以静态文件介绍运行库并链接到官方 Playground。[Playground](../playground/README.md) 提供在线试玩、硬件验证和同源资源转发，用户也可自行部署同一份可执行 JAR。运行 `./mvnw clean package` 可构建 runtime 与 Playground。Playground 和 ZrLog 插件通过 Maven 引用运行库。
 
+## 软件图标
+
+从 `runtime.js` 导入 `getPackageIcon`，传入 `readJar`、`readMrp` 或 `inspectRom` 的结果。返回值为可存入 IndexedDB 的 `Blob`，没有可用图标时返回 `undefined`。方法复用已解析的包，不启动软件，也不请求网络。
+
+```ts
+const icon = getPackageIcon(await readMrp(bytes));
+const cover = getPackageIcon(inspectRom(romBytes), thumbnailBytes);
+const delayedCover = getPackageIcon(undefined, thumbnailBytes);
+```
+
+Java ME 依次读取清单中的 `MIDlet-Icon` 和首个 MIDlet 的图标。iNES 没有标准图标字段。MRP 优先使用 `icon_logo`、`app_icon`、`appicon`、`icon`、`ico` 或与当前 AppID 对应的图片，再尝试包内封面和标题画面。支持根目录及 `res/`、`images/`、`icons/`，忽略文件名大小写。第二个参数可提供备用缩略图。
+
+PNG、GIF、JPEG 会检查文件头和结束标记，并限制在 256 KiB 以内、宽高各不超过 512 像素。部分 MRP 使用 RGB565 裸位图、调色板图片和分块封面。对这些资源，运行库在校验尺寸和数据布局后生成长边不超过 96 像素的 PNG。打包器会移除部分 BMP 的宽高，已核实的尺寸和拼接顺序见 [MRP 图片读取](src/core/mrp/artwork.ts)。新增规则时请核对原图，避免把共用启动画面或按钮合图当作软件图标。宿主应在图片解码失败时回退到站内图或平台标识。
+
 ## 软件身份与存档
 
 宿主从 `runtime.js` 导入 `sha256Hex`、`saveKey` 和 `saveBackups`。传入实际运行的软件字节，得到小写 SHA-256。改名不影响进度，不同内容分别保存。以下约定沿用旧版 IndexedDB 的 `retro-software` 数据库和 `saves` 对象仓库，无需迁移。
