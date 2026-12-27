@@ -6,6 +6,9 @@ const worker = self as unknown as DedicatedWorkerGlobalScope;
 let machine: NesMachine, timer: ReturnType<typeof setInterval>|undefined, running=false, next=0;
 let fastForward=false;
 let trace: NesTileTrace | undefined;
+function selectTiles(keys?: string[], layered?: boolean) {
+  return keys?.length ? new NesTileTrace(keys, undefined, layered === true) : undefined;
+}
 function pause(){running=false;clearTimeout(timer);machine?.release();}
 function fail(error: any,requestId?: number){pause();worker.postMessage({type:'error',message:error.message||String(error),requestId});}
 function rejectRequest(requestId:number,error:unknown){
@@ -21,9 +24,11 @@ function tick(){
     }
     const {rgba,samples,battery,tiles}=machine.step(trace);
     const transfer: Transferable[] = [rgba.buffer];
+    const layers = tiles && trace?.layers?.data;
+    if (layers) transfer.push(layers.buffer);
     if (tiles) transfer.push(tiles.buffer);
     if (!fastForward) transfer.push(samples.buffer);
-    worker.postMessage({type:'frame',rgba,...(tiles && {tiles}),...(!fastForward && {samples})},transfer);
+    worker.postMessage({type:'frame',rgba,...(tiles && {tiles}),...(layers && {layers}),...(!fastForward && {samples})},transfer);
     if(battery)worker.postMessage({type:'battery',battery});
     next+=1000/60;
     if(performance.now()-next>100)next=performance.now();
@@ -34,8 +39,13 @@ function resume(){if(!machine||running)return;running=true;next=performance.now(
 worker.onmessage=({data})=>{
   try{
     switch(data.type){
-      case 'load':pause();fastForward=false;trace=undefined;machine=new NesMachine(data.bytes,data.battery);worker.postMessage({type:'ready',info:machine.info,engine:NES_ENGINE});resume();break;
-      case 'tiles':trace=data.keys.length ? new NesTileTrace(data.keys) : undefined;break;
+      case 'load':
+        pause();fastForward=false;
+        trace=selectTiles(data.keys,data.layered);
+        machine=new NesMachine(data.bytes,data.battery);
+        worker.postMessage({type:'ready',info:machine.info,engine:NES_ENGINE});
+        resume();break;
+      case 'tiles':trace=selectTiles(data.keys,data.layered);break;
       case 'fastForward':fastForward=data.enabled===true;break;
       case 'pause':pause();break;
       case 'resume':resume();break;

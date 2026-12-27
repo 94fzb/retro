@@ -3,7 +3,7 @@ import type {DisplayPreferences} from './handset/settings';
 import type { RuntimeCore } from './core';
 import { NesAudio } from './nes-audio';
 export type NesSnapshot = { engine:string; state:unknown };
-export type NesMessage = {type:string;message?:string;engine?:string;rgba?:Uint8ClampedArray;tiles?:Uint32Array;samples?:Float32Array;battery?:number[];info?:{mapper:number;battery:boolean};requestId?:number;snapshot?:NesSnapshot};
+export type NesMessage = {type:string;message?:string;engine?:string;rgba?:Uint8ClampedArray;tiles?:Uint32Array;layers?:Uint32Array;samples?:Float32Array;battery?:number[];info?:{mapper:number;battery:boolean};requestId?:number;snapshot?:NesSnapshot};
 export class NesCore implements RuntimeCore {
   readonly id='nes';
   readonly capabilities={persistentData:true,snapshots:true,pointer:false};
@@ -17,6 +17,20 @@ export class NesCore implements RuntimeCore {
   constructor(private receive:(message:NesMessage)=>void,private audio:NesAudio){}
   async load(bytes:Uint8Array,options:{width:number;height:number;battery?:number[];display?:NesDisplay}) {
     this.dispose();this.paused=false;
+    // Resolve initial atlas decoding before the worker can emit video or PCM.
+    // A later settings change still sends a live tiles message.
+    let initial: {keys: string[]; layered?: boolean} | undefined;
+    if (options.display) {
+      const renderer = this.renderer = new NesRenderer(options.display, (keys, layered?: boolean) => {
+        const selection = {keys, ...(layered && {layered})};
+        if (this.worker) this.worker.postMessage({type:'tiles', ...selection});
+        else initial = selection;
+      });
+      if (renderer.prepared) {
+        await renderer.prepared;
+        if (this.renderer !== renderer) return;
+      }
+    }
     this.worker=new Worker(new URL('../core/nes/nes-worker.ts',import.meta.url),{type:'module'});
     this.worker.onmessage=({data}:MessageEvent<NesMessage>)=>{
       if(data.type==='error'){this.fail(new Error(data.message||'NES 内核运行失败'));return;}
@@ -31,13 +45,12 @@ export class NesCore implements RuntimeCore {
         return;
       }
       if(data.type==='frame'){if(this.paused)return;if(data.samples)this.audio.push(data.samples);}
-      if (data.rgba) this.renderer?.frame(data.rgba, data.tiles);
+      if (data.rgba) this.renderer?.frame(data.rgba, data.tiles, data.layers);
       this.receive(data);
     };
     this.worker.onerror=event=>this.fail(new Error(event.message||'NES 内核加载失败'));
     const ready=new Promise<void>((resolve,reject)=>{this.ready={resolve,reject};this.timer=setTimeout(()=>this.fail(new Error('NES 内核启动超时')),15000);});
-    this.worker.postMessage({type:'load',bytes,battery:options.battery});
-    if (options.display) this.renderer = new NesRenderer(options.display, keys=>this.worker?.postMessage({type:'tiles',keys}));
+    this.worker.postMessage({type:'load',bytes,battery:options.battery,...initial});
     return ready;
   }
   private fail(error:Error){this.dispose(error);this.receive({type:'error',message:error.message});}

@@ -1,3 +1,4 @@
+import {NesLayers} from './layers';
 import type Tile from '../../vendor/jsnes/tile';
 import {sha256} from '../sha256';
 import {NES_WIDTH, NES_HEIGHT} from './rom';
@@ -30,11 +31,13 @@ export class NesTileTrace {
   readonly background = new Uint32Array(NES_WIDTH * NES_HEIGHT);
   output?: Uint32Array<ArrayBuffer>;
 
-  constructor(keys: readonly string[], private readonly visit?: NesTileVisitor) {
+  layers?: NesLayers;
+  constructor(keys: readonly string[], private readonly visit?: NesTileVisitor, private readonly layered = false) {
     keys.forEach((key, index) => this.ids.set(key, index + 1));
   }
 
   begin() {
+    this.layers = this.layered ? new NesLayers() : undefined;
     this.background.fill(0);
     this.output = undefined;
   }

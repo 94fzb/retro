@@ -663,6 +663,7 @@ class PPU {
       }
     }
 
+    this.trace?.layers?.start(bgColor);
     this.buffer.fill(bgColor);
     this.pixrendered.fill(65);
   }
@@ -703,6 +704,7 @@ class PPU {
       }
     }
 
+    this.trace?.layers?.clip(this.clipToTvSize, this.f_bgClipping === 0 || this.f_spClipping === 0);
     // This is a bit lazy..
     // if either the sprites or the background should be clipped,
     // both are clipped after rendering is finished.
@@ -1450,10 +1452,14 @@ class PPU {
             // Capture the resolved tile before the next mapper latch. Hardware
             // and HD metadata use the same transparency and visibility tests.
             const id = this.trace?.match(t, imgPalette, att, false);
+            const layers = this.trace?.layers?.data;
             const map = id && (bgbuffer ? this.trace.background : this.trace.output);
             for (; sx < 8; sx++, destIndex++) {
               const src = tscanoffset + sx;
               col = tpix[src];
+              if (layers && (destIndex >>> 8) === scan && scan < 240) {
+                layers[destIndex] = id ? (id << 8) | src : col ? imgPalette[col + att] | 0xff000000 : 0;
+              }
               if (!col) continue;
               targetBuffer[destIndex] = imgPalette[col + att];
               pixrendered[destIndex] |= 256;
