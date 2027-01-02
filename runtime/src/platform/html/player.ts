@@ -13,7 +13,7 @@ export interface HtmlGameOptions {
   store?(save:HtmlSave):Promise<void>;
   onStart?():void;
   onReady?():void;
-  onError(message:string):void;
+  onError(message:string,stack?:string):void;
   onMenu?():void;
   onNotice?(message:string):void;
 }
@@ -74,10 +74,10 @@ export function openHtmlGame(frame:HTMLIFrameElement,options:HtmlGameOptions){
     options.onStart?.();
     const timer=setTimeout(()=>fail('游戏未能启动，请检查入口和浏览器的脚本设置。'),15000);
     signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
-    function fail(message:string){
+    function fail(message:string,stack?:string){
       if(signal.aborted)return;
       stop();
-      options.onError(message);
+      options.onError(message,stack);
     }
     function connect(){
       if(port||signal.aborted)return;
@@ -88,7 +88,7 @@ export function openHtmlGame(frame:HTMLIFrameElement,options:HtmlGameOptions){
       port1.onmessage=({data})=>{
         if(signal.aborted)return;
         if(data?.type==='ready'){clearTimeout(timer);options.onReady?.();}
-        if(data?.type==='error')fail('游戏加载失败：'+String(data.message).slice(0,120));
+        if(data?.type==='error')fail('游戏加载失败：'+String(data.message).slice(0,120),typeof data.stack==='string'?data.stack.slice(0,8192):undefined);
         if(data?.type==='menu')options.onMenu?.();
         if(data?.type==='save'){
           try{persist(latest=validateHtmlSave(data.save));}
@@ -100,7 +100,7 @@ export function openHtmlGame(frame:HTMLIFrameElement,options:HtmlGameOptions){
       try{
         target.postMessage({game,save:latest,limit:storageLimit},'*',[port2]);
         if(paused)port1.postMessage({type:'pause',paused});
-      }catch(error){port2.close();fail(String(error));}
+      }catch(error){port2.close();fail(String(error),error instanceof Error?error.stack:undefined);}
     }
     async function load(){
       // A restart may race the commit of an imported backup. Wait until its
@@ -113,7 +113,7 @@ export function openHtmlGame(frame:HTMLIFrameElement,options:HtmlGameOptions){
       frame.addEventListener('load',connect,{signal});
       frame.srcdoc=source;
     }
-    void load().catch(error=>fail(String(error)));
+    void load().catch(error=>fail(String(error),error instanceof Error?error.stack:undefined));
   }
   function pause(value:boolean){
     frame.inert=paused=value;

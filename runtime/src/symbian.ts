@@ -93,7 +93,7 @@ async function request<T>(file:File,signal:AbortSignal,exe?:string,
       watch.start(starting?120000:undefined);
       worker.onmessage=({data})=>{
         if(signal.aborted)return;
-        if(data.error)return reject(Error(data.error));
+        if(data.error)return reject(Object.assign(Error(data.error),{stack:data.stack}));
         if('startupInstructions' in data){
           const n=data.startupInstructions;
           if(starting&&Number.isSafeInteger(n)&&n>instructions){

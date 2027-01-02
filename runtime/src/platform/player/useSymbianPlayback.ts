@@ -21,6 +21,7 @@ export function useSymbianPlayback({canvas,app,input,runSymbianOnCanvas,load,ini
   const [softwareId,setSoftwareId]=useState<string|undefined>(initialId);
   const [status,setStatus]=useState('等待启动');
   const [error,setError]=useState('');
+  const [errorStack,setErrorStack]=useState<string>();
   const [phase,setPhase]=useState<'idle'|'loading'|'startup'|'running'>('idle');
   const active=phase==='running',loading=phase==='loading'||phase==='startup',playing=active||loading;
   const lit=active||phase==='startup';
@@ -35,7 +36,7 @@ export function useSymbianPlayback({canvas,app,input,runSymbianOnCanvas,load,ini
   async function start(){
     if(loading||app.inspecting||!app.pkg?.exe&&!load)return;
     if(run.active)stop('正在重启…');
-    setError('');
+    setError('');setErrorStack(undefined);
     setStatus('正在加载安装包…');
     setPhase('loading');
     const {signal,metrics}=run.start();
@@ -66,6 +67,7 @@ export function useSymbianPlayback({canvas,app,input,runSymbianOnCanvas,load,ini
       if(signal.aborted)return;
       metrics.finish('failed');
       stop('运行失败');
+      if(e instanceof Error)setErrorStack(e.stack);
       setError(e instanceof Error?e.message:String(e));
     }
   }
@@ -74,5 +76,5 @@ export function useSymbianPlayback({canvas,app,input,runSymbianOnCanvas,load,ini
     if(active)focusScreen(canvas.current);
   },[active]);
 
-  return {softwareId,status,error,setError,phase,active,loading,playing,lit,state,start,stop,started:()=>run.active};
+  return {softwareId,status,error,errorStack,setError,phase,active,loading,playing,lit,state,start,stop,started:()=>run.active};
 }

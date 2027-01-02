@@ -16,6 +16,7 @@ export interface SoftwarePlaybackState {
   readonly softwareId?:string;
   readonly size?:readonly [number,number];
   readonly status:string;
+  readonly errorStack?:string;
   readonly artStatus:string;
   readonly metrics?:SessionMetrics;
   readonly diagnostics?:SoftwareDiagnostics;
@@ -76,24 +77,24 @@ export function createSoftwareController():SoftwareController {
     launch=undefined;
     previous?.host.reset?.();
   }
-  function stop(message='已退出'){
+  function stop(message='已退出',errorStack?:string){
     if(!launch)return;
     release();
     // Keep the last diagnosis, including a failed or cancelled startup.
-    update({...idle,status:message});
+    update({...idle,status:message,errorStack});
   }
   async function start(platform:SoftwarePlatform,source:SoftwareSource,host:SoftwarePlaybackHost){
     if(state.loading||state.busy)return;
     release();
     launch={platform,source,host};
     const {signal,metrics}=sessions.start();
-    update({...idle,loading:true,status:'正在加载…',title:source.name,metrics,diagnostics:undefined,softwareId:undefined});
+    update({...idle,errorStack:undefined,loading:true,status:'正在加载…',title:source.name,metrics,diagnostics:undefined,softwareId:undefined});
     try{
       const current=await openSoftware(platform,source,{
         ...host,signal,metrics,
         resize(width,height){if(!signal.aborted)update({size:[width,height]});},
         ready(title,softwareId,diagnostics){if(!signal.aborted)update({title,softwareId,diagnostics});},
-        end(text){if(!signal.aborted)stop(text);},
+        end(text,stack){if(!signal.aborted)stop(text,stack);},
         note(status){if(!signal.aborted)update({status});},
         artStatus(artStatus){if(!signal.aborted)update({artStatus});},
       });
@@ -104,7 +105,7 @@ export function createSoftwareController():SoftwareController {
     }catch(error){
       if(signal.aborted)return;
       metrics.finish('failed');
-      stop(error instanceof Error?error.message:String(error));
+      stop(error instanceof Error?error.message:String(error),error instanceof Error?error.stack:undefined);
     }
   }
   return {

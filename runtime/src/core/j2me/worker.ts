@@ -43,7 +43,7 @@ function wakeOnInput(){
   timer=setTimeout(runTurn,0);
 }
 function stop(){idleInput=false;clearTimeout(timer);vibration.cancel();reportProgress?.();reportProgress=undefined;if(vm){vm.stopped=true;vm.closeNetwork?.();}}
-function fail(error: any){stop();send('error',{message:error.message||String(error)});}
+function fail(error: any){stop();send('error',{message:error.message||String(error),stack:error.stack});}
 self.onmessage=async({data})=>{
   try{
     if(data.type==='load'){

@@ -14,7 +14,7 @@ let nextRequest=1,frame: {rgba?:Uint8ClampedArray<ArrayBuffer>} | null=null;cons
 const send=(type: string,payload={})=>worker.postMessage({type,...payload});
 const vibration=createVibrationBridge(send);
 let reportProgress:(()=>void)|undefined;
-function fail(error: Error){if(failed)return;failed=true;clearInterval(timer);reportProgress?.();vm?.stop();vibration.cancel();frame=null;send('error',{message:error.message||String(error)});}
+function fail(error: Error){if(failed)return;failed=true;clearInterval(timer);reportProgress?.();vm?.stop();vibration.cancel();frame=null;send('error',{message:error.message||String(error),stack:error.stack});}
 function flush(){
   if(!frame)return;
   const payload=frame;

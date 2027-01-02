@@ -10,7 +10,7 @@ export type MrpDrawing={kind:'text'|'rect'|'bitmap';x:number;y:number;rect:numbe
 export type MrpFrame={width:number;height:number;drawings?:MrpDrawing[];texts?:MrpDrawing[]} & (
   {rgba:Uint8ClampedArray;system?:LcdPage} | {system:LcdPage;rgba?:undefined}
 );
-export type MrpMessage = { progress?:SessionProgress;packageInfo?:PackageInfo;type:string;editor?:TextInputRequest|null;title?:string;version?:string;message?:string;requestId?:number;ms?:number;expires?:number;stores?:Record<string,unknown>;payload?:MrpFrame;audio?:unknown};
+export type MrpMessage = { progress?:SessionProgress;packageInfo?:PackageInfo;type:string;editor?:TextInputRequest|null;title?:string;version?:string;stack?:string;message?:string;requestId?:number;ms?:number;expires?:number;stores?:Record<string,unknown>;payload?:MrpFrame;audio?:unknown};
 export class MrpCore implements RuntimeCore {
   readonly id='mrp';
   readonly capabilities={persistentData:true,snapshots:false,pointer:true};

@@ -282,7 +282,7 @@ function gameBridge(resolveFiles: typeof resolveArchive, policy: string, capture
       document.write('<!doctype html>' + policy + '<style>html,body{overscroll-behavior:none}</style>' + html);
       document.close();
     } catch (e) {
-      channel.postMessage({type:'error', message:String(e)});
+      channel.postMessage({type:'error', message:String(e),stack:e instanceof Error?e.stack:undefined});
     }
   }, {once:true});
 }

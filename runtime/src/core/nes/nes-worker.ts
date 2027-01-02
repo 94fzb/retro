@@ -14,7 +14,7 @@ function selectTiles(keys?: string[]) {
   return keys?.length ? new NesTileTrace(keys) : undefined;
 }
 function pause(){running=false;pressPending=false;clearTimeout(timer);machine?.release();}
-function fail(error: any,requestId?: number){pause();worker.postMessage({type:'error',message:error.message||String(error),requestId});}
+function fail(error: any,requestId?: number){pause();worker.postMessage({type:'error',message:error.message||String(error),stack:error.stack,requestId});}
 function rejectRequest(requestId:number,error:unknown){
   worker.postMessage({type:'requestError',requestId,message:error instanceof Error?error.message:String(error)});
 }

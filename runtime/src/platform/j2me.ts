@@ -11,7 +11,7 @@ export type Midlet = { name: string; entry: string; icon: string };
 export type PhoneFile = {directory:boolean;hidden:boolean;readable:boolean;writable:boolean;modified:number;data?:Uint8Array};
 export type PhoneFiles = Record<string,PhoneFile>;
 export type MidpViewport = {height:number;title:string};
-export type RuntimeMessage = { progress?:SessionProgress; packageInfo?:PackageInfo; type: string; viewport?:MidpViewport|null; ui?: UIScreen|null; version?: string; title?: string; message?: string; status?: number; reason?: string; commands?: unknown[]; stores?: Record<string, unknown>; files?: PhoneFiles; requestId?: number; id?: number; payload?: {width:number;height:number;bytes?:Uint8Array;rgba?:Uint8ClampedArray}; midlets?: Midlet[] };
+export type RuntimeMessage = { progress?:SessionProgress; packageInfo?:PackageInfo; type: string; viewport?:MidpViewport|null; ui?: UIScreen|null; version?: string; title?: string; stack?:string;message?: string; status?: number; reason?: string; commands?: unknown[]; stores?: Record<string, unknown>; files?: PhoneFiles; requestId?: number; id?: number; payload?: {width:number;height:number;bytes?:Uint8Array;rgba?:Uint8ClampedArray}; midlets?: Midlet[] };
 
 export class J2meCore implements RuntimeCore {
   readonly id = 'j2me';

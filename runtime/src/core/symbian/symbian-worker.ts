@@ -101,6 +101,6 @@ worker.onmessage=async ({data}:MessageEvent<Request>)=>{
       worker.postMessage({result});
     }
   }catch(error){
-    worker.postMessage({error:error instanceof Error?error.message:String(error)});
+    worker.postMessage({error:error instanceof Error?error.message:String(error),stack:error instanceof Error?error.stack:undefined});
   }finally{hd?.dispose();closeCard?.();}
 };

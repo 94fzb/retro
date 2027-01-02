@@ -371,9 +371,23 @@ test('cancelled software loader cannot overwrite a subsequent session or its ter
   assert.equal(current.metrics!.getSnapshot().outcome,'exited');
   await run.start('java',{name:'bad file',bytes:async()=>{throw Error('invalid package');}},host);
   assert.equal(run.getSnapshot().status,'invalid package');
+  assert.match(run.getSnapshot().errorStack!,/invalid package/);
   assert.equal(run.getSnapshot().metrics!.getSnapshot().outcome,'failed');
   assert.equal(run.getSnapshot().softwareId,undefined);
   assert.equal(run.getSnapshot().diagnostics,undefined);
+});
+
+test('guest stack survives failure and clears on the next launch',async t=>{
+  const run=createSoftwareController();
+  t.after(()=>run.stop());
+  const {workers}=browser(t);
+  const {host}=setup(t);
+  const source={name:'probe',bytes:app()};
+  await run.start('mrp',source,host);
+  workers[0].onmessage({data:{type:'error',message:'fault',stack:'at main'}});
+  assert.equal(run.getSnapshot().errorStack,'at main');
+  await run.start('mrp',source,host);
+  assert.equal(run.getSnapshot().errorStack,undefined);
 });
 
 test('Java bytecode and MRP ARM samples keep allocation charges separate from live heap usage',async t=>{

@@ -3,7 +3,7 @@ import type {DisplayPreferences} from './handset/settings';
 import type { RuntimeCore } from './core';
 import { NesAudio } from './nes-audio';
 export type NesSnapshot = { engine:string; state:unknown };
-export type NesMessage = {type:string;message?:string;engine?:string;rgba?:Uint8ClampedArray;tiles?:Uint32Array;producedAt?:number;samples?:Float32Array;battery?:number[];info?:{mapper:number;battery:boolean};requestId?:number;snapshot?:NesSnapshot};
+export type NesMessage = {type:string;stack?:string;message?:string;engine?:string;rgba?:Uint8ClampedArray;tiles?:Uint32Array;producedAt?:number;samples?:Float32Array;battery?:number[];info?:{mapper:number;battery:boolean};requestId?:number;snapshot?:NesSnapshot};
 export class NesCore implements RuntimeCore {
   readonly id='nes';
   readonly capabilities={persistentData:true,snapshots:true,pointer:false};
@@ -33,7 +33,7 @@ export class NesCore implements RuntimeCore {
     }
     this.worker=new Worker(new URL('../core/nes/nes-worker.ts',import.meta.url),{type:'module'});
     this.worker.onmessage=({data}:MessageEvent<NesMessage>)=>{
-      if(data.type==='error'){this.fail(new Error(data.message||'NES 内核运行失败'));return;}
+      if(data.type==='error'){this.fail(new Error(data.message||'NES 内核运行失败'),data.stack);return;}
       if(data.type==='ready'){clearTimeout(this.timer);this.ready?.resolve();this.ready=undefined;}
       if((data.type==='result'||data.type==='requestError')&&data.requestId!==undefined){
         const request=this.requests.get(data.requestId);
@@ -53,7 +53,7 @@ export class NesCore implements RuntimeCore {
     this.worker.postMessage({type:'load',bytes,battery:options.battery,...initial});
     return ready;
   }
-  private fail(error:Error){this.dispose(error);this.receive({type:'error',message:error.message});}
+  private fail(error:Error,stack=error.stack){this.dispose(error);this.receive({type:'error',message:error.message,stack});}
   private request(type:string,snapshot?:NesSnapshot){
     const worker=this.worker;
     if(!worker)return Promise.reject(new Error('游戏尚未运行'));

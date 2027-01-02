@@ -76,7 +76,7 @@ export interface SoftwareHost extends HandsetAppPolicy {
   resize(width:number,height:number):void;
   canvas: HTMLCanvasElement; signal: AbortSignal;
   ready(title:string,hash:string,diagnostics:SoftwareDiagnostics):void;
-  note(text:string):void; end(text:string):void;
+  note(text:string):void; end(text:string,stack?:string):void;
   artStatus(text:string):void;
   audioStatus?(text:string):void;
   screenPainted?():void;
@@ -135,11 +135,11 @@ async function startSoftware(platform:SoftwarePlatform,source:SoftwareSource,hos
     metrics?.ready();
     host.ready(title,hash,details);
   }
-  function end(text:string,exited=false){
+  function end(text:string,exited=false,stack?:string){
     if(signal.aborted)return;
     metrics?.finish(exited?'exited':'failed');
     session.abort();
-    host.end(text);
+    host.end(text,stack);
     if(exited)host.onExit?.();
   }
   const policy={privateFiles:host.java?.privateFiles,fastForward:false};
@@ -231,7 +231,7 @@ async function startSoftware(platform:SoftwarePlatform,source:SoftwareSource,hos
       if (data.type === 'ready') ready(name,{engine:data.engine,cartridge:data.info,
         ...host.includePackageInfo&&data.info&&{packageInfo:getPackageInfo(data.info)}});
       if (data.battery) void saveNesData('battery',hash,{battery:data.battery}).catch(error=>note(String(error)));
-      if (data.type === 'error') end(data.message || 'NES 执行失败');
+      if (data.type === 'error') end(data.message || 'NES 执行失败',false,data.stack);
     },audio);
     signal.addEventListener('abort',()=>core.dispose(),{once:true});
     const mode = () => effectiveImageMode('nes',host.settings.getSnapshot().display);
@@ -337,7 +337,7 @@ async function startSoftware(platform:SoftwarePlatform,source:SoftwareSource,hos
           if(data.message)host.log?.(data.message);
           if(data.message?.includes('失败'))host.note(data.message);
           break;
-        case 'error': case 'exited': end(data.message || '软件已退出',data.type==='exited'); break;
+        case 'error': case 'exited': end(data.message || '软件已退出',data.type==='exited',data.stack); break;
       }
     },audio);
     signal.addEventListener('abort',()=>{core.dispose(); renderer.dispose();},{once:true});
@@ -424,7 +424,7 @@ async function startSoftware(platform:SoftwarePlatform,source:SoftwareSource,hos
         if(error&&!signal.aborted)host.log?.('存档写入失败：'+String(error));
         core.storeResult(data.requestId!,error);
       }); break;
-      case 'error': case 'exited': end(data.message || '软件已退出',data.type==='exited'); break;
+      case 'error': case 'exited': end(data.message || '软件已退出',data.type==='exited',data.stack); break;
     }
   },audio);
   signal.addEventListener('abort',()=>{core.dispose();renderer.dispose();},{once:true});
