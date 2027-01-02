@@ -23,6 +23,58 @@ test('real 6502 ROM produces pixels, audible PCM and both controllers alter emul
   assert.ok(machine.nes.cpu.mem[0x21]>count);assert.notDeepEqual(frame.rgba,previous);assert.ok(frame.battery);
   machine.release();machine.step();machine.step();assert.equal(machine.nes.cpu.mem[0],0);assert.equal(machine.nes.cpu.mem[9],0);
 });
+
+test('the cartridge sees simultaneous short taps between frames exactly once on both pads',()=>{
+  const machine=new NesMachine(makeNesFixture());
+  for(let i=0;i<10;i++)machine.step();
+  const mem=machine.nes.cpu.mem;
+  for(let i=0;i<10;i++){
+    const before=mem[0x20],count=mem[0x22];
+    for(const button of [0,2,3,7,9,12]){
+      machine.input(button,true);
+      machine.input(button,false);
+    }
+    machine.step();
+    if(mem[0x20]===before)machine.step();
+    for(const button of [0,2,3,7,9,12])assert.equal(mem[button],1);
+    machine.step();machine.step();
+    for(const button of [0,2,3,7,9,12])assert.equal(mem[button],0);
+    assert.equal(mem[0x22],count+1,'only one 2P B poll per tap');
+  }
+});
+
+test('a missed poll gets one more frame and repeated reads during that frame agree',()=>{
+  const machine=new NesMachine(makeNesFixture()),pad=machine.nes.controllers[1];
+  machine.input(0,true);machine.input(0,false);
+  pad.clock(); // No controller read during the first frame.
+  pad.clock();
+  assert.equal(pad.read(0),0x41);
+  assert.equal(pad.read(0),0x41);
+  pad.clock();
+  assert.equal(pad.read(0),0x40);
+});
+
+test('reversing direction, cancelling contacts and restoring do not replay previous taps',()=>{
+  const machine=new NesMachine(makeNesFixture());
+  const pad=machine.nes.controllers[1];
+  for(let i=0;i<8;i++)machine.step();
+  const saved=machine.snapshot();
+  machine.input(6,true);machine.input(6,false);machine.input(7,true);
+  machine.step();
+  assert.equal(pad.read(6),0x40);
+  assert.equal(pad.read(7),0x41);
+  machine.step();
+  assert.equal(pad.read(7),0x41);
+  machine.input(7,false);
+  for(const clear of [()=>machine.release(),()=>machine.restore(saved)]){
+    machine.input(0,true);machine.input(0,false);
+    clear();machine.step();
+    assert.equal(pad.read(0),0x40);
+  }
+  machine.input(1,true);machine.input(1,false);
+  pad.clock();pad.clock();pad.clock();
+  assert.equal(pad.read(1),0x40,'a game that ignored input does not see stale taps');
+});
 test('battery survives a fresh machine and JSON snapshots restore deterministic progress',()=>{
   const bytes=makeNesFixture(),machine=new NesMachine(bytes);for(let i=0;i<8;i++)machine.step();
   machine.input(7,true);for(let i=0;i<4;i++)machine.step();machine.release();

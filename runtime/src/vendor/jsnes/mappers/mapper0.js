@@ -1,3 +1,4 @@
+// Modified for Retro: read both serial ports through the host's tap latch.
 import { copyArrayElements } from "../utils.js";
 
 // NROM - the simplest NES cartridge board (NES-NROM-128/NROM-256)
@@ -342,12 +343,12 @@ class Mapper0 {
     // continuously reloaded, so reads always return button A's state.
     // See https://www.nesdev.org/wiki/Standard_controller
     if (this.joypadOutputBit0) {
-      return this.nes.controllers[1].state[0];
+      return this.nes.controllers[1].read(0);
     }
 
     let ret;
     if (this.joy1StrobeState < 8) {
-      ret = this.nes.controllers[1].state[this.joy1StrobeState];
+      ret = this.nes.controllers[1].read(this.joy1StrobeState);
     } else {
       // After 8 reads, the shift register is empty and the serial data
       // line floats high, returning 1 on a standard NES controller.
@@ -368,12 +369,12 @@ class Mapper0 {
 
     // While strobe is active, always return button A's state.
     if (this.joypadOutputBit0) {
-      return this.nes.controllers[2].state[0];
+      return this.nes.controllers[2].read(0);
     }
 
     let ret;
     if (this.joy2StrobeState < 8) {
-      ret = this.nes.controllers[2].state[this.joy2StrobeState];
+      ret = this.nes.controllers[2].read(this.joy2StrobeState);
     } else {
       // After 8 reads, the shift register is empty → returns 1.
       ret = 1;

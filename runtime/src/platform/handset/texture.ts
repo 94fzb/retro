@@ -20,6 +20,11 @@ type Request = {
   allowFilter?:(id:number,bytes:number)=>boolean;
 };
 
+/** Reuse the same region/atlas lookup in renderers without an xBR pass. */
+export function hdTexture(pack:HdTexturePack|null|undefined,key:string|null|undefined,region:number[]):Texture|null{
+  return key&&pack?pack.get(key,region):null;
+}
+
 // Each VM owns its native pixels. The display sees an immutable snapshot or
 // encoded asset. Look up the reviewed region before applying size heuristics.
 export function displayTexture(request:Request):{texture:Texture;crop?:VisibleCrop}|null {
@@ -27,7 +32,7 @@ export function displayTexture(request:Request):{texture:Texture;crop?:VisibleCr
   if(scale<=1)return null;
   let region=request.region;
   if(mode==='hd'){
-    const texture=key&&pack?.get(key,region);
+    const texture=hdTexture(pack,key,region);
     return texture?{texture}:null;
   }
   // Only an explicit xBR selection may schedule filtering.

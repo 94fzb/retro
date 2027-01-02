@@ -101,6 +101,30 @@ export function installMedia(vm: VM){
   N(V,'setMute','(Z)V',(s,[mute])=>{open(s.player);if(s.muted!==!!mute){s.muted=!!mute;volume(s);}});N(V,'isMuted','()Z',s=>{open(s.player);return s.muted?1:0;});
   const control=(p: ReturnType<VM["object"]>,name: string,desc: string,args: any[]=[])=>vm.findMethod(P,name,desc).fn(p,args);
   installNokiaSound(vm,{create,control,volume});
+  const clip='com/samsung/util/AudioClip';
+  if(!vm.jar.files.has(clip+'.class')){
+    C(clip);
+    N(clip,'<init>','(I[BII)V',(s,[,data,offset,length])=>{
+      vm.nonnull(data);
+      if(offset<0||length<0||offset+length>data.data.length)vm.raise('java/lang/IndexOutOfBoundsException');
+      const bytes=new Uint8Array(data.data.slice(offset,offset+length));
+      const signature=String.fromCharCode(...bytes.subarray(0,4));
+      const type=signature==='MThd'?'audio/midi':signature==='RIFF'?'audio/wav':null;
+      if(type)s.player=create({type,bytes});
+      else vm.host.log?.('Samsung AudioClip 音频格式暂不支持，已静音');
+    });
+    const stopClip=(s:any)=>{if(s.player?.state===400)control(s.player,'stop','()V');};
+    N(clip,'stop','()V',stopClip);
+    N(clip,'play','(II)V',(s,[loops,level])=>{
+      if(!s.player)return;
+      stopClip(s);
+      s.player.position=0n;
+      s.player.volume.level=Math.max(0,Math.min(100,level*20));
+      volume(s.player.volume);
+      control(s.player,'setLoopCount','(I)V',[loops<=0?-1:loops]);
+      control(s.player,'start','()V');
+    });
+  }
   N(root+'Manager','playTone','(III)V',(_,[note,duration,level])=>{
     if(note<0||note>127||duration<=0)vm.raise('java/lang/IllegalArgumentException');
     const p=create({type:'audio/x-retro-tone',tone:{frequency:440*2**((note-69)/12),duration:duration/1000}});

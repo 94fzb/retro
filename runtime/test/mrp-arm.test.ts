@@ -6,6 +6,103 @@ import {MrpVM} from '../src/core/mrp/vm';
 
 const wasm=readFile(new URL('../src/core/mrp/arm.wasm',import.meta.url));
 
+test('ARM budget stops at the last charged instruction, including skipped branches',async()=>{
+  const cpu=await ArmCpu.create(await wasm),core=cpu.exports;
+  cpu.u32(RAM_BASE,0xe2500001);   // SUBS r0, r0, #1
+  cpu.u32(RAM_BASE+4,0x1afffffd); // BNE back to SUBS
+  cpu.u32(RAM_BASE+8,0xeafffffe); // B .
+  cpu.reg(0,3);
+  cpu.branch(RAM_BASE);
+  for(const [budget,steps,remaining,last,next] of [
+    [1,1,2,0,4],[4,4,0,0,4],[1,1,0,4,8],[1_000_001,1_000_000,0,8,8]
+  ]){
+    assert.equal(core.mrp_run(budget),0);
+    assert.equal(core.mrp_steps(),steps);
+    assert.equal(cpu.reg(0),remaining);
+    assert.equal(core.mrp_pc(),RAM_BASE+last);
+    assert.equal(cpu.reg(15),RAM_BASE+next);
+  }
+});
+
+test('ARM signed overflow and unsigned carry update NZCV before a conditional branch',async()=>{
+  const cpu=await ArmCpu.create(await wasm);
+  cpu.u32(RAM_BASE+4,0x6a000000); // BVS to +12
+  for(const [word,input,result,flags] of [
+    [0xe2902001,0x7fffffff,0x80000000,0x90000010], // ADDS r2, r0, #1
+    [0xe2902001,0xffffffff,0,0x60000010],
+    [0xe2502001,0x80000000,0x7fffffff,0x30000010], // SUBS r2, r0, #1
+    [0xe2702001,2,0xffffffff,0x80000010]           // RSBS r2, r0, #1
+  ]){
+    cpu.u32(RAM_BASE,word);
+    cpu.reg(0,input);
+    cpu.branch(RAM_BASE);
+    assert.equal(cpu.exports.mrp_run(2),0);
+    assert.equal(cpu.reg(2),result);
+    assert.equal(cpu.reg(16),flags);
+    assert.equal(cpu.reg(15),RAM_BASE+(flags&0x10000000?12:8));
+  }
+});
+
+test('ARM register shifts use the low byte and zero the result at 32 or above',async()=>{
+  const cpu=await ArmCpu.create(await wasm);
+  cpu.u32(RAM_BASE,0xe1a02110);   // MOV r2, r0, LSL r1
+  cpu.u32(RAM_BASE+4,0xe1a03130); // MOV r3, r0, LSR r1
+  const value=0x80000001;
+  cpu.reg(0,value);
+  for(const [shift,left,right] of [[0,value,value],[31,0x80000000,1],[32,0,0],[33,0,0],[255,0,0],[256,value,value]]){
+    cpu.reg(1,shift);
+    cpu.branch(RAM_BASE);
+    assert.equal(cpu.exports.mrp_run(2),0);
+    assert.deepEqual([cpu.reg(2),cpu.reg(3)],[left,right]);
+  }
+});
+
+test('ARM stores mark dirty pixels and replace the next instruction within a slice',async()=>{
+  for(const big of [false,true]){
+    const cpu=await ArmCpu.create(await wasm);
+    cpu.setBigEndian(big);
+    cpu.u32(RAM_BASE,0xe7810102);   // STR r0, [r1, r2, LSL #2]
+    cpu.u32(RAM_BASE+4,0xe3a03000); // MOV r3, #0
+    cpu.u32(RAM_BASE+8,0xe5914004); // LDR r4, [r1, #4]
+    cpu.watchWrites(RAM_BASE,12);
+    cpu.reg(1,RAM_BASE);
+    cpu.reg(2,1);
+    for(const value of [42,42,7]){ // Even an identical store must invalidate the pixels.
+      cpu.dirtyPixels.fill(0);
+      cpu.reg(0,0xe3a03000+value);
+      cpu.branch(RAM_BASE);
+      assert.equal(cpu.exports.mrp_run(3),0);
+      assert.equal(cpu.reg(3),value);
+      assert.equal(cpu.reg(4),cpu.reg(0));
+      assert.deepEqual([...cpu.dirtyPixels],[0,0,1,1,0,0]);
+    }
+  }
+});
+
+test('ARM BL preserves PC and LR through Thumb interworking and a host trap',async()=>{
+  const cpu=await ArmCpu.create(await wasm),core=cpu.exports;
+  cpu.u32(RAM_BASE,0xeb000001);    // BL to +12
+  cpu.u32(RAM_BASE+4,0xe12fff13);  // BX r3 (trap)
+  cpu.u32(RAM_BASE+12,0xe1a0100f); // MOV r1, pc
+  cpu.u32(RAM_BASE+16,0xe12fff12); // BX r2 (Thumb)
+  cpu.u16(RAM_BASE+20,0x3001);     // ADDS r0, #1
+  cpu.u16(RAM_BASE+22,0x4770);     // BX lr (ARM)
+  cpu.reg(2,RAM_BASE+21);
+  cpu.reg(3,TRAP_BASE+4);
+  cpu.branch(RAM_BASE);
+  assert.equal(core.mrp_run(3),0);
+  assert.equal(core.mrp_steps(),3);
+  assert.equal(cpu.reg(1),RAM_BASE+20);
+  assert.equal(cpu.reg(14),RAM_BASE+4);
+  assert.equal(cpu.reg(15),RAM_BASE+20);
+  assert.equal(cpu.reg(16)&32,32);
+  assert.equal(core.mrp_run(4),1);
+  assert.equal(core.mrp_steps(),3);
+  assert.equal(cpu.reg(0),1);
+  assert.equal(cpu.reg(16)&32,0);
+  assert.equal(core.mrp_pc()>>>0,TRAP_BASE+4);
+});
+
 test('ARM and Thumb SDK division returns quotient in r0 and signed remainder in r1',async()=>{
   for(const big of [false,true]){
     const vm=await MrpVM.create(await wasm);

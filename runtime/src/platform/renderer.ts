@@ -71,6 +71,19 @@ export class Renderer {
     mode=normalizeImageMode(mode);
     if(this.imageMode!==mode||this.protectSmall!==protectSmall){this.imageMode=mode;this.protectSmall=protectSmall;this.enhancer.clear();this.clearBuffers();}
   }
+  // The visible canvas and its PNG export share one backing store. Guest
+  // coordinates stay rooted at (0,0), including when restoring a larger LCD.
+  setFrameSize(width:number,height:number){
+    if(this.disposed || (width===this.width && height===this.height))return;
+    const previous=this.createCanvas(this.canvas.width,this.canvas.height);
+    previous.getContext('2d')!.drawImage(this.canvas,0,0);
+    this.width=width;this.height=height;
+    this.canvas.width=width*this.scale;this.canvas.height=height*this.scale;
+    this.ctx=this.canvas.getContext('2d')!;
+    this.ctx.imageSmoothingEnabled=false;
+    this.ctx.drawImage(previous,0,0);
+    this.ctx.setTransform(this.scale,0,0,this.scale,0,0);
+  }
   private sharp=true;
   resize(scale: number,sharp=true){
     this.sharp=sharp;
@@ -193,6 +206,11 @@ export class Renderer {
     }
     for(let i=0;i<commands.length;i++){
       let command=commands[i];
+      // Only the default LCD clip grows with the visible framebuffer.
+      // Preserve explicit setClip/clipRect and all offscreen image bounds.
+      if(command.deviceClip && !command.target &&
+          (this.width>command.clip[2] || this.height>command.clip[3]))
+        command={...command,clip:[0,0,this.width,this.height]};
       if(this.sharp&&this.scale>1&&!command.target&&
          (command.op==='drawLine'||command.op==='fillRect')&&
          (commands[i+1]?.op==='drawLine'||commands[i+1]?.op==='fillRect')){

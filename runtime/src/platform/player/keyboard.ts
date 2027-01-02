@@ -1,5 +1,6 @@
 import {useMemo,useState} from 'react';
 import {switches} from '../../core/handset/nokia5310-keys';
+import {isSymbianKey} from '../../core/symbian/input';
 import {createPhoneKeyMap} from '../handset/keyboard';
 import {playerKeyCode,type KeyProfile} from './profiles';
 
@@ -19,7 +20,11 @@ export interface PlayerKeyboard {
 }
 
 export function defaultKey(profile:KeyProfile,key:string){
-  return profile==='nes'?nesKeys.get(normalize(key)):phoneKey(key);
+  if(profile==='nes')return nesKeys.get(normalize(key));
+  if(profile==='s60'&&(key==='Backspace'||key==='Clear'))return 'Clear';
+  if(profile==='s60'&&key===' ')return 'Enter';
+  const id=phoneKey(key);
+  return profile==='s60'&&id&&!isSymbianKey(id)?undefined:id;
 }
 
 export function keyboardId(profile:KeyProfile,hash?:string){
@@ -35,10 +40,13 @@ function defaults(profile:KeyProfile):Binding[]{
   }
   if(profile==='firmware')return [];
   for(const {id,label,shortcut} of switches){
-    if(id.startsWith('Arrow')||playerKeyCode(profile,id)===undefined)continue;
-    const aliases=id==='SoftLeft'?['F1']:id==='SoftRight'?['F2','Backspace']:[];
+    if(id.startsWith('Arrow'))continue;
+    if(profile==='s60'?!isSymbianKey(id):playerKeyCode(profile,id)===undefined)continue;
+    const aliases=id==='SoftLeft'?['F1']:id==='SoftRight'?(profile==='s60'?['F2']:['F2','Backspace']):[];
+    if(profile==='s60'&&id==='Enter')aliases.push(' ');
     keys.push({id,label,key:id==='SoftLeft'?'q':id==='SoftRight'?'e':shortcut,aliases});
   }
+  if(profile==='s60')keys.push({id:'Clear',label:'清除',key:'Backspace',aliases:['Clear']});
   return keys;
 }
 
@@ -106,7 +114,9 @@ export function keyHints(profile:KeyProfile,keyboard?:PlayerKeyboard):[string,st
   const directions=['ArrowUp','ArrowLeft','ArrowDown','ArrowRight'];
   const movement=directions.some(key=>label(key,key)!==key)
     ? directions.map(key=>label(key,key).replace('Arrow','')).join(' '):'方向键';
-  return profile==='nes'
-    ? [[movement,'移动'],[label('A','Z')+' / '+label('B','X'),'A / B'],[label('Start','Enter'),'开始'],[label('Select','Shift'),'选择']]
-    : [[movement,'移动'],[label('Enter','Enter'),'中键'],[label('SoftLeft','Q / F1'),'左软键'],[label('SoftRight','E / F2 / Backspace'),'右软键']];
+  if(profile==='nes')return [[movement,'移动'],[label('A','Z')+' / '+label('B','X'),'A / B'],[label('Start','Enter'),'开始'],[label('Select','Shift'),'选择']];
+  const hints:[string,string][]=[[movement,'移动'],[label('Enter','Enter'),'中键'],[label('SoftLeft','Q / F1'),'左软键'],
+    [label('SoftRight',profile==='s60'?'E / F2':'E / F2 / Backspace'),'右软键']];
+  if(profile==='s60')hints.push([label('Clear','Backspace / Clear'),'清除']);
+  return hints;
 }

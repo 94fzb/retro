@@ -26,6 +26,14 @@
       "default": "./dist/player.js"
     },
     "./player.css": "./dist/player.css",
+    "./html": {
+      "types": "./src/html.ts",
+      "default": "./dist/html.js"
+    },
+    "./symbian": {
+      "types": "./src/symbian.ts",
+      "default": "./dist/symbian.js"
+    },
     "./firmware": {
       "types": "./src/firmware.ts",
       "default": "./dist/firmware.js"
@@ -42,14 +50,16 @@
   ],
   "scripts": {
     "check:mrp-sdk": "node --import tsx tools/check-mrp-sdk.ts",
+    "inspect:symbian": "node --import tsx tools/inspect-symbian.ts",
     "test": "node --import tsx --test test/*.test.ts",
-    "build": "tsc --declaration --emitDeclarationOnly --noEmit false --outDir target/types && vite build"
+    "build": "node --import tsx tools/build-runtime-types.ts && vite build"
   },
   "engines": {
     "node": ">=22.12"
   },
   "dependencies": {
     "fatfs-wasm": "4.0.0",
+    "html2canvas": "1.4.1",
     "node-forge": "1.4.4",
     "saxes": "6.0.0",
     "xbr-js": "2.0.1"

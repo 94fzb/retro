@@ -3,7 +3,7 @@ import {ImageEnhancer} from './image-enhancer.js';
 import {identifyRgba, type HdTexturePack} from './hd-image-pack.js';
 import {normalizeImageMode} from './handset/settings.js';
 import {displayTexture} from './handset/texture.js';
-import {drawHandsetText} from '../core/handset/font.js';
+import {clipDrawing,drawTextRecord,restoreDrawingBackground} from '../core/handset/drawing-replay.js';
 import {LcdUiCanvas} from './lcdui-canvas.js';
 const defaultCanvas=(w: number,h: number)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
 function equalBytes(a:Uint8ClampedArray,b:Uint8ClampedArray){
@@ -100,28 +100,7 @@ export class MrpRenderer {
     }
     this.closeSystem();
     this.put(this.raw,frame.width,frame.height,frame.rgba);
-    const clean=frame.rgba.slice();
-    // Undo canonical drawings backwards, then replay them forwards. Restoring
-    // each patch immediately before its draw would flatten enhanced lower layers.
-    for(let i=this.drawings.length-1;i>=0;i--){
-      const {rect:[x,y,w,h],background,mask}=this.drawings[i];
-      if(!mask && w===frame.width){
-        clean.set(background,y*frame.width*4);
-        continue;
-      }
-      for(let row=0;row<h;row++){
-        const from=row*w,to=(y+row)*frame.width+x;
-        if(!mask){
-          clean.set(background.subarray(from*4,(from+w)*4),to*4);
-          continue;
-        }
-        for(let col=0;col<w;col++)if(mask[from+col]){
-          const p=(from+col)*4,q=(to+col)*4;
-          clean[q]=background[p];clean[q+1]=background[p+1];
-          clean[q+2]=background[p+2];clean[q+3]=background[p+3];
-        }
-      }
-    }
+    const clean=restoreDrawingBackground(frame.rgba,frame.width,this.drawings);
     this.put(this.base,frame.width,frame.height,clean);
     this.assets.clear();const used=new Set();let bytes=0;
     for(const record of this.drawings)if(record.kind==='bitmap'){
@@ -140,17 +119,8 @@ export class MrpRenderer {
     if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
     const ctx=canvas.getContext('2d')!,image=ctx.createImageData(width,height);image.data.set(rgba);ctx.putImageData(image,0,0);
   }
-  clip(ctx: CanvasRenderingContext2D,{rect:[left,top,w,h],mask}: {rect: any; mask?: Uint8Array}){
-    ctx.beginPath();
-    if(!mask)ctx.rect(left,top,w,h);
-    else for(let row=0;row<h;row++){
-      let start=-1;
-      for(let col=0;col<=w;col++){
-        if(col<w&&mask[row*w+col]){if(start<0)start=col;}
-        else if(start>=0){ctx.rect(left+start,top+row,col-start,1);start=-1;}
-      }
-    }
-    ctx.clip();
+  clip(ctx: CanvasRenderingContext2D,record: {rect: any; mask?: Uint8Array}){
+    clipDrawing(ctx,record);
   }
   paint(){
     const frame=this.last;if(!frame||this.disposed)return;
@@ -187,10 +157,7 @@ export class MrpRenderer {
       ctx.save();this.clip(ctx,record);
       const {kind,x,y,width:w,height:h}=record;
       if(!this.sharp&&kind!=='bitmap')ctx.drawImage(this.raw,0,0);
-      else if(kind==='text'){
-        ctx.font=record.font;ctx.fillStyle=record.color;
-        drawHandsetText(ctx,record.text,x,y,'top',record.advances,record.ascent);
-      }
+      else if(kind==='text')drawTextRecord(ctx,record);
       else if(kind==='rect'){ctx.fillStyle=record.color;ctx.fillRect(x,y,w,h);}
       else if(kind==='bitmap'){
         const entry=this.assets.get(record);

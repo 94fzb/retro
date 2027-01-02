@@ -59,7 +59,7 @@ async function readBytes(response: Response, signal: AbortSignal, onProgress: No
 
 /** Hosts select the same-origin library or relay. Match the exact game file hash. */
 export class RemoteHdImagePack {
-  async nesAtlases(): Promise<{keys: (string | null)[]; source: ImageBitmap; factor: number; layered?: boolean; left?: [number,number,number][]}[]> {
+  async nesAtlases(): Promise<{keys: (string | null)[]; source: ImageBitmap; factor: number}[]> {
     if (!await this.preload() || !this.pack) return [];
     const pack = this.pack;
     const entries = pack.entries.filter(e => e.nesTiles);
@@ -67,7 +67,7 @@ export class RemoteHdImagePack {
       this.publish({status: 'error'});
       return [];
     }
-    return entries.map(e => ({keys:e.nesTiles, source:pack.textures.get(e.key).source, factor:pack.factor,...(pack.nesLayers && {layered:true,left:e.nesLeft})}));
+    return entries.map(e => ({keys:e.nesTiles, source:pack.textures.get(e.key).source, factor:pack.factor}));
   }
   // Send only explicitly tagged, full texture maps to the M3G worker.
   async m3gTextures(): Promise<import('../core/j2me/m3g-texture').M3gTextures> {

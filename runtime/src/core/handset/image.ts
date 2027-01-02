@@ -32,3 +32,24 @@ export function handsetImageInfo(bytes:Uint8Array):HandsetImageInfo|undefined {
 }
 
 export const decodeHandsetImage=(bytes:Uint8Array<ArrayBuffer>)=>createImageBitmap(new Blob([bytes]));
+
+export type HandsetPixelDecoder=(bytes:Uint8Array<ArrayBuffer>,info:HandsetImageInfo,
+  width:number,height:number)=>Promise<Uint8ClampedArray|undefined>;
+
+/** Callers check byte and pixel budgets before decoding. Close the native
+ * bitmap even if the decoder disagrees with the header or the session ended. */
+export function handsetImagePixels(image:ImageBitmap,info:HandsetImageInfo,width:number,height:number,
+    createCanvas:(width:number,height:number)=>OffscreenCanvas){
+  try{
+    if(image.width!==info.width||image.height!==info.height)return;
+    const ctx=createCanvas(width,height).getContext('2d');
+    if(!ctx)return;
+    ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(image,0,0,width,height);
+    const rgba=ctx.getImageData(0,0,width,height).data;
+    if(rgba instanceof Uint8ClampedArray&&rgba.length===width*height*4)return rgba;
+  }finally{image.close?.();}
+}
+
+export const decodeHandsetPixels:HandsetPixelDecoder=async(bytes,info,width,height)=>
+  handsetImagePixels(await decodeHandsetImage(bytes),info,width,height,(w,h)=>new OffscreenCanvas(w,h));

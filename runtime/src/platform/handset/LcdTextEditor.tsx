@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import {forwardRef,useImperativeHandle,useLayoutEffect,useRef,useState} from 'react';
-import {validMrpText,type TextInputRequest} from '../../core/handset/text-input.js';
+import type {TextInputRequest} from '../../core/handset/text-input.js';
+import {createHandsetEditor} from '../../core/handset/editor';
 import type {LcdCommand,LcdUiCanvas} from '../lcdui-canvas.js';
 import type {UIScreen} from '../ui.js';
 import {playerKeyCode} from '../player/profiles.js';
@@ -17,17 +18,18 @@ interface Props {
 }
 const commands:LcdCommand[]=[{label:'确定',type:4},{label:'取消',type:3}];
 
-// The MRP editor owns a draft; mr_editGetText observes it only after OK.
+// The handset editor owns a draft. Guests observe it only after OK.
 // Compose a standard handset screen so the title, caret, wrapping, selection,
 // theme and softkeys all use the existing LCDUI renderer and touch handling.
 export const LcdTextEditor=forwardRef<LcdEditorHandle,Props>(function LcdTextEditor(
     {request,width,height,renderScale,disabled,submit},ref){
   const display=useRef<LcdUiCanvas|null>(null),host=useRef<LcdHost|null>(null);
-  const sent=useRef(false),composing=useRef(false);
-  const [draft,setDraft]=useState({value:request.text,caret:request.text.length});
+  const reply=useRef(submit);
+  const [editor]=useState(()=>createHandsetEditor(request,(accepted,value)=>reply.current(accepted,value)));
+  const [draft,setDraft]=useState(editor.draft);
   const {value,caret}=draft;
   const title=request.title||(request.password?'输入密码':request.inputMode==='numeric'?'输入数字':'输入文字');
-  const error=!validMrpText(value,request)?(request.inputMode==='numeric'?'请输入数字':'输入内容无效'):request.error;
+  const error=!editor.valid?(request.inputMode==='numeric'?'请输入数字':'输入内容无效'):request.error;
   const screen:UIScreen={id:request.id,title,kind:request.multiline?'textbox':'form',selected:0,items:[
     {id:1,kind:'text',label:'',text:value,caret,maxSize:request.maxLength,
       constraints:request.password?65536:request.inputMode==='numeric'?2:0,
@@ -35,25 +37,30 @@ export const LcdTextEditor=forwardRef<LcdEditorHandle,Props>(function LcdTextEdi
     {id:2,kind:'string',label:'',layout:2,font:{size:8,style:0,face:0},
       text:error||value.length+' / '+request.maxLength},
   ]};
-  useLayoutEffect(()=>{if(request.error)sent.current=false;},[request]);
+  useLayoutEffect(()=>{reply.current=submit;},[submit]);
+  useLayoutEffect(()=>{editor.pause(disabled);},[disabled,editor]);
+  useLayoutEffect(()=>{
+    if(request.error){editor.retry(request);setDraft(editor.draft);}
+  },[request,editor]);
   host.current={
     input(){},
-    composition(active){composing.current=active;},
+    composition:editor.composition,
     uiInput(data){
-      if(typeof data.value==='string'&&!sent.current)setDraft({value:data.value,caret:data.caret??data.value.length});
+      if(typeof data.value==='string'){
+        editor.edit(data.value,data.caret);
+        setDraft(editor.draft);
+      }
     },
     command(index){
-      if(disabled||sent.current||composing.current||index===0&&!validMrpText(value,request))return;
-      sent.current=true;
-      submit(index===0,index===0?value:'');
+      if(!disabled)editor.finish(index===0);
     },
   };
   useImperativeHandle(ref,()=>({
     key(id,down){
-      if(disabled||sent.current||composing.current)return;
+      if(disabled||!editor.enabled)return;
       // Both native keypads enter the same LCD key space. Fire confirms
       // the active modal editor; it does not reach the underlying application.
-      const code=playerKeyCode('java',id==='Enter'?'SoftLeft':id);
+      const code=id==='Clear'?8:playerKeyCode('java',id==='Enter'?'SoftLeft':id);
       if(code===undefined)return;
       display.current?.key(code,down);
     },

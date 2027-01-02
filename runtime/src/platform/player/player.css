@@ -1,3 +1,20 @@
+.retro-network-setting{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.retro-network-setting label{cursor:pointer}
+.retro-network-setting span{display:block;font-size:.875em;line-height:1.5}
+.retro-network-setting input[role=switch]{
+  appearance:none;flex:none;box-sizing:border-box;width:44px;height:22px;margin:0;padding:2px;
+  background:#0004;border:0;border-radius:12px;cursor:pointer;
+}
+.retro-network-setting input[role=switch]::before{
+  content:"";display:block;width:18px;height:18px;border-radius:50%;background:white;box-shadow:0 1px 3px #0003;
+}
+.retro-network-setting input[role=switch]:checked{background:var(--player-accent,#1677ff)}
+.retro-network-setting input[role=switch]:checked::before{transform:translateX(22px)}
+.retro-network-setting input[role=switch]:disabled{opacity:.55;cursor:not-allowed}
+@media (forced-colors:active){
+  .retro-network-setting input[role=switch]{appearance:auto}
+  .retro-network-setting input[role=switch]::before{display:none}
+}
 .retro-player,.retro-player *,.retro-player *::before,.retro-player *::after{box-sizing:border-box}
 .retro-player [hidden]{display:none!important}
 .retro-player{
@@ -144,6 +161,33 @@
   box-shadow:0 10px 26px #00000055;
 }
 .retro-player[data-appearance=keypad] .stage>[role=group],.retro-player[data-appearance=keypad] .stage>[role=group]>div{display:contents}
+
+/* One step maps one guest pixel to one physical display pixel. Fit the
+   entire face (including button hit areas) around the 3:4 LCD aperture.
+   If even one step would crop the phone, keep the available aspect fit. */
+@supports (width:round(down,100px,10px)){
+  .retro-player:not([data-profile=nes]){
+    --lcd-step:calc(var(--lcd-width) / var(--display-dpr,1));
+  }
+  .retro-player[data-mode=off]:not([data-profile=nes]) .stage{grid-template-columns:minmax(0,1fr)}
+  .retro-player[data-mode=off] .nokia5310{
+    --aperture:0.68188;
+    --case-step:calc(max(var(--lcd-width),var(--lcd-height) * .75) / var(--aperture) / var(--display-dpr,1));
+    --case-target:min(100%,24rem,50svh);
+    --pixel-case-width:min(100%,max(24rem,50svh),max(var(--case-step),round(down,var(--case-target),var(--case-step))));
+    width:var(--pixel-case-width);
+  }
+  .retro-player[data-mode=off] .nokia5310[data-handset="6120c"]{--aperture:calc(304.8 / 460)}
+  .retro-player[data-mode=off] .nokia5310[data-handset=mtk]{--aperture:calc(300 / 480)}
+  .retro-player[data-appearance=keypad][data-mode=off] .stage .device{
+    width:min(100%,max(var(--lcd-step),round(down,min(100%,264px),var(--lcd-step))));
+    border:0;outline:1px solid #2a3552;
+  }
+  .retro-player[data-layout=keypad]:not([data-mode=off]) .stage .device{
+    --fit:min(100cqw,calc(100cqh * var(--lcd-ratio)));
+    width:min(var(--fit),max(var(--lcd-step),round(down,var(--fit),var(--lcd-step))));
+  }
+}
 
 /* Keypad */
 :where(.retro-player) .player-keys{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:.75rem;width:min(100%,26rem);margin:.85rem auto 0}

@@ -18,7 +18,7 @@ const decode = (s: string, wide = false) => {
   if (typeof s !== 'string' || s.length > 4096) throw Error('MRP 文本无效');
   return new TextDecoder(wide ? 'utf-16be' : 'gbk').decode(binaryBytes(s)).split('\0')[0];
 };
-export function scriptGraphics(vm: MrpVM) {
+export function scriptGraphics(vm: MrpVM, files=()=>vm.package.files) {
   const images = new Map<number, { p: number; w: number; h: number; frame: number; orientation?:Orientation }>();
   const grids = new Map<
     number,
@@ -26,7 +26,7 @@ export function scriptGraphics(vm: MrpVM) {
   >();
   const sounds = new Map<number, { bytes: Uint8Array; type: number }>();
   const resource = (name: string) => {
-    const data = vm.package.files.get(mrpPath(name));
+    const data = files().get(mrpPath(name));
     if (!data) throw Error('MRP 资源不存在：' + name);
     return data;
   };
@@ -101,7 +101,7 @@ export function scriptGraphics(vm: MrpVM) {
     DrawRect: rect,
     GetRand: (limit: number) => (limit > 0 ? vm.nextRandom() % limit : 0),
     _plat: (code: number, param = 0) => vm.platformStatus(code, param),
-    _platEx: (code: number) => (code === 1201 ? [binaryString(mrpFontMetrics(vm.cpu.littleEndian)), 0] : ['', -1]),
+    _platEx: (code: number) => (code === 1201 ? [binaryString(mrpFontMetrics(vm.cpu.littleEndian,vm.metrics)), 0] : ['', -1]),
     _drawText: draw,
     _drawPoint(x: number, y: number, r: number, g: number, b: number) {
       vm.point(x | 0, y | 0, color(r, g, b));
@@ -167,16 +167,17 @@ export function scriptGraphics(vm: MrpVM) {
     ClearScreen(this: ScriptContext, r: number, g: number, b: number) {
       return rect.call(this, 0, 0, vm.width, vm.height, r, g, b);
     },
-    _textWidth(this: ScriptContext, s: string, wide = false) {
+    _textWidth(this: ScriptContext, s: string|number, wide = false) {
       if (s == null) return [0, 16];
+      if (typeof s === 'number') s = String.fromCharCode(s);
       const t = decode(s, wide);
       this.spend(100 + t.length * 16);
       const glyph = vm.host.text(t, 16);
       return [glyph.width, glyph.height];
     },
-    DispUpEx(this: ScriptContext) {
+    DispUpEx(this: ScriptContext,x=0,y=0,w=vm.width,h=vm.height) {
       this.spend(1000);
-      vm.redraw();
+      vm.presentScript(x,y,w,h);
       return [];
     },
     DrawLine: line,
@@ -196,6 +197,7 @@ export function scriptGraphics(vm: MrpVM) {
       h: number,
       stride: number
     ) {
+      if (id == null && name === '*') return [];
       slot(id);
       if (name === "*") {
         const old = images.get(id);

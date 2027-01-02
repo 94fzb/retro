@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: MIT
 // Bounded application CPU adapter. No phone firmware or Mythroad implementation.
 use armv4t_emu::{reg, Cpu, Memory, Mode};
+mod a32;
+mod arithmetic;
+mod services;
+mod thumb;
+mod views;
 const BASE:u32=0x0100_0000;
 const TRAPS:u32=0xf000_0000;
 const RETURN:u32=0xf010_0000;
@@ -53,21 +58,22 @@ impl Memory for Ram {
 
 // Some deployed MRP SDKs emit ARMv5 interworking and arithmetic instructions.
 // Implement those encodings here; other instructions use the ARMv4T crate.
-fn condition(cond:u32,flags:u32)->bool {
+const fn condition(cond:u32,flags:u32)->bool {
     let n=flags>>31!=0;let z=flags&(1<<30)!=0;let c=flags&(1<<29)!=0;let v=flags&(1<<28)!=0;
     match cond{0=>z,1=>!z,2=>c,3=>!c,4=>n,5=>!n,6=>v,7=>!v,8=>c&&!z,9=>!c||z,10=>n==v,11=>n!=v,12=>!z&&n==v,13=>z||n!=v,14=>true,_=>false}
 }
 
-struct Machine {cpu:Cpu,ram:Ram,last_pc:u32,steps:u32}
+struct Machine {cpu:Cpu,ram:Ram,last_pc:u32,steps:u32,loops:a32::LoopHeat}
 static mut MACHINE:Option<Machine>=None;
 #[no_mangle] pub unsafe extern "C" fn mrp_big_endian(enabled:u32) {
     MACHINE.as_mut().unwrap().ram.big_endian=enabled!=0;
 }
 // Each Worker owns one instance, with no shared memory or reentry.
 #[no_mangle] pub unsafe extern "C" fn mrp_init(size:u32)->u32 {
-    if !(1024*1024..=32*1024*1024).contains(&size){return 0;}
+    if !(1024*1024..=64*1024*1024).contains(&size){return 0;}
+    services::reset();
     let mut cpu=Cpu::new();cpu.reg_set(Mode::User,reg::CPSR,0x10);
-    MACHINE=Some(Machine{cpu,ram:Ram{big_endian:false,bytes:vec![0;size as usize],literals:Vec::new(),fault:None,watch_start:0,watch_end:0,dirty:Vec::new()},last_pc:0,steps:0});
+    MACHINE=Some(Machine{cpu,ram:Ram{big_endian:false,bytes:vec![0;size as usize],literals:Vec::new(),fault:None,watch_start:0,watch_end:0,dirty:Vec::new()},last_pc:0,steps:0,loops:Default::default()});
     MACHINE.as_mut().unwrap().ram.bytes.as_mut_ptr() as u32
 }
 #[no_mangle] pub unsafe extern "C" fn mrp_map_literal(start:u32,len:u32)->u32 {
@@ -94,8 +100,52 @@ static mut MACHINE:Option<Machine>=None;
 }
 // 0: budget, 1: host call, 2: returned, 3: memory fault, 4: undefined, 5: privileged mode.
 #[no_mangle] pub unsafe extern "C" fn mrp_run(budget:u32)->u32 {
-    let m=MACHINE.as_mut().unwrap();m.steps=0;
-    for _ in 0..budget.min(1_000_000){
+    run(MACHINE.as_mut().unwrap(),budget,0,false)
+}
+// In the optional accelerated entry, a taken hot branch returns its address.
+// The host resumes with the number of instructions used in this same slice.
+#[no_mangle] pub unsafe extern "C" fn mrp_run_loops(budget:u32,used:u32)->u32 {
+    let m=MACHINE.as_mut().unwrap();
+    let eligible=!m.ram.big_endian;
+    let status=run(m,budget,used,eligible);
+    snapshot(m,status)
+}
+unsafe fn snapshot(m:&Machine,status:u32)->u32 {
+    if status==1 {
+        let get=|r| m.cpu.reg_get(Mode::User,r);
+        TRAP_STATE=[m.steps,get(reg::SP),get(reg::PC),get(reg::LR),get(0),get(1)];
+    }
+    status
+}
+// A fixed bridge window in this instance, never in the guest RAM vector.
+// Only valid immediately after mrp_run_loops has signalled a host call.
+static mut TRAP_STATE:[u32;6]=[0;6];
+#[no_mangle] pub extern "C" fn mrp_trap_state()->u32 {
+    (&raw const TRAP_STATE) as u32
+}
+#[no_mangle] pub unsafe extern "C" fn mrp_return(value:u32,lr:u32) {
+    resume(&mut MACHINE.as_mut().unwrap().cpu,value,lr);
+}
+fn resume(cpu:&mut Cpu,value:u32,lr:u32){
+    let flags=cpu.reg_get(Mode::User,reg::CPSR);
+    cpu.reg_set(Mode::User,0,value);
+    cpu.reg_set(Mode::User,reg::LR,lr);
+    cpu.reg_set(Mode::User,reg::CPSR,(flags&!32)|((lr&1)<<5));
+    cpu.reg_set(Mode::User,reg::PC,lr&!1);
+}
+#[no_mangle] pub unsafe extern "C" fn mrp_ignore_loop(pc:u32){
+    MACHINE.as_mut().unwrap().loops.ignore(pc);
+}
+fn run(m:&mut Machine,budget:u32,used:u32,loops:bool)->u32 {
+    let limit=budget.min(1_000_000);
+    m.steps=used.min(limit);
+    while m.steps<limit {
+        // Stop before traps, faults and any unsupported instruction. Both
+        // fast paths share the same slice and charge each fetch separately.
+        if m.cpu.thumb_mode() {
+            thumb::run(m,limit);
+        } else if let Some(branch)=a32::run(m,limit,loops){return branch;}
+        if m.steps==limit {return 0;}
         let pc=m.cpu.reg_get(Mode::User,reg::PC);m.last_pc=pc;
         if pc==RETURN{return 2;}
         if (TRAPS..TRAPS+0x10000).contains(&pc)&&pc&3==0{return 1;}

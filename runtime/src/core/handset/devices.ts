@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
-import type profile from './sim-profile.json';
-
-export type SimProfile = Readonly<typeof profile>;
+export type SimProfile = Readonly<{
+  operatorName: string;
+  imsi: string;
+  mncLength: number;
+  iccid: string;
+}>;
 
 export interface HandsetSim {
   readonly profile: SimProfile;

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "wasmSha256": "0c02ec0c8a4d7cf27f0fbb05c6c52513ed14941a0cbd1e2e6404c72bc55744bd",
+  "bytes": 65323,
+  "target": "wasm32-unknown-unknown",
+  "cargo": "cargo 1.90.0 (840b83a10 2025-07-30)",
+  "rustflags": "",
+  "command": [
+    "cargo",
+    "build",
+    "--locked",
+    "--release",
+    "--target",
+    "wasm32-unknown-unknown"
+  ],
+  "sources": {
+    "native/rm303-arm/Cargo.toml": "7163d6e7a0f6f0c863f4edd315eff2c3c54acd70dc2874ec0920791757906276",
+    "native/rm303-arm/Cargo.lock": "9cd86b10a9effbc9994b775a8ce7cd729fd4e929cf23f2032ec20f5c6409edbf",
+    "native/rm303-arm/rust-toolchain.toml": "ccffa35644e680f8f6db9451a12eb61ba5273d1deed2250ede13edaf37a6c98d",
+    "native/rm303-arm/src/instruction_block.rs": "943570e3cea057224d2b930cb948bf84801ce1223c7a184cebf8de1d1936f6ed",
+    "native/rm303-arm/src/lib.rs": "85e4c421d188c658d8e8d6ffcacc332ae4039b21a5e029ccfd08fa9edea929d3",
+    "tools/build-arm-core.ts": "0bc013966dd3f2f91f83c1449874f6ccd303be4caeaa96b3e49aa2b4ba11618e",
+    "tools/build-rm303-core.ts": "5395906261c0c6933c1991008cf15c625b77a410e0d7933e0b7579b0071538ec"
+  }
+}

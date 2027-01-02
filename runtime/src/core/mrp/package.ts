@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Independent parser for the documented MRPG container. No executable package code runs here.
+import {crc32 as checksum} from '../handset/crc32.js';
 export const MAX_MRP_BYTES=16*1024*1024,MAX_EXPANDED_BYTES=64*1024*1024;
 const MAX_FILES=4096,MAX_NAME=256;
 const decoder=new TextDecoder('gbk');
 export function crc32(bytes: Uint8Array<ArrayBuffer>,zeroStart=-1,zeroLength=0){
-  let crc=0xffffffff;
-  for(let i=0;i<bytes.length;i++){
-    crc^=i>=zeroStart&&i<zeroStart+zeroLength?0:bytes[i];
-    for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
-  }
-  return (crc^0xffffffff)>>>0;
+  return checksum(bytes,0,zeroStart,zeroLength);
 }
 function cstring(bytes: Uint8Array){const end=bytes.indexOf(0);return decoder.decode(end<0?bytes:bytes.subarray(0,end));}
 async function unpack(bytes: Uint8Array<ArrayBuffer>,limit: number){

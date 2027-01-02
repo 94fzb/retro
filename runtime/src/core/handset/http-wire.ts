@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Both handset runtimes can carry one HTTP/1.x request over a logical client
+// Handset runtimes can carry one HTTP/1.x request over a logical client
 // socket. No protocol negotiation, upgrade, tunnelling or raw TCP forwarding.
 export const MAX_REQUEST=1024*1024,MAX_RESPONSE=8*1024*1024,MAX_HEADERS=16384;
 const token=/^[!#$%&'*+.^_~|`a-zA-Z0-9-]+$/;
@@ -112,7 +112,28 @@ export class HandsetHttpRequest {
   }
 }
 
-export function httpWireResponse(result:HttpReply,method:string) {
+/** A high-level guest API must obey the same URL, header, framing and body
+ * restrictions as clients writing an HTTP request to an emulated socket. */
+export function handsetHttpMessage({method,url,headers,body}:WireRequest):WireRequest {
+  if(!/^http:\/\/[^/]/i.test(url)||/[\x00-\x20\x7f\\#]/.test(url))throw Error('HTTP 请求地址无效');
+  const destination=new URL(url);
+  if(destination.protocol!=='http:'||destination.username||destination.password||destination.hostname==='10.0.0.172')
+    throw Error(unsupported);
+  const lines=[method+' '+destination.href+' HTTP/1.1'];
+  for(const [key,value] of Object.entries(headers)){
+    if(!token.test(key)||!headerValue.test(value))throw Error('HTTP 请求头无效');
+    lines.push(key+': '+value);
+  }
+  if(body.length&&!Object.keys(headers).some(key=>key.toLowerCase()==='content-length'))
+    lines.push('Content-Length: '+body.length);
+  const head=lines.join('\r\n');
+  if(head.length+4>MAX_HEADERS||!['GET','HEAD','POST'].includes(method))throw Error(unsupported);
+  const {length,...message}=parseHead(head,destination.hostname,Number(destination.port||80));
+  if(length!==body.length)throw Error('HTTP 请求体长度不一致');
+  return {...message,body};
+}
+
+export function httpResponseHead(result:HttpReply,method:string) {
   if(!Number.isInteger(result.status)||result.status<200||result.status>599)throw Error('HTTP 响应状态无效');
   if(!(result.bytes instanceof Uint8Array)||result.bytes.length>MAX_RESPONSE)throw Error('HTTP 响应超过 8 MiB');
   const reason=result.statusText||'';
@@ -122,17 +143,27 @@ export function httpWireResponse(result:HttpReply,method:string) {
   for(const [key,value] of headers)if(key.toLowerCase()==='connection')
     for(const name of value.split(','))blocked.add(name.trim().toLowerCase());
   let wire='HTTP/1.1 '+result.status+' '+reason+'\r\n',declared='';
+  const fields:string[][]=[];
   for(const [key,value] of headers){
     if(!token.test(key)||!headerValue.test(value))throw Error('HTTP 响应头无效');
     const name=key.toLowerCase();
     if(name==='content-length')declared=value;
-    if(!blocked.has(name))wire+=key.replace(/(^|-)[a-z]/g,s=>s.toUpperCase())+': '+value+'\r\n';
+    if(!blocked.has(name)){
+      fields.push([key,value]);
+      wire+=key.replace(/(^|-)[a-z]/g,s=>s.toUpperCase())+': '+value+'\r\n';
+    }
     if(wire.length>MAX_HEADERS)throw Error('HTTP 响应头超过上限');
   }
   const noBody=method==='HEAD'||result.status===204||result.status===304;
   const length=noBody&&/^\d+$/.test(declared)?declared:noBody?0:result.bytes.length;
   wire+='Content-Length: '+length+'\r\nConnection: close\r\n\r\n';
   if(wire.length>MAX_HEADERS)throw Error('HTTP 响应头超过上限');
+  fields.push(['Content-Length',String(length)]);
+  return {wire,noBody,fields};
+}
+
+export function httpWireResponse(result:HttpReply,method:string) {
+  const {wire,noBody}=httpResponseHead(result,method);
   const out=new Uint8Array(wire.length+(noBody?0:result.bytes.length));
   for(let i=0;i<wire.length;i++)out[i]=wire.charCodeAt(i);
   if(!noBody)out.set(result.bytes,wire.length);

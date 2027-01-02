@@ -2,6 +2,7 @@ export {boardFor,handsetArmUrl} from './core/s40/boards';
 export {loadFirmware,mapFlash} from './core/s40/firmware';
 export {readPaModules,verifyMcuSignature} from './core/s40/signature';
 export {createMachine as createRm303Machine} from './core/rm303/machine';
+export {runFirmware,type FirmwareHost,type FirmwareControls,type FirmwareNetwork} from './platform/firmware-session';
 export {createTextLayer,hasStatusBar} from './core/rm303/lcd-text';
 export {formatPacket} from './core/rm303/trace';
 export {runH888System} from './core/mt6225/h888-system';

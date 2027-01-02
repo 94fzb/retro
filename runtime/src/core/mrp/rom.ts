@@ -39,13 +39,15 @@ export class MrpRom {
     return 0;
   }
 
-  files(name:string) {
+  files(name:string){return this.slot(name)?.files;}
+  bytes(name:string){return this.slot(name)?.bytes;}
+  private slot(name:string) {
     if(!/^\*[A-T]$/.test(name))return;
     const index=name.charCodeAt(1)-65;
     const slot=this.registered.get(index);
     if(!slot||this.cpu.u32(this.table+index*4)!==slot.address)return;
     const live=this.cpu.read(slot.address,slot.bytes.length);
     for(let i=0;i<live.length;i++)if(live[i]!==slot.bytes[i])return;
-    return slot.files;
+    return slot;
   }
 }

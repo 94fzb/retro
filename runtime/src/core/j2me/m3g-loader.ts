@@ -3,21 +3,76 @@ import type { VM } from './vm.js';
 // JSR-184 1.0, uncompressed sections, static meshes and indexed RGB(A) images.
 const types: Record<number, string> = {
   1: 'AnimationController',
+  2: 'AnimationTrack',
   3: 'Appearance',
   5: 'Camera',
   6: 'CompositingMode',
   8: 'PolygonMode',
+  9: 'Group',
   10: 'Image2D',
   11: 'TriangleStripArray',
   13: 'Material',
   14: 'Mesh',
   17: 'Texture2D',
+  19: 'KeyframeSequence',
   20: 'VertexArray',
   21: 'VertexBuffer',
   22: 'World',
 };
 export const sceneClasses = Object.values(types);
-export function loadScene(vm: VM, bytes: Uint8Array, rotation: (v: number[]) => number[]) {
+// Resolve external references only within the same JAR. Share section limits
+// across the whole graph so compressed data cannot expand without bound.
+export async function readScene(vm:VM,path:string,rotation:(v:number[])=>number[]){
+  const cache=new Map<string,any[]>();
+  let budget=8*1024*1024;
+  async function read(name:string,depth:number):Promise<any[]>{
+    if(depth>8 || /[:\\]/.test(name) || name.split('/').includes('..'))vm.raise('java/io/IOException',name);
+    const prior=cache.get(name);
+    if(prior)return prior;
+    const bytes=vm.jar.files.get(name);
+    if(!bytes) return vm.raise('java/io/IOException',name);
+    const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.length);
+    const sections=new Map<number,Uint8Array>(),external=new Map<string,any>();
+    for(let p=12;p<bytes.length;){
+      const size=view.getUint32(p+1,true),length=view.getUint32(p+5,true);
+      if(size<13 || p+size>bytes.length || bytes[p]>1 || (budget-=length+13)<0)throw Error('Invalid M3G section');
+      let data=bytes.subarray(p+9,p+size-4);
+      if(bytes[p]){
+        const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+        data=new Uint8Array(length);
+        let used=0;
+        for(;;){
+          const {done,value}=await stream.read();
+          if(done)break;
+          if(used+value.length>length){await stream.cancel();throw Error('M3G section overflow');}
+          data.set(value,used);used+=value.length;
+        }
+        if(used!==length)throw Error('Truncated M3G section');
+        sections.set(p,data);
+      }
+      const d=new DataView(data.buffer,data.byteOffset,data.length);
+      for(let j=0;j<data.length;){
+        const end=j+5+d.getUint32(j+1,true);
+        if(end>data.length)throw Error('Invalid M3G object');
+        if(data[j]===255){
+          if(data[end-1]!==0 || end-j>1029)throw Error('Invalid M3G reference');
+          const uri=new TextDecoder().decode(data.subarray(j+5,end-1));
+          const target=uri.startsWith('/')?uri.slice(1):name.slice(0,name.lastIndexOf('/')+1)+uri;
+          external.set(uri,(await read(target,depth+1))[0]);
+        }
+        j=end;
+      }
+      p+=size;
+    }
+    const roots=loadScene(vm,bytes,rotation,sections,external);
+    cache.set(name,roots);
+    return roots;
+  }
+  return read(path.replace(/^\//,''),0);
+}
+
+export function loadScene(vm: VM, bytes: Uint8Array, rotation: (v: number[]) => number[],
+  sections=new Map<number,Uint8Array>(),external=new Map<string,any>()) {
   const check = (ok: unknown) => {
     if (!ok) throw Error('Invalid or unsupported M3G scene');
   };
@@ -25,7 +80,8 @@ export function loadScene(vm: VM, bytes: Uint8Array, rotation: (v: number[]) => 
     bytes.length <= 4 * 1024 * 1024 &&
       [171, 74, 83, 82, 49, 56, 52, 187, 13, 10, 26, 10].every((v, i) => bytes[i] === v)
   );
-  const d = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  let d = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  const fileView=d,file=bytes;
   let p = 12,
     end = bytes.length;
   const take = (n: number) => {
@@ -51,7 +107,7 @@ export function loadScene(vm: VM, bytes: Uint8Array, rotation: (v: number[]) => 
     const i = word();
     if (!i && optional) return null;
     const obj = objects[i];
-    check(obj && obj.kind === kind);
+    check(obj && (kind===0 ? [9,14,5].includes(obj.kind) : obj.kind === kind));
     roots.delete(obj);
     return obj;
   };
@@ -62,11 +118,11 @@ export function loadScene(vm: VM, bytes: Uint8Array, rotation: (v: number[]) => 
   let header = false;
   while (p < bytes.length) {
     const start = p;
-    check(byte() === 0);
+    const compressed=byte();
     const size = word(),
       length = word();
-    check(size === length + 13 && size <= bytes.length - start);
-    const limit = p + length;
+    check(size>=13 && size <= bytes.length-start && (compressed===0 ? size===length+13 : compressed===1 && sections.has(start)));
+    let limit = start+size-4;
     let a = 1,
       b = 0;
     for (let i = start; i < limit; i++) {
@@ -74,6 +130,11 @@ export function loadScene(vm: VM, bytes: Uint8Array, rotation: (v: number[]) => 
       b = (b + a) % 65521;
     }
     check(d.getUint32(limit, true) === b * 65536 + a);
+    if(compressed){
+      bytes=sections.get(start)!;
+      d=new DataView(bytes.buffer,bytes.byteOffset,bytes.length);
+      p=0;limit=bytes.length;
+    }
     while (p < limit) {
       end = limit;
       const kind = byte(),
@@ -81,18 +142,23 @@ export function loadScene(vm: VM, bytes: Uint8Array, rotation: (v: number[]) => 
       check(n <= limit - p);
       end = p + n;
       if (!header) {
-        check(kind === 0 && byte() === 1 && byte() === 0 && byte() === 0 && word() === bytes.length);
+        check(kind === 0 && byte() === 1 && byte() === 0 && byte() <= 1 && word() === file.length);
         header = true;
         p = end;
         continue;
+      }
+      if(kind===255){
+        const obj=external.get(new TextDecoder().decode(bytes.subarray(p,end-1)));
+        check(obj && objects.length<4096);objects.push(obj);p=end;continue;
       }
       check(types[kind] && objects.length < 4096);
       vm.allocate(n + 64);
       const s = vm.object('javax/microedition/m3g/' + types[kind]);
       s.kind = kind;
       s.userID = word() | 0;
-      check(!word() && !word());
-      if (kind === 14 || kind === 22 || kind === 5 || kind === 17) {
+      s.tracks=list(word(),()=>ref(2));
+      check(!word());
+      if (kind === 9 || kind === 14 || kind === 22 || kind === 5 || kind === 17) {
         s.pos = [0, 0, 0];
         s.m = rotation([0, 0, 0, 0]);
         if (byte()) {
@@ -110,7 +176,22 @@ export function loadScene(vm: VM, bytes: Uint8Array, rotation: (v: number[]) => 
         }
       }
       switch (kind) {
+        case 2:
+          s.sequence=ref(19);s.controller=ref(1,true);s.property=word();
+          break;
+        case 19:{
+          s.interpolation=byte();s.repeat=byte();check(byte()===0);
+          s.duration=word();s.first=word();s.last=word();
+          const components=word();
+          check(components>0 && components<=4);
+          s.frames=list(word(),()=>({time:word(),values:list(components,float)}));
+          check(s.first<=s.last && s.last<s.frames.length);
+          break;
+        }
         case 1:
+          s.speed=float();s.weight=float();s.start=word()|0;s.end=word()|0;
+          s.sequenceTime=float();s.worldTime=word()|0;
+          break;
         case 13:
           p = end;
           break;
@@ -119,14 +200,14 @@ export function loadScene(vm: VM, bytes: Uint8Array, rotation: (v: number[]) => 
           s.projection = list(4, float);
           break;
         case 6:
-          take(4);
+          s.DepthTest=!!byte();s.DepthWrite=!!byte();s.ColorWrite=!!byte();s.AlphaWrite=!!byte();
           s.blend = byte();
           s.threshold = byte() / 255;
           take(8);
           break;
         case 8:
           s.cull = byte();
-          take(5);
+          s.shading=byte();s.winding=byte();take(3);
           break;
         case 10: {
           const channels = byte() - 96;
@@ -208,8 +289,11 @@ export function loadScene(vm: VM, bytes: Uint8Array, rotation: (v: number[]) => 
             return strip;
           });
           break;
+        case 9:
         case 22:
-          s.children = list(word(), () => ref(14));
+          s.children = list(word(), () => ref(0));
+          for(const child of s.children){check(!child.parent);child.parent=s;}
+          if(kind===9)break;
           s.camera = ref(5, true);
           check(!word());
           break;
@@ -218,7 +302,7 @@ export function loadScene(vm: VM, bytes: Uint8Array, rotation: (v: number[]) => 
       objects.push(s);
       roots.add(s);
     }
-    p = limit + 4;
+    bytes=file;d=fileView;p=start+size;
     end = bytes.length;
   }
   check(header && roots.size);

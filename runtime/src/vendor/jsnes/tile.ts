@@ -20,15 +20,11 @@ export default class Tile {
                 slot: number, trace?: NesTileTrace) {
     const id = trace?.match(this, palette, offset, true);
     const map = trace?.output;
-    const layers = trace?.layers;
-    const first = layers?.sprite(scan, slot, x, flags);
     const base = (flags & 128 ? 7-row : row) * 8;
     for (let j = 0; j < 8 && x+j < 256; j++) {
       const src = base + (flags & 64 ? 7-j : j);
       const dest = scan * 256 + x+j;
       const color = this.pix[src], previous = priority[dest];
-      if (layers && first) layers.data[first+j] = id ? (id << 8) | (flags & 192) | src
-          : color ? palette[offset+color] | 0xff000000 : 0;
       if (!color || slot > (previous & 255)) continue;
       buffer[dest] = palette[offset + color];
       priority[dest] = (previous & 0xf00) | slot;

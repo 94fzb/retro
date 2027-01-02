@@ -1,0 +1,293 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import test from 'node:test';
+import {ArmCpu,RAM_BASE} from '../src/core/mrp/cpu';
+import {Descriptors} from '../src/core/symbian/descriptors';
+import {EText} from '../src/core/symbian/etext';
+import {TextFormats} from '../src/core/symbian/text-formats';
+
+const wasm=readFile(new URL('../src/core/mrp/arm.wasm',import.meta.url));
+const stack=RAM_BASE+128,input=stack+32,out=input+256,tmp=out+256;
+const para=tmp+64,char=para+96,header=char+128,pic=header+16;
+async function fixture(){
+  const cpu=await ArmCpu.create(await wasm,4*1024*1024),des=new Descriptors(cpu);
+  cpu.reg(13,stack);
+  let next=RAM_BASE+2048;
+  const freed=new Set<number>(),deleted:number[]=[];
+  const allocate=(size:number)=>{const p=next;next+=Math.ceil(size/4)*4;cpu.fill(p,0,size);return p;};
+  const free=(ptr:number)=>{assert.ok(!freed.has(ptr));freed.add(ptr);};
+  const virtual=(lib:string,n:number)=>lib==='CNativeText'?1000+n:2000+n;
+  const formats=new TextFormats(cpu,allocate,free,virtual);
+  const text=new EText(cpu,des,allocate,free,virtual,async(fn,ptr)=>{
+    assert.equal(fn,0x3400);
+    deleted.push(ptr);
+    return 0;
+  });
+  function call(lib:string,n:number,...args:number[]){
+    for(let i=0;i<4;i++)cpu.reg(i,args[i]??0);
+    cpu.u32(stack,args[4]??0);
+    return formats.call(lib,n)??text.call(lib,n);
+  }
+  const direct=(n:number,...args:number[])=>call('etext.dll',n,...args);
+  const slot=(n:number,...args:number[])=>call('CNativeText',n,...args);
+  const paragraph=direct(122) as number,character=direct(117) as number;
+  const rich=direct(178,paragraph,character,1,256,1) as number;
+  assert.ok(rich);
+  des.initBuf16(input,100);
+  des.initBuf16(out,100);
+  const value=(str:string)=>{des.write16(input,str);return input;};
+  return {cpu,des,freed,deleted,direct,slot,rich,paragraph,character,text,value};
+}
+
+test('CRichText::NewL returns a CEditableText supporting the descriptor-insert vtable and reset',async()=>{
+  const {cpu,des,direct,slot,rich,text,paragraph,character,value,freed}=await fixture();
+  assert.equal(cpu.u32(cpu.u32(rich)+9*4),1009);
+  assert.equal(cpu.u32(rich+40),paragraph);
+  assert.equal(cpu.u32(rich+44),character);
+  assert.equal(cpu.u32(rich+4),0);
+  assert.equal(slot(19,rich),0);
+  assert.equal(slot(9,rich,0,value('短信内容')),0);
+  assert.equal(cpu.u32(rich+4),1);
+  cpu.u32(tmp,0x1f30d);
+  assert.equal(slot(8,rich,2,tmp),0);
+  assert.equal(direct(205,rich),6);
+  assert.equal(text.text(rich),'短信🌍内容');
+  assert.equal(slot(13,rich,out,2),0);
+  assert.equal(des.read16(out),'🌍内容');
+  assert.equal(direct(222,rich,out,0,2),0);
+  assert.equal(des.read16(out),'短信');
+  assert.equal(slot(10,rich,2,2),0);
+  assert.equal(direct(186,rich,2,value('：')),0);
+  assert.equal(text.text(rich),'短信：内容');
+  assert.equal(slot(24,rich,0),0);
+  assert.equal(cpu.u32(rich+4),0);
+  assert.equal(slot(7,rich),0);
+  assert.equal(text.text(rich),'');
+  assert.equal(slot(1,rich),rich);
+  assert.equal(text.text(rich),undefined);
+  assert.deepEqual([...freed],[rich]);
+  assert.equal(slot(19,rich),undefined);
+});
+
+test('Read returns a stable TPtrC through the hidden result pointer, including the final delimiter',async()=>{
+  const {cpu,des,direct,slot,freed,value}=await fixture();
+  const plain=direct(29,0,8) as number,segmented=direct(29,1,3) as number;
+  for(const p of [plain,segmented])direct(34,p,0,value('abcde'));
+  assert.equal(direct(219,out,plain,1),out);
+  const buffer=cpu.u32(out+4)-2-8;
+  assert.equal(des.read16(out),'bcde\u2029');
+  assert.equal(slot(12,tmp,plain,0,3),tmp);
+  assert.equal(des.read16(tmp),'abc');
+  assert.equal(des.read16(out),'bcde\u2029');
+  assert.equal(direct(220,out,segmented,1,8),out);
+  assert.equal(des.read16(out),'bc');
+  slot(11,out,segmented,5);
+  assert.equal(des.read16(out),'\u2029');
+  des.initBuf16(out,32);
+  direct(222,segmented,out,3,8);
+  assert.equal(des.read16(out),'de');
+  direct(31,plain);
+  assert.equal(freed.has(buffer),true);
+  assert.equal(direct(38,plain),plain);
+  assert.equal(freed.has(plain),true);
+});
+
+test('paragraph offsets, lengths and word separators use native Unicode delimiters',async()=>{
+  const {cpu,rich,direct,slot,value}=await fixture();
+  direct(186,rich,0,value('a b\u2029c\u2028d\u2029'));
+  assert.equal(slot(17,rich),4);
+  assert.equal(slot(18,rich),3);
+  assert.equal(direct(312,rich,tmp,1),4);
+  assert.equal(cpu.u32(tmp),4);
+  assert.equal(slot(28,rich,tmp,2),8);
+  assert.equal(cpu.u32(tmp),1);
+  assert.equal(direct(210,rich,tmp,3),-1);
+  cpu.u32(tmp,6);
+  assert.equal(slot(20,rich,tmp),2);
+  assert.equal(cpu.u32(tmp),4);
+  cpu.u32(tmp,7);
+  assert.equal(direct(318,rich,tmp),1);
+  assert.equal(cpu.u32(tmp),4);
+  assert.equal(direct(303,rich),3);
+  assert.equal(direct(183,rich,3,1),0); // no index, no reformat requested
+  assert.equal(slot(18,rich),2);
+  slot(7,rich);
+  assert.equal(slot(18,rich),1);
+  assert.equal(slot(17,rich),0);
+});
+
+test('CParaFormat supports stack and heap lifetime, scalar copies and dynamic-member guards',async()=>{
+  const {cpu,direct,slot,freed}=await fixture();
+  cpu.fill(para,255,96);
+  assert.equal(direct(82,para),para);
+  assert.deepEqual([4,8,12,16,40,44,76,84,88,92].map(p=>cpu.u32(para+p)),
+    [0,0,0xffffffff,0xff000000,4,200,1,0,360,0xffffffff]);
+  cpu.u32(para+24,400);
+  const copy=direct(73,para) as number;
+  assert.equal(cpu.u32(copy+24),400);
+  assert.equal(direct(78,copy),0);
+  assert.equal(cpu.u32(copy+24),0);
+  assert.equal(direct(75,copy,para),0);
+  cpu.u32(para+84,tmp);
+  assert.equal(direct(75,copy,para),undefined);
+  assert.equal(direct(85,para),undefined);
+  assert.equal(direct(72,para),0);
+  assert.equal(cpu.u32(para+84),tmp);
+  cpu.u32(para+84,0);
+  assert.equal(direct(85,para),para);
+  assert.equal(slot(97,copy),copy);
+  assert.deepEqual([...freed],[copy]);
+});
+
+test('format layer constructors copy only masked character and scalar paragraph attributes',async()=>{
+  const {cpu,direct}=await fixture();
+  const height=1<<4,weight=1<<6,margin=1<<2;
+  cpu.u32(tmp,height|weight);
+  cpu.u32(char+96,340);cpu.u32(char+100,3);cpu.u32(char,0xff0000ff);
+  const c=direct(116,char,tmp) as number;
+  cpu.fill(char,0xff,112);
+  assert.equal(direct(274,c,char),0);
+  assert.equal(cpu.u32(char+96),340);
+  assert.equal(cpu.u32(char+100),2);
+  assert.equal(cpu.u32(char),0);
+  cpu.u32(tmp,height);
+  assert.equal(direct(276,c,char,tmp),0);
+  assert.equal(cpu.u32(char+96),100);
+  assert.equal(cpu.u32(char+100),2);
+  assert.equal(cpu.u32(tmp),height|weight);
+  direct(82,para);
+  const table=cpu.u32(para);
+  cpu.u32(para+24,70);cpu.u32(para+28,40);cpu.u32(tmp,margin);
+  const p=direct(120,para,tmp) as number;
+  cpu.u32(para+24,0);
+  assert.equal(direct(281,p,para,0),0);
+  assert.equal(cpu.u32(para),table);
+  assert.equal(cpu.u32(para+24),70);
+  assert.equal(cpu.u32(para+28),0);
+  cpu.u32(para+84,pic);
+  assert.equal(direct(120,para,tmp),undefined);
+  assert.equal(direct(281,p,para,0),undefined);
+  assert.equal(cpu.u32(para+84),pic);
+});
+
+test('rich text snapshots pending character and paragraph masks independently of caller storage',async()=>{
+  const {cpu,des,direct,slot,rich,value}=await fixture();
+  direct(152,rich,2);
+  direct(82,para);
+  cpu.u32(para+36,35);cpu.u32(tmp,1<<5);
+  assert.equal(slot(43,rich,para,tmp,0,1),0);
+  cpu.u32(para+36,0);
+  cpu.u32(tmp,(1<<4)|(1<<6));
+  cpu.u32(char+96,200);cpu.u32(char+100,3);
+  assert.equal(direct(164,rich,char,tmp,0),0);
+  cpu.fill(char,0,112);
+  assert.throws(()=>slot(9,rich,1,value('x')),/插入位置/);
+  assert.equal(slot(9,rich,0,value('文字')),0);
+  assert.equal(direct(168,rich),0);
+  assert.equal(slot(67,rich+32,out,char,0),0);
+  assert.equal(des.read16(out),'文字');
+  assert.equal(cpu.u32(char+96),200);
+  assert.equal(cpu.u32(char+100),2);
+  assert.equal(direct(314,rich,para,1),0);
+  assert.equal(cpu.u32(para+36),35);
+  assert.equal(direct(314,rich,para,3),0);
+  assert.equal(cpu.u32(para+36),0);
+  assert.equal(direct(164,rich,char,tmp,1),0);
+  assert.equal(direct(168,rich),0);
+  assert.equal(slot(9,rich,3,value('次')),0);
+  assert.equal(direct(325,rich,out,char,3),0);
+  assert.equal(cpu.u32(char+96),100);
+  assert.equal(direct(154,rich,para,tmp,0,4),undefined);
+  assert.equal(slot(7,rich),0);
+  assert.equal(direct(325,rich,out,char,0),0);
+  assert.equal(cpu.u32(char+96),100);
+});
+
+test('MLayDoc and MFormatText read shared global layers without copying their ownership',async()=>{
+  const {cpu,des,direct,slot,value,paragraph,character,freed}=await fixture();
+  const doc=direct(61,paragraph,character,0,256) as number;
+  direct(34,doc,0,value('页'));
+  direct(82,para);
+  cpu.u32(para+36,2);
+  cpu.u32(char+96,320);
+  cpu.u32(tmp,0xffffffff);
+  assert.equal(direct(123,paragraph,para,tmp),0);
+  assert.equal(direct(118,character,char,tmp),0);
+  direct(78,para);
+  cpu.fill(char,0,112);
+  assert.equal(slot(64,doc+32),1);
+  assert.equal(direct(352,doc+32),1);
+  assert.equal(slot(66,doc+32,para,0),0);
+  assert.equal(cpu.u32(para+36),2);
+  assert.equal(slot(67,doc+32,out,char,0),0);
+  assert.equal(des.read16(out),'页\u2029');
+  assert.equal(cpu.u32(char+96),320);
+  assert.equal(slot(82,doc+36,char,tmp,0,1),0);
+  assert.equal(cpu.u32(tmp),0);
+  assert.equal(direct(67,doc),doc);
+  assert.ok(!freed.has(paragraph)&&!freed.has(character));
+});
+
+test('picture insertions shift with edits and destruction respects transferred ownership',async()=>{
+  const {cpu,direct,slot,rich,deleted,text,value}=await fixture();
+  cpu.u32(pic,pic+4);cpu.u32(pic+8,0x3400);
+  cpu.u32(header,pic);cpu.u32(header+4,0x11223344);cpu.u32(header+8,260);cpu.u32(header+12,130);
+  direct(186,rich,0,value('ab'));
+  assert.equal(direct(184,rich,1,header),0);
+  assert.equal(text.text(rich),'a\ufffcb');
+  assert.equal(direct(184,rich,1,header),undefined);
+  assert.equal(direct(294,rich),1);
+  cpu.u32(header+4,1);
+  direct(186,rich,0,value('012'));
+  assert.equal(direct(301,tmp,rich,4),tmp);
+  assert.deepEqual([0,4,8,12].map(i=>cpu.u32(tmp+i)),[pic,0x11223344,260,130]);
+  assert.equal(direct(301,tmp,rich,3),tmp);
+  assert.deepEqual(cpu.read(tmp,16),new Uint8Array(16));
+  assert.equal(direct(305,rich,4),pic);
+  assert.equal(direct(316,rich,tmp,4),0);
+  assert.equal(cpu.u32(tmp),260);
+  assert.equal(direct(163,rich,4),0);
+  assert.equal(text.text(rich),'012ab');
+  assert.deepEqual(deleted,[]);
+  assert.equal(direct(184,rich,1,header),0);
+  assert.equal(await direct(183,rich,1,1),0);
+  assert.deepEqual(deleted,[pic]);
+  assert.equal(direct(294,rich),0);
+  assert.equal(await slot(1,rich),rich);
+  assert.deepEqual(deleted,[pic]);
+});
+
+test('a picture can only have one owner and the last reference runs the guest deleting destructor',async()=>{
+  const {cpu,direct,slot,rich,deleted,paragraph,character,value}=await fixture();
+  const other=direct(178,paragraph,character,0,16,0) as number;
+  cpu.u32(pic,pic+4);cpu.u32(pic+8,0x3400);cpu.u32(header,pic);
+  assert.equal(direct(184,rich,0,header),0);
+  assert.equal(direct(184,other,0,header),undefined);
+  assert.equal(slot(19,other),0);
+  assert.equal(direct(300,rich),1);
+  slot(9,rich,1,value('a\u2029b'));
+  assert.equal(slot(10,rich,2,1),1);
+  assert.equal(await slot(1,rich),rich);
+  assert.deepEqual(deleted,[pic]);
+  assert.equal(slot(1,rich),undefined);
+});
+
+test('invalid ranges and unknown calls do not silently mutate documents',async()=>{
+  const {cpu,des,direct,slot,rich,text,value}=await fixture();
+  assert.equal(direct(178,0,0,1,256,1),undefined);
+  assert.equal(direct(29,9,256),undefined);
+  assert.equal(slot(99,rich),undefined);
+  assert.equal(direct(180,rich),undefined);
+  direct(186,rich,0,value('A'));
+  assert.throws(()=>slot(9,rich,-1,value('x')),/范围/);
+  assert.throws(()=>slot(10,rich,1,1),/范围/);
+  assert.throws(()=>direct(219,out,rich,2),/范围/);
+  des.initBuf16(out,0);
+  assert.throws(()=>direct(221,rich,out,0),/范围/);
+  cpu.u32(tmp,0xfffc);
+  assert.equal(direct(185,rich,0,tmp),undefined);
+  const huge=RAM_BASE+16384;
+  cpu.u32(huge,1024*1024);
+  assert.throws(()=>slot(9,rich,0,huge),/过长/);
+  assert.equal(text.text(rich),'A');
+});

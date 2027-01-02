@@ -1,0 +1,43 @@
+/* Nokia 6120 classic, 46 × 105 mm. Positions share the SVG's 460 × 1050 grid. */
+.nokia5310[data-handset="6120c"] {
+  aspect-ratio: 460 / 1050;
+  --keys-left: calc(40 / 460 * 100%);
+  --keys-top: calc(600 / 1050 * 100%);
+  --keys-width: calc(380 / 460 * 100%);
+  --keys-height: calc(374 / 1050 * 100%);
+  --key-pressed-fill: rgb(105 191 255 / 33%);
+  --key-pressed-shadow: inset 0 0 0 1px #e3f9ffbf, inset 0 1px 4px #0416338c;
+}
+[data-handset="6120c"] .nokia5310-lcd {
+  left: calc(77.6 / 460 * 100%);
+  top: calc(124 / 1050 * 100%);
+  width: calc(304.8 / 460 * 100%);
+}
+.nokia5310[data-handset="6120c"] .volume-side-keys {
+  top: calc(224 / 1050 * 100%);
+  height: calc(172 / 1050 * 100%);
+  width: 6%;
+}
+.nokia5310[data-handset="6120c"] .phone-controls {
+  grid-template: minmax(0,150fr) minmax(0,224fr) / 50fr 280fr 50fr;
+}
+[data-handset="6120c"] .phone-controls > [data-key="Menu"] {grid-area:1 / 1}
+[data-handset="6120c"] .phone-controls > [data-key="Clear"] {grid-area:1 / 3}
+.nokia5310[data-handset="6120c"] .phone-direction-controls {
+  grid-area: 1 / 2;
+  grid-template-columns: 74fr 132fr 74fr;
+}
+.nokia5310[data-handset="6120c"] .phone-direction-controls .dpad {
+  height: calc(124 / 150 * 100%);
+  align-self: center;
+}
+.nokia5310[data-handset="6120c"] .phone-controls .keypad {
+  grid-area: 2 / 1 / 3 / 4;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+}
+.nokia5310[data-handset="6120c"] .phone-controls button:not(:disabled):hover {
+  background: rgb(105 191 255 / 14%);
+}
+.nokia5310[data-handset="6120c"] .phone-controls button:is(:active,[data-pressed]):not(:disabled) {
+  background: var(--key-pressed-fill);
+}

@@ -41,6 +41,9 @@ export async function loadSave<T = Record<string,unknown>>(id:string){
 export async function saveData(id:string,stores:unknown){
   await access('readwrite',store=>store.put(stores,id));
 }
+export async function deleteSave(id:string|IDBKeyRange){
+  await access('readwrite',store=>store.delete(id));
+}
 // Separate keys preserve the existing RMS format and require no schema migration.
 export const loadPhoneFiles=(id: string)=>loadSave<import('./j2me').PhoneFiles>('files:'+id);
 export const savePhoneFiles=(id: string,files: any)=>saveData('files:'+id,files);

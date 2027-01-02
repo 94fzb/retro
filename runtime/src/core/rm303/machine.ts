@@ -3,6 +3,7 @@ import type {ArmExports} from './arm-exports';
 // SPDX-License-Identifier: MIT
 import { createNor } from './nor.js';
 import { createDram } from './dram.js';
+import {handsetMemory} from '../handset/memory.js';
 import { createClocks } from './clock.js';
 import { createCbus } from './cbus.js';
 import { createMmu, MmuFault } from './mmu.js';
@@ -713,7 +714,7 @@ async function powerOn(firmware: Flash, wasm: BufferSource, options: MachineOpti
     ramDomains = new Uint32Array(buffer, codeDomains.byteOffset + codeDomains.byteLength, 2 * slots);
     const tablePages = new Uint8Array(buffer, ramDomains.byteOffset + ramDomains.byteLength, 8192);
     domainRegister = new Uint32Array(buffer, cpu.domain_access_address(), 1);
-    dram = createDram(mmu.invalidate, new DataView(buffer, ramBase, 32 * 1024 * 1024), tablePages);
+    dram = createDram(mmu.invalidate, new DataView(buffer, ramBase, handsetMemory.rm303Dram), tablePages);
   } else dram = createDram(mmu.invalidate);
   cpu.start(entry);
   if (preparedSystem) {

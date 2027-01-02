@@ -17,6 +17,10 @@ for(const [width,height] of [[320,667],[390,844],[1366,768]]){
     await page.locator('.color-mrp .platform-demo').click();
     const phone=page.locator('[data-state="running"] [data-handset="mtk"]');
     await expect(phone).toBeVisible();
+    // The page header can put the last keypad row below the fold. Hit-test
+    // the entire printed face in viewport coordinates at native LCD scale.
+    await phone.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    await expect(phone).toBeInViewport({ratio:0.99});
     const hits=await phone.evaluate(el=>{
       const box=el.getBoundingClientRect();
       // Coordinates are in the original 480 × 872 image, independent of the CSS grid.

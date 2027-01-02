@@ -1,11 +1,23 @@
 import {BrowserSpeaker} from './handset/speaker';
+import {PcmQueue} from './handset/pcm-queue';
 import { parseAudio } from '../core/j2me/audio-formats.js';
 import { TinySynth } from '../vendor/tinysynth.js';
+
+type PcmMessage={id:number;serial:number}&(
+  {action:'pcm';samples:Float32Array;channels:1|2;rate:number;level:number}|{action:'pcm-stop'}
+);
 
 /** Browser audio transport. Also accepts an offline context for real PCM tests. */
 export class AudioEngine {
   private readonly speaker: BrowserSpeaker;
+  private readonly streams=new Map<number,{serial:number;queue:PcmQueue}>();
   get context() { return this.speaker.context; }
+  get outputState(){
+    if(this.failure)return 'unavailable';
+    if(this.muted||!this.level)return 'muted';
+    if(this.paused)return 'paused';
+    return this.context?.state==='running'?'running':'waiting';
+  }
   declare autoTimer: boolean;
   declare onState: (status: string) => void;
   declare players: Map<any, any>;
@@ -42,7 +54,7 @@ export class AudioEngine {
   }
   beginSession(report: AudioEngine["report"]){this.clear();this.report=report;this.paused=false;this.status();}
   updateVolume(){if(this.master&&this.context)this.master.gain.setValueAtTime(this.muted?0:this.level/100,this.context.currentTime);}
-  setVolume(level: number){this.level=Math.min(100,Math.max(0,level));this.updateVolume();this.status();}
+  setVolume(level: number){this.level=Number.isFinite(level)?Math.min(100,Math.max(0,level)):0;this.updateVolume();this.status();}
   setMuted(muted: boolean){this.muted=muted;this.updateVolume();this.status();}
   emit(p: any,extra={}){
     this.report({id:p.id,serial:p.serial,position:p.position,loops:p.loops,playing:p.playing&&p.song?.kind!=='encoded'&&!this.paused&&this.context?.state==='running',...extra});
@@ -64,8 +76,34 @@ export class AudioEngine {
       if(!this.disposed&&this.players.get(p.id)===p)this.fail(p,new Error((p.format||'MP3')+' 解码失败：'+((error instanceof Error ? error.message : String(error)))));
     }finally{p.decoding=false;}
   }
+  // Stream timing and completion belong to the guest, independently of file
+  // players (which may use the same numeric id). Never replay pre-pause PCM.
+  private stream(data:PcmMessage){
+    const {id,serial}=data;
+    if(!Number.isSafeInteger(id)||!Number.isSafeInteger(serial))return;
+    let active=this.streams.get(id);
+    if(active&&serial<active.serial)return;
+    if(active&&(data.action==='pcm-stop'||serial!==active.serial)){
+      active.queue.clear();this.streams.delete(id);active=undefined;
+    }
+    const ctx=this.context;
+    if(data.action==='pcm-stop'||this.paused||ctx?.state!=='running')return;
+    if(!active&&this.streams.size>=8)return;
+    const queue=active?.queue??new PcmQueue(ctx,this.master,.5,()=>this.streams.delete(id));
+    try{
+      if(queue.push(data.samples,data.channels,data.rate,data.level)&&!active)this.streams.set(id,{serial,queue});
+    }catch{
+      queue.clear();this.streams.delete(id);
+      this.onState('音频流播放失败');
+    }
+  }
+  private clearStreams(){
+    for(const {queue} of this.streams.values())queue.clear();
+    this.streams.clear();
+  }
   handle(data: any){
     if(this.disposed)return;
+    if(data.action==='pcm'||data.action==='pcm-stop'){this.stream(data);return;}
     let p=this.players.get(data.id);
     try{
       if(data.action==='create'){
@@ -156,6 +194,7 @@ export class AudioEngine {
   tick(){
     if(this.disposed)return;
     const ctx=this.context;
+    if(ctx?.state!=='running'&&this.streams.size)this.clearStreams();
     for(const p of this.players.values()){
       if(!p.playing)continue;
       if(this.paused||!ctx||ctx.state!=='running'){this.capture(p);this.emit(p,{playing:false});continue;}
@@ -186,12 +225,12 @@ export class AudioEngine {
     }
   }
   pause(){
-    this.tick();this.paused=true;
+    this.tick();this.paused=true;this.clearStreams();
     for(const p of this.players.values()){this.capture(p);this.dropVoice(p);if(p.playing)this.emit(p,{playing:false});}
     this.status();
   }
   resume(){this.paused=false;this.tick();this.status();}
-  clear(){for(const p of this.players.values())this.dropVoice(p);this.players.clear();this.paused=false;this.status();}
+  clear(){this.clearStreams();for(const p of this.players.values())this.dropVoice(p);this.players.clear();this.paused=false;this.status();}
   dispose(){
     if(this.disposed)return;this.clear();this.disposed=true;clearInterval(this.timer);
     this.master?.disconnect();if(this.context)this.context.onstatechange=null;this.speaker.close();

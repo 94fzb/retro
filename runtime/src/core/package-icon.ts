@@ -2,7 +2,7 @@ import type {inspectRom} from './nes/rom';
 import {handsetImageInfo} from './handset/image';
 import {coverShape, mrpCover, mrpBitmap, mrpSquareIcon} from './mrp/artwork';
 
-type IconSource = ReturnType<typeof inspectRom> | {
+type IconSource = ReturnType<typeof inspectRom> | {applications:readonly unknown[];icon?:Blob} | {
   files: ReadonlyMap<string, Uint8Array>;
   packageFilename?: string;
   appId?: number;
@@ -62,8 +62,9 @@ function mrpArtwork(pkg: Extract<IconSource,{files:unknown}>) {
   return mrpCover(files,pkg.packageFilename);
 }
 
-/** Reuse readJar, readMrp or inspectRom output. Never execute the package or fetch artwork. */
+/** Reuse parsed packages or the artwork already resolved by package inspection. */
 export function getPackageIcon(pkg: IconSource | undefined, fallback?: Uint8Array): Blob | undefined {
+  if(pkg && 'applications' in pkg)return pkg.icon??image(fallback);
   if (pkg && 'files' in pkg) {
     if (pkg.properties) {
       for (const path of [pkg.properties['midlet-icon'], pkg.midlets?.[0]?.icon]) {

@@ -1,9 +1,58 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {HandsetHttpRequest,httpWireResponse,MAX_HEADERS,MAX_REQUEST} from '../src/core/handset/http-wire';
+import {HandsetHttpRequest,handsetHttpMessage,httpWireResponse,MAX_HEADERS,MAX_REQUEST} from '../src/core/handset/http-wire';
 import {MrpNetwork} from '../src/core/mrp/network';
 import {browserHttp,browserDatagram} from '../src/platform/http';
+import {createRuntimeSettings,handsetHttpAccess} from '../src/platform/handset/settings';
+
+test('high-level handset requests obey the same host, framing and size policy as HTTP sockets',()=>{
+  const request={url:'http://example.test/a?q=%2f',method:'POST',headers:{Host:'example.test'},body:Uint8Array.of(0,255)};
+  const value=handsetHttpMessage(request);
+  assert.equal(value.url,request.url);
+  assert.equal(value.headers['content-length'],'2');
+  assert.deepEqual(value.body,request.body);
+  for(const headers of [{host:'other.test'},{'content-length':'1'},{'transfer-encoding':'chunked'},
+    {'X-Test':'A\r\nHost: other.test'},{a:'x'.repeat(MAX_HEADERS)}])
+    assert.throws(()=>handsetHttpMessage({...request,headers}));
+  assert.throws(()=>handsetHttpMessage({...request,method:'GET'}));
+  assert.throws(()=>handsetHttpMessage({...request,body:new Uint8Array(MAX_REQUEST+1)}));
+  for(const url of ['ftp://example.test/','https://example.test/','http://name:pw@example.test/','http://example.test/#private'])
+    assert.throws(()=>handsetHttpMessage({...request,url}));
+});
+
+test('one saved HTTP choice covers supported handsets, without storing or overriding host endpoints',t=>{
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  const saved=new Map<string,string>();
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:(key:string)=>saved.get(key)??null,
+    setItem:(key:string,value:string)=>saved.set(key,value),
+  }});
+  t.after(()=>previous?Object.defineProperty(globalThis,'localStorage',previous):Reflect.deleteProperty(globalThis,'localStorage'));
+  const policy={httpBridge:'./api/http',onlineByDefault:true};
+  const key='retro-runtime:preferences:v1';
+  saved.set(key,JSON.stringify({audio:{muted:true},network:{http:'yes',httpBridge:'https://elsewhere.test/'}}));
+  const settings=createRuntimeSettings();
+  assert.equal(settings.getSnapshot().network,undefined);
+  assert.equal(handsetHttpAccess('s60',settings.getSnapshot(),policy).online,true);
+  assert.equal(handsetHttpAccess('java',settings.getSnapshot(),{httpBridge:policy.httpBridge}).online,true);
+  assert.equal(handsetHttpAccess('s60',settings.getSnapshot(),{...policy,onlineByDefault:false}).online,false);
+  settings.update('network',{http:false});
+  settings.update('audio',{volume:18});
+  const reopened=createRuntimeSettings();
+  assert.deepEqual(reopened.getSnapshot().audio,{muted:true,volume:18});
+  assert.deepEqual(JSON.parse(saved.get(key)!).network,{http:false});
+  for(const platform of ['java','mrp','s60'] as const)
+    assert.deepEqual(handsetHttpAccess(platform,reopened.getSnapshot(),policy),{available:true,online:false,httpBridge:null});
+  reopened.update('network',{http:true});
+  const preferences=createRuntimeSettings().getSnapshot();
+  for(const platform of ['java','mrp','s60'] as const){
+    assert.equal(handsetHttpAccess(platform,preferences,policy).httpBridge,policy.httpBridge);
+    assert.equal(handsetHttpAccess(platform,preferences).online,false);
+  }
+  for(const platform of ['nes','firmware'] as const)
+    assert.equal(handsetHttpAccess(platform,preferences,policy).available,false);
+});
 
 const encode=(value:string)=>new TextEncoder().encode(value);
 const endpoint=(name:string)=>({protocol:'zrlog-json' as const,url:'/plugin/http?'+name});

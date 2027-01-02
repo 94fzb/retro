@@ -2,6 +2,7 @@ import {openSharedCard} from './shared-card';
 import {freeCardBytes,entries,mountVolume,readCardFile,setCardTime,writeCardFile} from './card-volume';
 import {validFileName} from '../../core/j2me/virtual-files';
 
+/** @internal The FatFs handle stays in the runtime. Hosts use manageCard and exportCardFile. */
 export async function openCardFiles() {
   const storage=await openSharedCard();
   try {
@@ -39,7 +40,12 @@ export async function manageCard(path:string, action?:{type:'import';file:File}|
   }finally{card.close();}
 }
 
-export async function exportCardFile(path:string){
+export async function exportCardFile(path:string,limit?:{bytes:number;message:string}){
+  checkedPath(path);
   const card=await openCardFiles();
-  try{return readCardFile(card.disk,checkedPath(path));}finally{card.close();}
+  try{
+    // A different window may have replaced the file since enumeration.
+    if(limit&&card.disk.stat(path).size>limit.bytes)throw Error(limit.message);
+    return readCardFile(card.disk,path);
+  }finally{card.close();}
 }

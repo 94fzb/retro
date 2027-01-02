@@ -1,0 +1,76 @@
+html:has(.player-debug[open]){overflow:hidden}
+.player-debug{
+  --debug-inset:20px;box-sizing:border-box;white-space:normal;
+  width:min(35rem,calc(100% - 24px));max-width:none;
+  max-height:calc(100dvh - 30px);margin:auto;padding:0;
+  background:var(--retro-surface,#fff);color:var(--retro-ink,#163451);
+  border:1px solid #9ab4c9;border-radius:10px;box-shadow:0 16px 48px #0e243954;
+  font-size:14px;line-height:1.6;overscroll-behavior:contain;overflow-wrap:anywhere;
+}
+.player-debug[open]{display:flex;flex-direction:column}
+.player-debug::backdrop{background:#0f172a73;backdrop-filter:blur(2px)}
+.player-debug>header,.player-debug>footer{
+  flex:none;display:flex;align-items:center;gap:8px;padding-inline:var(--debug-inset);
+}
+.player-debug>header{
+  justify-content:space-between;padding-block:8px;color:inherit;
+  background:linear-gradient(white,#edf4fa);border-bottom:1px solid var(--retro-border,#c4d2df);
+}
+.player-debug h2{margin:0;font-size:18px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.player-debug>header button{
+  flex:none;width:38px;height:38px;color:inherit;cursor:pointer;
+  border:none;border-radius:6px;background:none;font-size:16px;
+}
+.player-debug>header button:hover{background:#daeaf7}
+.player-debug .debug-body{padding:16px var(--debug-inset);min-height:0;overflow:auto;overscroll-behavior:contain}
+.player-debug .debug-main,.player-debug .debug-content{min-width:0}
+.player-debug .debug-main>*+*{margin-top:14px}
+.player-debug .debug-summary h3{margin:0;font-size:18px;line-height:1.4}
+.player-debug .debug-status{color:#135d98;font-size:14px;font-weight:600;margin-top:3px}
+.player-debug .debug-summary dl{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:8px 18px;
+  border-block:1px solid var(--retro-border,#c4d2df);padding:12px 0;margin:12px 0 0;
+}
+.player-debug .debug-summary dl div{display:flex;align-items:baseline;gap:10px;min-width:0}
+.player-debug .debug-summary dt{flex:none;min-width:4em;color:var(--retro-muted,#50677a);font-size:13px}
+.player-debug .debug-summary dd{min-width:0;margin:0;font:600 13px/1.45 var(--retro-mono,ui-monospace,monospace)}
+.player-debug .debug-log summary{cursor:pointer;font-weight:600;color:#155b90;font-size:13px}
+.player-debug .debug-log ol{
+  list-style:none;margin:8px 0 0;padding:10px 12px;border-radius:6px;
+  background:#142638;color:#e0eefd;font:12px/1.7 var(--retro-mono,ui-monospace,monospace);
+  white-space:pre-wrap;max-height:34dvh;overflow:auto;
+}
+.player-debug>footer{
+  flex-wrap:wrap;justify-content:flex-end;padding-block:12px 14px;
+  background:#f4f8fb;border-top:1px solid var(--retro-border,#c4d2df);
+}
+.player-debug>footer .action-key{display:inline-flex;align-items:center;justify-content:center;padding-inline:12px;min-height:38px;gap:5px;font-size:14px}
+.player-debug>footer .action-key:disabled{opacity:.55;cursor:not-allowed;filter:grayscale(.45)}
+.player-debug .debug-copy:not(:only-child){margin-right:auto}
+.save-transfer .save-actions{display:flex;flex-wrap:wrap;gap:8px}
+.save-transfer .save-actions button{
+  min-height:28px;padding:2px 8px;border-radius:5px;border:1px solid var(--retro-border,#c4d2df);
+  background:var(--retro-surface,#fff);color:var(--retro-ink,#163451);font:inherit;cursor:pointer;
+}
+.save-transfer .save-actions .save-confirm{color:#b42728;border-color:currentColor}
+.save-transfer .save-actions button:enabled:hover{border-color:currentColor}
+.save-transfer .save-actions button:disabled{opacity:.55;cursor:not-allowed}
+@media(min-width:610px){
+  .player-debug[data-frame=true]{width:min(46rem,calc(100% - 24px))}
+  .player-debug[data-frame=true] .debug-body{
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,240px);gap:20px;align-items:start;
+  }
+}
+@media(max-width:540px){
+  .player-debug{--debug-inset:14px;max-height:calc(100dvh - 20px)}
+  .player-debug>footer{gap:6px}
+  .player-debug>footer .action-key{padding-inline:8px;font-size:13px}
+}
+@media(max-width:360px){
+  .player-debug>footer .action-key{padding-inline:5px;font-size:12px}
+}
+@media(max-height:550px),(max-width:540px){
+  .player-debug>header{padding-block:4px}
+  .player-debug>footer{padding-block:7px}
+  .player-debug .debug-body{padding-block:10px}
+}

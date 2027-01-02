@@ -1,4 +1,4 @@
-/** J2ME and NES adapters implement this contract; capabilities remain explicit. */
+/** J2ME, MRP and NES adapters implement this contract; capabilities remain explicit. */
 export interface RuntimeCore {
   readonly id: string;
   readonly capabilities: { persistentData: boolean; snapshots: boolean; pointer: boolean };

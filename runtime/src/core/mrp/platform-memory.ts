@@ -58,6 +58,11 @@ export class MrpPlatformMemory {
     return false;
   }
 
+  containsWorkspace(base:number,start:number,end:number){
+    const block=this.live.get(base);
+    return block?.service===1014 && start>=base && end<=base+block.size;
+  }
+
   owns(pointer: number) { return this.live.has(pointer); }
 
   checkDrawing(check: (address: number, length: number) => void) {

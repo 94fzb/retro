@@ -24,6 +24,8 @@ export function installNetwork(vm: VM) {
     name=str(name);if(![1,2,3].includes(mode))vm.raise('java/lang/IllegalArgumentException');
     if(/^file:/i.test(name)&&vm.openFile)return vm.openFile(name,mode);
     if(/^socket:/i.test(name))return sockets.open(name,mode);
+    // WMA listeners such as sms://:9366 have no HTTP hostname.
+    if(/^(sms|mms):/i.test(name))vm.raise(U+"ConnectionNotFoundException","Messaging transport unavailable");
     let url;try{url=new URL(name);}catch{vm.raise('java/lang/IllegalArgumentException','Invalid connection URL');}
     if(!['http:','https:'].includes(url.protocol))vm.raise(U+'ConnectionNotFoundException','暂不支持 '+url.protocol+' 连接');
     if(url.username||url.password)vm.raise('java/lang/IllegalArgumentException','URL credentials are unsupported');

@@ -13,7 +13,7 @@ export function scriptFind(this:ScriptContext, text:string, pattern:string, star
   this.spend(1+Math.ceil(pattern.length/16));
   // MR readers use unpaired square brackets as markup delimiters.
   const bracket=pattern.indexOf('[');
-  if(plain||(!/[.()%*+?^$-]/.test(pattern)&&(bracket<0||pattern.indexOf(']',bracket+1)<0))){
+  if(plain||pattern.startsWith('[/')||pattern.length===1||(bracket<0&&pattern.endsWith(']'))||(!/[.()%*+?^$-]/.test(pattern)&&(bracket<0||pattern.indexOf(']',bracket+1)<0))){
     const index=text.indexOf(pattern,pos);
     this.spend(Math.ceil(((index<0?text.length:index+pattern.length)-pos)/32));
     return index<0?[null]:[index+1,index+pattern.length];

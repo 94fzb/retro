@@ -52,10 +52,13 @@ export class NesMachine {
     return this.nes.mmap.prgRam ?? this.nes.cpu.mem.subarray(0x6000,0x8000);
   }
   input(key: number, pressed: boolean) {
-    const player = key >= 8 ? 2 : 1, button = key % 8;
-    if (Number.isInteger(key) && key >= 0 && key < 16) this.nes.controllers[player][pressed?'buttonDown':'buttonUp'](button);
+    if (!Number.isInteger(key) || key < 0 || key >= 16) return;
+    this.nes.controllers[key >= 8 ? 2 : 1][pressed?'buttonDown':'buttonUp'](key % 8);
   }
-  release() { for (let key=0;key<16;key++) this.input(key,false); }
+  release() {
+    this.nes.controllers[1].release();
+    this.nes.controllers[2].release();
+  }
   step(trace?: NesTileTrace) {
     this.samples.length=0;
     const tiles = this.nes.frame(trace);

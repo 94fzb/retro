@@ -1,4 +1,4 @@
-import {readArchive} from '../j2me/jar';
+import {readArchive} from './archive';
 import {sha256Digest} from '../sha256';
 
 const limit=64*1024*1024;

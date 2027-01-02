@@ -1,8 +1,9 @@
 import {useLayoutEffect,useRef,type KeyboardEvent,type PointerEvent,type RefObject} from 'react';
 import {LcdUiCanvas,type LcdCommand} from '../lcdui-canvas';
 import type {UIScreen,UIInput,UIItem} from '../ui';
-import {editorKey,midpTextOptions,textCaret,validMidpText} from '../../core/handset/text-input.js';
+import {editorKey,midpTextOptions,moveTextCaret,textCaret,validMidpText} from '../../core/handset/text-input.js';
 import {useHandsetText} from './useHandsetText.js';
+import {measureLcdScale,observeLcdSize} from './lcd-scale.js';
 import './lcd-display.css';
 export interface LcdHost {
   input(key:number,down:boolean):void;
@@ -24,6 +25,7 @@ export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player
   const canvas=useRef<HTMLCanvasElement>(null),ime=useRef<HTMLTextAreaElement>(null);
   const single=useRef<HTMLInputElement>(null);
   const singleLine=modal&&screen.kind!=='textbox';
+  const secretModal=modal&&midpTextOptions(screen.items[0]?.constraints).password;
   const editing=useRef<UIItem|null>(null);
   const contact=useRef<{id:number;x:number;y:number;lastY:number;drag:boolean;custom?:{id:number;x:number;y:number}}|null>(null);
   const entry=useHandsetText({
@@ -49,9 +51,17 @@ export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player
     }
     editing.current=null;entry.reset();display.current?.setDraft();
   }
+  // Settings and capture controls can temporarily take focus. Re-enter
+  // the editor from its local draft, never from a blurred password field.
+  function resumeEditor(){
+    if(!modal||disabled||editing.current)return;
+    if(!canvas.current?.closest('dialog[open]')&&document.querySelector('dialog[open]'))return;
+    display.current?.key(-5,true);
+    display.current?.key(-5,false);
+  }
   function handleKey(e:KeyboardEvent<HTMLTextAreaElement|HTMLInputElement>){
     e.stopPropagation();
-    const action=editorKey(e.nativeEvent,entry.composing.current,screen.kind==='textbox'&&e.currentTarget!==single.current);
+    const action=editorKey(e.nativeEvent,entry.bridge.composing,screen.kind==='textbox'&&e.currentTarget!==single.current);
     if(action==='compose'||action==='edit')return;
     e.preventDefault();
     if(!modal)canvas.current?.focus({preventScroll:true});
@@ -64,17 +74,25 @@ export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player
   useLayoutEffect(()=>{
     display.current=new LcdUiCanvas(canvas.current!,{
       painted:onPaint,
-      command:index=>{if(!entry.composing.current)player.current?.command?.(index);},
+      command:index=>{if(!entry.bridge.composing)player.current?.command?.(index);},
       key:(code,down)=>player.current?.input(code,down),
       input:value=>player.current?.uiInput?.(value),
       image:id=>player.current?.image?.(id),
       editKey(code){
         const item=editing.current;
         if(!item)return false;
-        if(entry.composing.current)return true;
+        if(entry.bridge.composing)return true;
         const node=midpTextOptions(item.constraints).password||singleLine?single.current:ime.current;
         if(!node||node.disabled||node.readOnly)return false;
         const start=node.selectionStart??node.value.length,end=node.selectionEnd??start;
+        if(modal&&code===8){
+          if(end){
+            const from=start!==end?start:moveTextCaret(node.value,start,-1);
+            node.setRangeText('',from,end,'end');
+            node.dispatchEvent(new Event('input',{bubbles:true}));
+          }
+          return true;
+        }
         if(code===42||code===35||(code>=48&&code<=57)){
           if(node.value.length-(end-start)<node.maxLength){
             node.setRangeText(String.fromCharCode(code),start,end,'end');
@@ -83,7 +101,7 @@ export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player
           return true;
         }
         if(code===-3||code===-4){
-          const at=textCaret(node.value,code===-3?start-Number(start===end):end+Number(start===end));
+          const at=start===end?moveTextCaret(node.value,start,code===-3?-1:1):code===-3?start:end;
           node.setSelectionRange(at,at);
           node.dispatchEvent(new Event('select',{bubbles:true}));
           return true;
@@ -116,22 +134,19 @@ export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player
   },[display,player,commandsOnly,screen.id,onPaint,singleLine]);
   useLayoutEffect(()=>{
     const node=canvas.current!;
-    function resize(){
-      const scale=renderScale??window.devicePixelRatio*node.getBoundingClientRect().width/width;
-      display.current?.resize(width,height,scale);
+    if(renderScale!==undefined){
+      display.current?.resize(width,height,renderScale);
+      return;
     }
-    resize();
-    if(renderScale!==undefined)return;
-    const observer=new ResizeObserver(resize);
-    observer.observe(node);
-    window.addEventListener('resize',resize);
-    return ()=>{observer.disconnect();window.removeEventListener('resize',resize);};
+    return observeLcdSize(node,()=>{
+      display.current?.resize(width,height,measureLcdScale(node,width,{roundPixels:true}));
+    });
   },[display,width,height,renderScale,commandsOnly,screen.id]);
   useLayoutEffect(()=>{display.current?.update(screen,commands);},[display,screen,commands,commandsOnly,width,height]);
   useLayoutEffect(()=>{
     contact.current=null;
-    if(disabled){ime.current?.blur();single.current?.blur();}
-    else if(modal){display.current?.key(-5,true);display.current?.key(-5,false);}
+    if(disabled){ime.current?.blur();single.current?.blur();if(modal)finish();}
+    else resumeEditor();
   },[screen.id,disabled,modal,display]);
   function coords(event:PointerEvent<HTMLCanvasElement>){
     const node=event.currentTarget,rect=node.getBoundingClientRect();
@@ -176,11 +191,11 @@ export function LcdDisplay({screen,commands,disabled,commandsOnly,display,player
     </canvas>
     {/* A press on the canvas may move focus here before keyup. The host
         releases only keys it already owns, including that opening press. */}
-    {!singleLine&&
+    {!singleLine&&!secretModal&&
       <textarea ref={ime} className="lcd-ime" tabIndex={-1} disabled={disabled} aria-label="手机输入法"
-        {...entry.handlers} onBlur={finish} onKeyDown={handleKey}/>}
+        {...entry.handlers} onFocus={resumeEditor} onBlur={finish} onKeyDown={handleKey}/>}
     {(singleLine||screen.items.some(item=>midpTextOptions(item.constraints).password))&&
       <input ref={single} type={singleLine&&!midpTextOptions(screen.items[0]?.constraints).password?'text':'password'} className="lcd-ime" tabIndex={-1} disabled={disabled} aria-label="手机输入法"
-        {...entry.handlers} onBlur={finish} onKeyDown={handleKey}/>}
+        {...entry.handlers} onFocus={resumeEditor} onBlur={finish} onKeyDown={handleKey}/>}
   </>;
 }

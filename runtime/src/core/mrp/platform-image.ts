@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import {handsetImageInfo,type HandsetImageInfo} from '../handset/image.js';
+import {handsetImageInfo,handsetImagePixels,type HandsetImageInfo} from '../handset/image.js';
 import {intersectRect,rgb565,argbFrom565} from '../handset/raster.js';
 import {lcdBounds,type DrawTarget} from './drawing.js';
 import {writeRgb565} from './text-display.js';
@@ -40,16 +40,10 @@ export class MrpPlatformImage {
     const bytes=data.slice();
     try{
       const image=await host.decodeImage(bytes);
-      try{
-        if(vm.stopped||image.width!==info.width||image.height!==info.height)return;
-        const ctx=host.createCanvas(width,height).getContext('2d');
-        ctx.imageSmoothingEnabled=false;
-        ctx.drawImage(image,0,0,width,height);
-        const rgba=ctx.getImageData(0,0,width,height).data;
-        if(!(rgba instanceof Uint8ClampedArray)||rgba.length!==width*height*4)return;
-        this.last={bytes,width,height,rgba};
-        return rgba;
-      }finally{image.close?.();}
+      if(vm.stopped){image.close?.();return;}
+      const rgba=handsetImagePixels(image,info,width,height,(w,h)=>host.createCanvas(w,h));
+      if(rgba)this.last={bytes,width,height,rgba};
+      return rgba;
     }catch{return;}
   }
 

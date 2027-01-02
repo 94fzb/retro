@@ -18,14 +18,18 @@ export function handsetAperture(containerWidth: number, homepage = false) {
 }
 
 type PhysicalKey = typeof switches[number];
-export function HandsetControls({button, children}: {button: (key: PhysicalKey) => ReactNode; children?: ReactNode}) {
+function KeypadLight() {
   const lightId = useId();
   const light = useMemo(() => ({__html: handsetKeypadLightMarkup(lightId)}), [lightId]);
+  return <svg className="keypad-light" viewBox="5.25 61 34.2 38.05" preserveAspectRatio="none" aria-hidden="true" focusable="false"
+    dangerouslySetInnerHTML={light}/>;
+}
+
+export function HandsetControls({button, children,backlight=true}: {button: (key: PhysicalKey) => ReactNode; children?: ReactNode;backlight?:boolean}) {
   return <div className="phone-controls">{frontKeypad<ReactNode>(
     (name, keys) => <div key={name} className={name}>{keys}</div>,
     key => <Fragment key={key.id}>{button(key)}</Fragment>,
-  )}<svg className="keypad-light" viewBox="5.25 61 34.2 38.05" preserveAspectRatio="none" aria-hidden="true" focusable="false"
-    dangerouslySetInnerHTML={light}/>{children}</div>;
+  )}{backlight&&<KeypadLight/>}{children}</div>;
 }
 
 // Widths of the printed groups in 5310-case.svg, on the common 76-unit line.
@@ -44,18 +48,25 @@ export function KeyLegend({ value }: { value: string }) {
 }
 
 
-export function Nokia5310({children,button,lit=false,showCase=true,mtkFace}:{
+// Keep the LCD mounted when changing the physical case during a running session.
+export function HandsetShell({children,button,lit=false,showCase=true,mtkFace,classicFace,extraKeys}:{
   mtkFace?:string;
+  classicFace?:string;
+  extraKeys?:ReactNode;
   children:ReactNode;button:(key:PhysicalKey)=>ReactNode;lit?:boolean;showCase?:boolean;
 }){
-  return <div className={showCase?'nokia5310':undefined} data-handset={showCase?(mtkFace?'mtk':'5310'):undefined} data-lit={lit}
-    role="group" aria-label={showCase?(mtkFace?'MTK 双卡触屏手机':'Nokia 5310 XpressMusic'):'手机屏幕'}>
-    {showCase&&<img className="nokia5310-face" src={mtkFace??handsetFace} alt="" draggable={false}/>}
+  const model=mtkFace?'mtk':classicFace?'6120c':'5310';
+  const name=mtkFace?'MTK 双卡触屏手机':classicFace?'Nokia 6120 classic':'Nokia 5310 XpressMusic';
+  return <div className={showCase?'nokia5310':undefined} data-handset={showCase?model:undefined} data-lit={lit}
+    role="group" aria-label={showCase?name:'手机屏幕'}>
+    {showCase&&<img className="nokia5310-face" src={mtkFace??classicFace??handsetFace} alt="" draggable={false}/>}
     <div className={showCase?'nokia5310-lcd':undefined}>{children}</div>
     {showCase&&<>
-      {!mtkFace&&<div className="music-side-keys">{musicKeys.map(k=><Fragment key={k.id}>{button(k)}</Fragment>)}</div>}
+      {model==='5310'&&<div className="music-side-keys">{musicKeys.map(k=><Fragment key={k.id}>{button(k)}</Fragment>)}</div>}
       {!mtkFace&&<div className="volume-side-keys">{volumeKeys.map(k=><Fragment key={k.id}>{button(k)}</Fragment>)}</div>}
-      <HandsetControls button={button}/>
+      <HandsetControls button={button} backlight={model==='5310'}>{extraKeys}</HandsetControls>
     </>}
   </div>;
 }
+
+export {HandsetShell as Nokia5310};

@@ -82,9 +82,13 @@ export function installFileSystem(vm: VM,files={},ringtones: any){
     const preview=volume && ['?drm=preview','?drm=dec+play+preview'].includes(raw.slice(query));
     const locator=preview?raw.slice(0,query):raw;
     const match=/^file:\/\/(?:localhost)?(\/.*)$/i.exec(locator);if(!match)vm.raise('javax/microedition/io/ConnectionNotFoundException','Only local virtual file URLs are supported');
-    let parts;try{parts=match[1].replace(/\/$/,'').slice(1).split('/').map(decodeURIComponent);}catch{vm.raise('java/lang/IllegalArgumentException','Invalid file URL escape');}
+    let parts;try{parts=match[1].replace(/\/{2,}/g,'/').replace(/\/$/,'').slice(1).split('/').map(decodeURIComponent);}catch{vm.raise('java/lang/IllegalArgumentException','Invalid file URL escape');}
     const app=/^javaapp:$/i.test(parts[0]);
     if(app&&shared)io('Private application storage is unavailable on the shared card');
+    // Legacy file browsers probe C: and E: before enumerating roots.
+    // Missing volumes are I/O failures, not malformed file names.
+    if((/^c:$/i.test(parts[0])&&!volume)||(/^e:$/i.test(parts[0])&&!volume&&!shared))
+      vm.raise('javax/microedition/io/ConnectionNotFoundException','Drive unavailable');
     const drive=app?'javaapp:':(volume && /^c:$/i.test(parts[0]) || (volume||shared) && /^e:$/i.test(parts[0]))?parts[0].toUpperCase():null;
     if(drive)parts.shift();
     if(/[?#]/.test(match[1])||parts.some(p=>!validFileName(p))||match[1].length>3072)vm.raise('java/lang/IllegalArgumentException','Invalid file URL path');

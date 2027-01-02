@@ -1,9 +1,9 @@
 import {handsetImageInfo} from '../handset/image.js';
-const LIMIT = 64 * 1024 * 1024;
+import {crc32 as checksum} from '../handset/crc32.js';
+import {readArchive} from '../handset/archive.js';
+export {readArchive};
 export function crc32(bytes: Uint8Array) {
-  let crc = -1;
-  for (const b of bytes) { crc ^= b; for (let k = 0; k < 8; k++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1)); }
-  return (crc ^ -1) >>> 0;
+  return checksum(bytes);
 }
 export function parseManifest(text: string): Record<string, string> {
   const props = Object.create(null);
@@ -12,57 +12,6 @@ export function parseManifest(text: string): Record<string, string> {
     if (colon > 0) props[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
   }
   return props;
-}
-export async function readArchive(input: ArrayBuffer | Uint8Array, limits = {packed:16*1024*1024, part:16*1024*1024, count:4096}, jarMetadata = false, manifestOnly: boolean | ((name:string,size:number)=>boolean) = false) {
-  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
-  if (bytes.length > limits.packed) throw new Error('压缩包超过 '+limits.packed/1024/1024+' MB 上限');
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), utf = new TextDecoder();
-  let end = bytes.length - 22;
-  for (; end >= Math.max(0, bytes.length - 65557); end--) if (dv.getUint32(end, true) === 0x06054b50 && end + 22 + dv.getUint16(end + 20, true) === bytes.length) break;
-  if (end < 0 || end < bytes.length - 65557) throw new Error('这不是有效的 JAR / ZIP 文件');
-  if (dv.getUint16(end + 4, true) || dv.getUint16(end + 6, true)) throw new Error('不支持分卷 JAR');
-  const count = dv.getUint16(end + 10, true);
-  let pos = dv.getUint32(end + 16, true), total = 0;
-  if (count > limits.count) throw new Error('JAR 文件条目过多');
-  const files = new Map<string, Uint8Array<ArrayBuffer>>();
-  for (let i = 0; i < count; i++) {
-    if (dv.getUint32(pos, true) !== 0x02014b50) throw new Error('损坏的 ZIP 目录');
-    const flags = dv.getUint16(pos + 8, true), method = dv.getUint16(pos + 10, true);
-    const crc = dv.getUint32(pos + 16, true), packed = dv.getUint32(pos + 20, true), size = dv.getUint32(pos + 24, true);
-    const length = dv.getUint16(pos + 28, true), extra = dv.getUint16(pos + 30, true), comment = dv.getUint16(pos + 32, true);
-    const offset = dv.getUint32(pos + 42, true), name = utf.decode(bytes.subarray(pos + 46, pos + 46 + length));
-    pos += 46 + length + extra + comment;
-    total += size;
-    if (flags & 1 || size > limits.part || total > LIMIT) throw new Error('JAR 加密或解压后超过限制');
-    if (typeof manifestOnly === 'function' ? !manifestOnly(name,size) :
-        manifestOnly && name.toUpperCase() !== 'META-INF/MANIFEST.MF') continue;
-    const previous = files.get(name);
-    if (previous && !(jarMetadata && (name === 'META-INF/' || name === 'META-INF/MANIFEST.MF')))
-      throw new Error('JAR 包含重复条目');
-    if (dv.getUint32(offset, true) !== 0x04034b50) throw new Error('损坏的 ZIP 条目');
-    const start = offset + 30 + dv.getUint16(offset + 26, true) + dv.getUint16(offset + 28, true);
-    if (start + packed > end) throw new Error('JAR 条目越界');
-    const compressed = bytes.slice(start, start + packed);
-    let data;
-    if (method === 0) data = compressed;
-    else if (method === 8) {
-      const reader = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
-      const chunks = []; let length = 0;
-      for (;;) {
-        const { value, done } = await reader.read(); if (done) break;
-        length += value.length;
-        if (length > size) { await reader.cancel(); throw new Error('JAR 解压长度异常'); }
-        chunks.push(value);
-      }
-      data = new Uint8Array(length); let n = 0;
-      for (const chunk of chunks) { data.set(chunk, n); n += chunk.length; }
-    } else throw new Error(`不支持的 ZIP 压缩方式 ${method}`);
-    if (data.length !== size || crc32(data) !== crc) throw new Error(`JAR 校验失败：${name}`);
-    if (previous && (previous.length !== data.length || !data.every((b,i) => previous[i] === b)))
-      throw new Error('JAR 包含冲突的重复条目');
-    files.set(name, data);
-  }
-  return files;
 }
 const jarLimits={packed:16*1024*1024,part:16*1024*1024,count:10240};
 export async function readJar(input: ArrayBuffer | Uint8Array) {
@@ -96,16 +45,84 @@ export async function readJavaScreen(input:ArrayBuffer|Uint8Array,jad=''){
   const bytes=files.values().next().value;
   const properties=parseManifest(new TextDecoder().decode(bytes));
   const declared=declaredJavaScreen(properties);
+  const description=properties['midlet-description']??'';
+  // On some builds the original orientation describes the upstream
+  // game. Require both a device match and two matching UI resources before
+  // preferring a different target orientation.
+  const landscape=/(?:^|[^a-z0-9])(?:nokia[ _-]*)?e62(?![a-z0-9])/i.test(description);
+  const square=/(?:^|[^a-z0-9])(?:nokia[ _-]*)?n?5800(?:xm|系列|$)/i.test(description) &&
+    properties['nokia-midlet-on-screen-keypad']==='gameactions';
+  const swapped=landscape && declared?.key==='nokia-midlet-original-display-size' &&
+    declared.width===240 && declared.height===320 &&
+    /^320\s*[,x]\s*240$/i.test(properties['nokia-midlet-target-display-size']??'');
+  if(swapped || (!declared && square)){
+    const width=square?360:320,height=square?360:240;
+    let count=0;
+    const panels=await readArchive(input,jarLimits,true,(name,size)=>
+      /^ig\d+\.z$/i.test(name) && size<=256*1024 && ++count<=6);
+    let matches=0;
+    for(const panel of panels.values()){
+      const info=handsetImageInfo(panel);
+      if(info?.width===width && info.height===height)matches++;
+    }
+    if(matches>=2)return {width,height,key:'机型与界面布局'};
+  }
   if(declared)return declared;
+  if(/(?:^|[^a-z0-9])(?:sony[ _-]*ericsson[ _-]*)?k700c(?![a-z0-9])/i.test(description))
+    return {width:176,height:220,key:'K700C 机型推断'};
+  if(landscape)return {width:320,height:240,key:'E62 机型推断'};
+  if(/(?:^|[^a-z0-9])(?:moto[ _-]*)?l6(?:系列|$|[;；])/i.test(description))
+    return {width:128,height:160,key:'L6 机型推断'};
+  if(/(?:^|[^a-z0-9])(?:nokia[ _-]*)?n?6101(?![a-z0-9])/i.test(description))
+    return {width:128,height:160,key:'6101 机型推断'};
   // Original N-Gage and QD share a 176x208 screen. Ignore generic N-Gage service mentions.
   if(/\bfor\s+(?:nokia\s+)?n-?gage\s+qd\b/i.test(properties['midlet-description']??''))
     return {width:176,height:208,key:'N-Gage QD 机型推断'};
 
+  // Early square playfields with a separate softkey row. Require both
+  // help panels and the portrait control screen, not a lone square sprite.
+  if(properties['microedition-profile']==='MIDP-1.0'){
+    const panels=await readArchive(input,jarLimits,true,(name,size)=>
+      (name==='help1.png'||name==='help2.png'||name==='move') && size<=128*1024);
+    const panel=(name:string)=>{
+      const data=panels.get(name);
+      return data && handsetImageInfo(data);
+    };
+    const help=panel('help1.png'),square=panel('help2.png'),controls=panel('move');
+    if(help && square && controls && square.width===square.height &&
+       help.height===square.height && help.width===controls.width &&
+       help.width>=96 && help.width<=square.width && square.width-help.width<=8 &&
+       controls.height>square.height && controls.height-square.height<=48 && controls.height<=320)
+      return {width:square.width,height:controls.height,key:'方形游戏区与软键栏'};
+  }
+  // First-generation Nokia Series 40 MIDlets often pack the whole
+  // 128-square background (or a 112-row scene plus a 16-row status bar)
+  // in a small indexed image bank. Skip modern and larger archives.
+  if(input.byteLength<=65536 && properties['microedition-profile']==='MIDP-1.0' &&
+      properties['microedition-configuration']==='CLDC-1.0' && /nokia/i.test(description)){
+    let count=0;
+    const banks=await readArchive(input,jarLimits,true,(name,size)=>
+      /^[a-z](?:\.pak)?$/i.test(name) && size<=65536 && ++count<=8);
+    for(const data of banks.values()){
+      const n=data[0];
+      if(!n || (data[1+n*2]!==137 && data[1+n*4]!==137))continue;
+      let scene=false,bar=false;
+      for(let p=data.indexOf(137);p>=0;p=data.indexOf(137,p+1)){
+        if(data[p+1]!==80)continue;
+        const info=handsetImageInfo(data.subarray(p));
+        if(info?.format!=='png')continue;
+        if(info.width===128 && info.height===112)scene=true;
+        if(info.width===128 && info.height===128)scene=bar=true;
+        if(info.height===16)bar=true;
+      }
+      if(scene && bar)return {width:128,height:128,key:'早期 Nokia 图集布局'};
+    }
+  }
   // Older builds sometimes ship a separate UI for each screen with no
   // manifest hint. Never infer a size from an icon or a lone splash screen.
   let count=0;
   const images=await readArchive(input,jarLimits,true,(name,size)=>
-    /^(?:(?:images?|res|gfx)\/)?(?:mm_bg|menu_bg|main_bg|back|background|splash)\.(?:png|jpe?g)$/i.test(name)
+    /^(?:(?:images?|res|gfx)\/)?(?:mm_bg|menu_bg|main_bg|back|background|frame|splash|new_exit|cover_\d{3}x\d{3})\.(?:png|jpe?g)$/i.test(name)
     && ++count<=6 && size<=256*1024);
   if(count!==images.size)return null;
   let menu=false,background=false,splash=false,screen;
@@ -113,11 +130,15 @@ export async function readJavaScreen(input:ArrayBuffer|Uint8Array,jad=''){
     const size=handsetImageInfo(data);
     if(!size || (size.format!=='png'&&size.format!=='jpeg') || (screen && (size.width!==screen.width || size.height!==screen.height)))return null;
     screen={width:size.width,height:size.height};
-    if(/(?:^|\/)splash\./i.test(name))splash=true;
+    if(name.toLowerCase()==='new_exit.png' && properties['midlet-vendor']?.toLowerCase()==='gameloft sa')menu=true;
+    else if(name.toLowerCase().endsWith('cover_'+size.width+'x'+size.height+'.png'))menu=true;
+    else if(/(?:^|\/)splash\./i.test(name))splash=true;
     else if(/_bg\./i.test(name))menu=true;
     else background=true;
   }
+  if(screen?.width===128 && screen.height===140 && background && properties['microedition-profile']==='MIDP-1.0')
+    return {...screen,key:'MIDP 1.0 背景布局'};
   if(!screen || !(menu || (background && splash)))return null;
   const key=screen.width+'x'+screen.height;
-  return ['128x160','176x208','176x220'].includes(key)?{...screen,key:'背景图推断'}:null;
+  return ['128x128','128x149','128x160','176x208','176x220'].includes(key)?{...screen,key:'背景图推断'}:null;
 }

@@ -3,6 +3,22 @@ import type {VM} from './vm.js';
  * No transport or success response is supplied here; Connector rejects sms/mms.
  */
 export function installMessaging(vm: VM) {
+  const message='com/samsung/util/SM', sms='com/samsung/util/SMS';
+  if(!vm.jar.files.has(message+'.class')){
+    vm.nativeClass(message);
+    vm.native(message,'<init>','()V',()=>{});
+    vm.native(message,'<init>','(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V',
+      (s,[address,callback,data])=>{Object.assign(s,{address,callback,data});});
+    vm.native(message,'setData','(Ljava/lang/String;)V',(s,[data])=>{s.data=data;});
+    vm.native(message,'setDestAddress','(Ljava/lang/String;)V',(s,[address])=>{s.address=address;});
+  }
+  if(!vm.jar.files.has(sms+'.class')){
+    vm.nativeClass(sms);
+    vm.native(sms,'send','(L'+message+';)V',(_, [sm])=>{
+      vm.nonnull(sm);
+      vm.raise('java/io/IOException','SMS transport unavailable');
+    },true);
+  }
   const W='javax/wireless/messaging/';
   for(const [name,parent] of [
     ['Message','java/lang/Object'],

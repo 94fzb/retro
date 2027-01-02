@@ -10,24 +10,7 @@ export type HdTexturePack = Pick<HdImagePack, 'identify' | 'preload' | 'load' | 
 // A normal 8x8 RGBA entry can be used by either NES layer. Larger sheets
 // opt in with one layer-qualified RGBA digest per cell, in row-major order.
 function nesCells(item: any, seen: Set<string>): (string | null)[] | undefined {
-  const {sourceEncoding, sourceWidth, sourceHeight, sourceSha256, nesTiles64} = item;
-  let {nesTiles} = item;
-  // An optional dense atlas encodes each layer byte ('b' or 's') and its
-  // complete 32-byte digest as 44 Base64 characters. No padding or aliases.
-  // Expand once at load time and reuse the normal grid and identity checks.
-  if (nesTiles64 !== undefined) {
-    if (nesTiles !== undefined || typeof nesTiles64 !== 'string' ||
-        nesTiles64.length !== sourceWidth * sourceHeight / 64 * 44 ||
-        !/^[A-Za-z0-9+/]+$/.test(nesTiles64)) throw new Error('NES 紧凑图集索引无效');
-    const raw = atob(nesTiles64);
-    const hex = Array.from({length:256},(_,i)=>i.toString(16).padStart(2,'0'));
-    nesTiles = [];
-    for (let pos=0; pos<raw.length; pos+=33) {
-      let key = raw[pos] + ':';
-      for (let i=1; i<=32; i++) key += hex[raw.charCodeAt(pos+i)];
-      nesTiles.push(key);
-    }
-  }
+  const {nesTiles, sourceEncoding, sourceWidth, sourceHeight, sourceSha256} = item;
   if (nesTiles === undefined) {
     if (sourceEncoding === 'rgba8' && sourceWidth === 8 && sourceHeight === 8 &&
         item.region[2] === 8 && item.region[3] === 8) return [sourceSha256];
@@ -44,23 +27,10 @@ function nesCells(item: any, seen: Set<string>): (string | null)[] | undefined {
     }
     seen.add(key);
   }
-  // Variants occupy otherwise unused cells. The base and its left neighbour
-  // are 1-based non-null IDs in pack order, independent of atlas boundaries.
-  if (item.nesLeft !== undefined) {
-    const used = new Set();
-    if (!Array.isArray(item.nesLeft) || item.nesLeft.length > nesTiles.length) throw new Error('NES 邻接索引无效');
-    for (const rule of item.nesLeft) {
-      if (!Array.isArray(rule) || rule.length !== 3 || !rule.every(Number.isInteger) ||
-          nesTiles[rule[0]] !== null || used.has(rule[0]) ||
-          rule[1] < 1 || rule[2] < 1 || rule[1] > seen.size || rule[2] > seen.size)
-        throw new Error('NES 邻接图块无效');
-      used.add(rule[0]);
-    }
-  }
   return nesTiles;
 }
 
-// Immutable Java RGB images and MRP sprite snapshots have the same identity.
+// Immutable Java RGB images, MRP sprites and S60 bitmaps share an identity.
 // Hash just the view, including its alpha channel, without serializing a PNG.
 export function identifyRgba(pack: HdTexturePack, pixels: Uint8Array<ArrayBuffer> | Uint8ClampedArray<ArrayBuffer>, width: number, height: number) {
   if (pixels.byteLength !== width * height * 4) throw new Error('高清素材原图尺寸不符');
@@ -68,7 +38,6 @@ export function identifyRgba(pack: HdTexturePack, pixels: Uint8Array<ArrayBuffer
 }
 
 export class HdImagePack {
-  readonly nesLayers: boolean;
   readonly m3gHD: boolean;
   declare decodeImage: any;
   declare readBytes: typeof fetchImageBytes;
@@ -96,7 +65,6 @@ export class HdImagePack {
     if (manifest?.version !== 1 || manifest.gameSha256 !== gameSha256 ||
         !/^[a-f0-9]{64}$/.test(gameSha256) || ![2, 3, 4].includes(manifest.factor) ||
         !Array.isArray(manifest.entries) || manifest.entries.length > 512) throw new Error('高清素材包版本不匹配');
-    this.nesLayers = manifest.nesLayers === true;
     this.m3gHD = manifest.m3gHD === true;
     this.factor = manifest.factor;this.entries = [];this.sources = new Map();this.textures = new Map();this.atlases = new Map();
     this.bytes = 0;this.loadedBytes = 0;this.hits = 0;this.disposed = false;this.failed = false;
@@ -123,7 +91,7 @@ export class HdImagePack {
       keys.add(key);this.sources.set(sourceKey, {width: sourceWidth, height: sourceHeight});
       this.bytes += width * height * 4;compressed += bytes;
       if (this.bytes > maxBytes || compressed > HD_MAX_FILE_BYTES) throw new Error('高清素材包超过内存或下载上限');
-      this.entries.push({nesTiles:nesCells(item,tileKeys),nesLeft:item.nesLeft,m3g:item.m3g===true && item.atlas===true && encoding==="rgba8",key, sourceSha256: sourceKey, atlas: item.atlas === true, width, height, bytes, sha256, offset: compressed - bytes, url: new URL(file, baseUrl).href});
+      this.entries.push({nesTiles:nesCells(item,tileKeys),m3g:item.m3g===true && item.atlas===true && encoding==="rgba8",key, sourceSha256: sourceKey, atlas: item.atlas === true, width, height, bytes, sha256, offset: compressed - bytes, url: new URL(file, baseUrl).href});
       if (item.atlas) this.atlases.set(sourceKey,key);
     }
     this.fillReplacements=validateFillRules(manifest.fillReplacements,manifest.entries);

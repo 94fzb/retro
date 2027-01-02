@@ -28,7 +28,7 @@ export async function resolveHandsetScreen(
   return {
     width,height,resolution,detected,
     source:manual?'手动':size?('key' in size?size.key:size.source):'默认',
-    allowResize:platform==='mrp'&&!manual&&!size,
+    allowResize:!manual&&!size,
   };
 }
 

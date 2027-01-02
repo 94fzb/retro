@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MrpFiles } from '../src/core/mrp/files';
+import { MrpFiles,encodeMrpFilename } from '../src/core/mrp/files';
+
+test('MRP keeps strict GBK filename encoding, euro, embedded NUL and extension characters',()=>{
+  assert.deepEqual(encodeMrpFilename('A\0中丂€'),Uint8Array.of(65,0,0xd6,0xd0,0x81,0x40,0x80));
+  assert.deepEqual(encodeMrpFilename(''),new Uint8Array());
+  assert.throws(()=>encodeMrpFilename('📁'),/MRP 文件名无法编码为 GBK/);
+});
 
 test('MRP scene lookup preserves original file spelling across reopen and save', async () => {
   const f = new MrpFiles({});

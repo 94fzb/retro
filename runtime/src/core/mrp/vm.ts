@@ -1,3 +1,7 @@
+import {systemClock} from '../handset/clock';
+import {openFreeBook} from './book.js';
+import {ArmService,ArmServices} from '../handset/arm-services';
+import {handsetMemory} from '../handset/memory';
 import {mrpFont} from '../handset/font.js';
 import {MAX_DATAGRAM} from '../handset/datagram.js';
 import {intersectRect,rgb565,type Rect} from '../handset/raster.js';
@@ -8,16 +12,17 @@ import {adjustContrast,bitmapCheck,layoutText,lcdBounds,textArguments,type DrawT
 import simProfile from '../handset/sim-profile.json' with {type: 'json'};
 import {ArmCpu,RAM_BASE,TRAP_BASE} from './cpu.js';
 import {readMrp,readMrpRamResources} from './package.js';
+import {mrpBigEndian,resolveMrpEntry} from './entry.js';
 import {MrpRom} from './rom.js';
 import {readSplitPak} from './split-pak.js';
 import {MR_SMS_RESULT,MrpSms} from './sms.js';
 import {makeSmsPlugin,needsSmsPlugin} from './sms-plugin.js';
 import {mapCmapLiterals} from './cmap-literals.js';
-import {mrpScreen,MrpScreenProbe} from './screen.js';
+import {mrpScreen,MrpScreenProbe,MrpStartupScreen,mrpStripWidths} from './screen.js';
 import {Heap} from './heap.js';
 import {MrpInflateBuffer} from './inflate-buffer.js';
 import {MrpEngineMemory,MrpPlatformMemory,validPlatformOutputs} from './platform-memory.js';
-import {mrpFontMetrics,mrpGlyphs,mrpGlyphWidth} from './display-metrics.js';
+import {mrpFontMetrics,mrpDisplayMetrics,mrpGlyphWidth} from './display-metrics.js';
 import {MrpMenus} from './menu.js';
 import {MrpWindows} from './windows.js';
 import {MrpWap} from './wap.js';
@@ -38,12 +43,13 @@ export const EXT_BASE=RAM_BASE+0x10000;
 // Legacy SDKs access an extended RAM window above the 8 MiB application
 // region. Back it with real per-VM memory without exposing it as mr_malloc
 // space. The ARM stack remains at the top of physical RAM.
-const APP_RAM = 8 * 1024 * 1024;
-const EXTRA_RAM = 2 * 1024 * 1024;
+const {mrpMainRam:APP_RAM,mrpExtraRam:EXTRA_RAM}=handsetMemory;
 const gbk=new TextDecoder('gbk'),utf16=new TextDecoder('utf-16be');
 const s16=(n: number)=>(n<<16)>>16;
 export class MrpVM {
+  private readonly services?:ArmServices;
   private rom?:MrpRom;
+  romBytes(name:string){return this.rom?.bytes(name);}
   private fileError=0;
   private vibrationEnabled=false;
   private vibrationFlag=0;
@@ -52,6 +58,8 @@ export class MrpVM {
   private readonly platformMemory=new MrpPlatformMemory();
   private readonly engineMemory:MrpEngineMemory;
   private screenProbe?: MrpScreenProbe;
+  private visibleLcd?:{width:number;height:number};
+  private screenBitmap=0;
   private screenCells?: number[];
   private get lcdBytes(): number {
     const device = this.screenProbe ?? this;
@@ -87,6 +95,7 @@ export class MrpVM {
   declare filename: string;
   declare startFile: string;
   declare packageBytes: any;
+  metrics=mrpDisplayMetrics(240,320);
   declare width: number;
   declare height: number;
   declare heap: Heap;
@@ -107,9 +116,13 @@ export class MrpVM {
   declare state: any;
   declare simInfo: any;
 
-  static async create(wasm: ArrayBuffer|Uint8Array<ArrayBuffer>,host={}){return new MrpVM(await ArmCpu.create(wasm,APP_RAM+EXTRA_RAM),host);}
-  constructor(cpu: ArmCpu,host: any){
+  static async create(wasm: ArrayBuffer|Uint8Array<ArrayBuffer>,host={}){return new MrpVM(await ArmCpu.create(wasm,APP_RAM+EXTRA_RAM),host,wasm);}
+  constructor(cpu: ArmCpu,host: any,private readonly wasm?:BufferSource){
     this.cpu=cpu;this.host=host;this.paused=false;this.stopped=false;this.clock=0;this.timerDue=null;this.audioSerial=0;this.recent=[];
+    this.services=ArmServices.create(cpu);
+    this.services?.bind(0x0c/4,ArmService.CopySmall);
+    this.services?.bind(0x10/4,ArmService.CopySmall);
+    this.services?.bind(0x1dc/4,ArmService.DrawPoint);
     this.engineMemory=new MrpEngineMemory(cpu,EXT_BASE,RAM_BASE+Math.min(cpu.size,APP_RAM)-128*1024);
     this.network=new MrpNetwork(host.http,(message: string)=>this.log(message),host.datagram);this.nextEditorId=0;this.editors=new MrpEditors(this);
   }
@@ -150,13 +163,20 @@ export class MrpVM {
     const {start,end,cells}=this.memoryInfo;
     for(const [offset,pointer] of cells)if(this.cpu.u32(this.table+offset)!==pointer)throw new Error('MRP 原生堆元数据指针被改写');
     for(const [offset,value] of [[0x1b0,start],[0x1b4,end-start],[0x1b8,end]] as const)if(this.cpu.u32(cells.get(offset)!)!==value)throw new Error('MRP 原生堆边界被改写');
-    this.heap.readNative(this.cpu.u32(cells.get(0x1bc)!));
+    this.heap.readNative(this.cpu.u32(cells.get(0x1bc)!),(base,start,end)=>
+      (base===this.framebuffer && start===base && end<=base+this.lcdBytes) ||
+      this.platformMemory.containsWorkspace(base,start,end));
   }
   allocate(length: number,guest=false){this.readHeap();const p=this.heap.alloc(length,guest);this.syncHeap();return p;}
   // mrc_free forwards the four-byte size prefix even for borrowed storage.
   // Only accept these records from the ARM API. Neither owner is the heap.
   private borrowedRecord(address: number,length: number){
     if(!address||address%4||length<4||this.heap.allocations.has(address))return false;
+    // A 16-byte SDK record holds a count and inline 4-byte entries.
+    // The embedded view is borrowed. Only its owner can release the block.
+    if(this.heap.guestSize(address-4)===20 && this.cpu.u32(address-4)===16 &&
+        (length===5||length===8) && this.cpu.u32(address)===length-4 &&
+        this.cpu.u16(address+4)===4)return true;
     if(length===4&&this.platformMemory.containsScratchHeader(address))return this.cpu.u32(address)===0;
     const top=RAM_BASE+this.cpu.size-256,sp=this.cpu.reg(13);
     return this.cpu.busy&&sp>=this.heap.end&&address>=sp&&address+length<=top&&
@@ -183,8 +203,11 @@ export class MrpVM {
     // SDK variants subtract either one or two words before calling mr_free.
     // Accept only the corresponding live UCS2GB result and exact size.
     if(this.convertedStrings.has(address-4)&&length===this.convertedStrings.get(address-4)!+4)address-=4;
-    if(this.inflateBuffer&&(address===this.inflateBuffer.base||this.inflateBuffer.split(this.heap,address,length)))
-      this.inflateBuffer=undefined;
+    // The SDK heap can trim a tail. Only a validated inflate workspace
+    // grants mr_free permission to split an existing guest allocation.
+    const trim=this.inflateBuffer?.matchesTail(this.heap,address,length);
+    if(!trim&&address&&!this.heap.allocations.has(address))this.heap.allocationLength(address,length);
+    if(trim||address===this.inflateBuffer?.base)this.inflateBuffer=undefined;
     this.heap.free(address,length);this.convertedStrings.delete(address);this.syncHeap();
   }
   realloc(address: number,length: number,guest=false,oldLength?: number){
@@ -235,6 +258,33 @@ export class MrpVM {
     if(value===failure)this.fileError=errno;
     return value;
   }
+  // SDK applications may cache the device dimensions before drawing. Probe
+  // in isolation, without files, network, audio, input or persistence hooks.
+  // Stop at the first LCD submission, never replay a live session.
+  private bookEvent?:ReturnType<typeof openFreeBook>;
+  private loading=false;
+  private startup?:MrpStartupScreen;
+  private startupSize?:{width:number;height:number};
+  private async initialSize(bytes:Uint8Array<ArrayBuffer>,width:number,height:number,entry?:string){
+    if(!this.wasm || bytes.length>1024*1024 || !this.package.files.has('game.ext'))return;
+    const widths=mrpStripWidths(this.package.files,width);
+    if(!widths.size)return;
+    let probe:MrpVM|undefined;
+    try{
+      probe=new MrpVM(await ArmCpu.create(this.wasm,APP_RAM+EXTRA_RAM),{
+        text:()=>({width:1,height:1,rgba:new Uint8Array(4)}),
+      });
+      probe.startup=new MrpStartupScreen(widths,height);
+      await probe.load(bytes,{width,height,entry,filename:this.filename,start:this.startFile,autoResolution:false});
+      for(const time of [250,500,750,1000]){
+        if(probe.stopped || probe.cpu.instructions>4000000)break;
+        await probe.tick(time);
+      }
+    }catch{
+      // A failed or unsupported probe must not block normal startup.
+    }finally{probe?.stop();}
+    return probe?.startupSize;
+  }
   async load(bytes: Uint8Array<ArrayBuffer>,{width,height,autoResolution,stores={},entry,filename='application.mrp',start='start.mr'}: {width?: number; height?: number; autoResolution?:boolean; stores?: Record<string, unknown>; entry?: string; filename?: string; start?: string}={}){
     this.filename=mrpPath(filename);this.startFile=mrpPath(start);bytes=new Uint8Array(bytes);this.packageBytes=bytes;this.package=await readMrp(bytes,{verifyCrc:false});for(const warning of this.package.warnings)this.log(warning);
     const automatic=autoResolution??(width===undefined&&height===undefined);
@@ -243,19 +293,22 @@ export class MrpVM {
     width=detected?.width??width??240;
     height=detected?.height??height??320;
     if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>640||height>640)throw new Error('MRP 屏幕尺寸无效');
+    if(automatic&&!detected){
+      const size=await this.initialSize(bytes,width,height,entry);
+      if(size){
+        width=size.width;height=size.height;
+        this.log('MRP 自动适配 '+width+'x'+height+'（首帧画布）');
+      }else this.screenProbe=new MrpScreenProbe(width,height);
+    }
     this.width=width;this.height=height;
-    if(automatic&&!detected)this.screenProbe=new MrpScreenProbe(width,height);
-    this.cpu.setBigEndian(this.package.platform===2);
+    this.metrics=mrpDisplayMetrics(width,height);
+    this.cpu.setBigEndian(mrpBigEndian(this.package.platform,this.package.files));
     mapCmapLiterals(this.cpu,this.package.files,this.package.duplicates);
-    const names=[...this.package.files.keys()].filter(n=>n.endsWith('.ext'));
-    if(!entry&&!names.length&&this.startFile==='start.mr'&&!this.package.files.has(this.startFile)&&this.package.files.has('shell.mr'))this.startFile='shell.mr';
-    const scriptBytes=!entry&&this.package.files.get(this.startFile);
+    const launch=resolveMrpEntry(this.package.files,this.startFile,entry);
+    this.startFile=launch.start;
+    const {script:scriptBytes,selected,ext}=launch;
     const script=scriptBytes?readMrScript(scriptBytes):null;
-    const selected=entry||(names.includes('cfunction.ext')?'cfunction.ext':names.length===1?names[0]:null);
-    if(!selected&&!script)throw new Error(names.length?'MRP 有多个 EXT 入口，请指定 entry':'尚未支持此 MRP：缺少 ARM EXT 入口（Lua/MR 脚本暂未实现）');
-    const ext=script?null:this.package.files.get(selected);
-    if(!script&&(!ext||ext.length<12||String.fromCharCode(...ext.subarray(0,8))!=='MRPGCMAP'))throw new Error('尚未支持此 EXT 格式：'+selected);
-    if(ext?.length>4*1024*1024)throw new Error('MRP EXT 超过 4 MiB');
+    if(launch.error)throw new Error(launch.error);
     const arena=this.engineMemory.start(Math.ceil((EXT_BASE+(ext?.length||0))/16)*16);
     if(ext)this.cpu.write(EXT_BASE,ext);
     this.convertedStrings.clear();
@@ -278,6 +331,11 @@ export class MrpVM {
     this.cpu.u32(internal,slots);
     data(0x5c,internal);this.statePointer=this.cpu.u32(internal+8);this.cpu.u32(this.statePointer,1);data(0x60,this.allocate(32));
     for(const offset of [0x17c,0x180,0x184,0x188,0x18c])data(offset,this.allocate(2048));
+    // The final SDK bitmap slot (BITMAPMAX) describes the primary RGB565 LCD.
+    // Flash reads this 16-byte descriptor instead of mr_getScreenInfo.
+    const lcd=this.screenBitmap=this.cpu.u32(this.table+0x17c)+30*16;
+    this.cpu.u16(lcd,width);this.cpu.u16(lcd+2,height);
+    this.cpu.u32(lcd+4,width*height*2);this.cpu.u32(lcd+8,0);this.cpu.u32(lcd+12,this.framebuffer);
     data(0x190,this.putString(this.filename,128,true));data(0x194,this.putString(this.startFile,128,true));data(0x198,this.putString('',128,true));data(0x19c,this.putString('',128,true));
     for(const offset of [0x1a0,0x1a4,0x1b0,0x1b4,0x1b8,0x1bc,0x21c,0x220,0x22c,0x230,0x238,0x23c])data(offset,this.cell());
     data(0x1a8,this.cell(1));
@@ -286,23 +344,27 @@ export class MrpVM {
     this.setVibration(this.vibrationEnabled);
     data(0x1c0,this.allocate(4096));data(0x228,this.putString('',128,true));data(0x240,this.putString(selected||'',128,true));
     this.memoryInfo={start:this.heap.start,end:this.heap.end,cells:new Map([0x1b0,0x1b4,0x1b8,0x1bc,0x21c,0x220].map(offset=>[offset,this.cpu.u32(this.table+offset)]))};for(const [offset,value] of [[0x1b0,this.memoryInfo.start],[0x1b4,this.memoryInfo.end-this.memoryInfo.start],[0x1b8,this.memoryInfo.end]] as const)this.cpu.u32(this.memoryInfo.cells.get(offset)!,value);this.syncHeap();
-    this.files=new MrpFiles(stores,(data: any)=>this.host.store?.(data),(message: string)=>this.log(message));
+    this.files=new MrpFiles(stores,(data: any)=>this.host.store?.(data),(message: string)=>this.log(message),this.host.resources);
     this.files.mount(this.filename,bytes);
     if(pak&&this.files.mountResource(pak))this.log('MRP 只读分块资源：'+pak.folder+'/'+pak.name);
-    if(needsSmsPlugin(this.package.files,this.package.duplicates) &&
+    if(!this.files.hasResource('plugins/netpay.mrp') && needsSmsPlugin(this.package.files,this.package.duplicates) &&
        this.files.mountSmsPlugin(makeSmsPlugin(this.cpu.littleEndian)))
       this.log('MRP 已挂载本地模拟短信插件，不会发送真实短信');
     if(script){
       this.script=createMrScript(this);
-      await this.script.run(script);
-      if(!names.length&&!this.wap&&!this.windows.top&&!this.editors.active&&this.cpu.u32(this.statePointer)===1)
+      this.loading=true;
+      try{await this.script.run(script);}finally{this.loading=false;}
+      if(!launch.hasExtensions&&!this.wap&&!this.windows.top&&!this.editors.active)this.bookEvent=openFreeBook(this);
+      if(!launch.hasExtensions&&!this.wap&&!this.windows.top&&!this.editors.active&&this.cpu.u32(this.statePointer)===1)
         await openScriptCatalogue(this);
-      await this.settleRestart();this.redraw();return this.package;
+      await this.files.flushCache();await this.settleRestart();this.redraw();return this.package;
     }
     this.loadingBase=EXT_BASE;
     const result=await this.invoke(EXT_BASE+8,[0]);
     if(result<0||!this.helper||!this.state)throw new Error('MRP EXT 初始化失败：未注册应用回调');
-    await this.callback(0);await this.settleRestart();this.redraw();return this.package;
+    this.loading=true;
+    try{await this.callback(0);}finally{this.loading=false;}
+    await this.files.flushCache();await this.settleRestart();this.redraw();return this.package;
   }
   // The worker supplies one monotonic time source from startup onwards.
   // Offline callers can instead advance time explicitly with tick(ms).
@@ -318,25 +380,39 @@ export class MrpVM {
   private elapsedClock(){
     // A manually driven clock still needs to advance inside a busy wait.
     if(this.host.now||this.callStarted===undefined)return this.clock;
-    return this.clock+Math.floor(performance.now()-this.callStarted);
+    return this.clock+Math.floor(systemClock.monotonicMs()-this.callStarted);
+  }
+  private nativeServices(){
+    // The next API call closes a pending glyph before any new writes.
+    // Preserve that ordering and any SDK overrides or instrumentation.
+    if(!this.services||!this.cpu.littleEndian||this.displayList?.glyph||
+       this.api!==sdkApi||this.point!==sdkPoint||this.cpu.call!==sdkCall)return;
+    this.services.setDisplay(this.table??0,this.framebuffer??0,this.width??0,this.height??0);
+    return this.services;
   }
   async invoke(address: number,args: any[]){
     if(this.callStarted!==undefined)throw new Error('MRP 不允许重入 ARM 执行器');
-    this.callStarted=performance.now();
-    try{return await this.cpu.call(address,args,(id: number)=>this.api(id*4));}
+    this.callStarted=systemClock.monotonicMs();
+    try{return await this.cpu.call(address,args,(id: number)=>this.api(id*4),{
+      services:()=>this.nativeServices(),recent:this.recent,loading:this.loading,budget:this.startup?4000000:undefined
+    });}
     catch(e){throw new Error(((e instanceof Error ? e.message : String(e))||e)+'；最近接口：'+this.recent.join(' → '),{cause:e});}
     finally{this.inflateBuffer=undefined;if(!this.host.now)this.clock=this.elapsedClock();this.callStarted=undefined;}
   }
   callback(code: number,input=0,length=0){if(this.stopped)return Promise.resolve(0);return this.invoke(this.helper,[this.state,code,input,length,0,0]);}
   async settleRestart(){
     if(this.stopped||this.cpu.u32(this.statePointer)!==3)return;
-    const filename=mrpPath(this.string(this.cpu.u32(this.table+0x190))),start=mrpPath(this.string(this.cpu.u32(this.table+0x194)));
-    const bytes=this.files.data.files[filename];
-    if(!bytes?.length)throw new Error('MRP 请求启动的依赖包缺失或为空：'+filename);
+    if(this.startup)throw new Error('MRP 采样不跨包');
     if((this.restartDepth||0)>=8)throw new Error('MRP 跨包启动链超过上限');
     // Restart only after ARM and its script callback have fully returned. No
     // CPU reentry and no old native pointers survive into the new application.
     if(this.cpu.busy)throw new Error('MRP 不能在原生回调中重启');
+    const request=this.string(this.cpu.u32(this.table+0x190));
+    const start=mrpPath(this.string(this.cpu.u32(this.table+0x194)));
+    const bytes=await this.files.readResource(request);
+    if(this.stopped)return;
+    const filename=this.files.resolve(request);
+    if(!bytes?.length)throw new Error('MRP 请求启动的依赖包缺失或为空：'+filename);
     for(const id of [1,2,3])this.host.audio?.({action:'close',id,serial:++this.audioSerial});
     this.wap?.close();
     this.network.close();this.sms.stop();this.editors.clear();
@@ -347,7 +423,7 @@ export class MrpVM {
     Object.assign(this,new MrpVM(cpu,host));this.editors.vm=this;this.restartDepth=depth;this.clock=clock;this.audioSerial=audioSerial;this.nextEditorId=nextEditorId;
     this.log('MRP 启动内嵌应用：'+filename);
     this.setVibration(vibrationEnabled);
-    await this.load(Uint8Array.from(bytes),{width,height,stores,filename,start});
+    await this.load(bytes,{width,height,stores,filename,start});
   }
   // Games that poll a key state once per frame can miss a complete tap
   // between timers. Defer only the key-up, at most through the next frame.
@@ -423,6 +499,7 @@ export class MrpVM {
     await this.guestEvent(type,a,b);
   }
   private async guestEvent(type: number,a: number,b: number){
+    if(this.bookEvent)return this.bookEvent(type,a);
     if(this.script)await this.script.event('dealevent',[type,a,b,0]);
     else{this.cpu.u32(this.eventBuffer,type);this.cpu.u32(this.eventBuffer+4,a);this.cpu.u32(this.eventBuffer+8,b);await this.callback(1,this.eventBuffer,12);}
     await this.settleRestart();
@@ -525,6 +602,23 @@ export class MrpVM {
       this.host.frame?.({width:this.width,height:this.height,system,drawings:[],texts:[]});
       return;
     }
+    if(!system && this.visibleLcd){
+      // The SDK still clears the entire physical LCD. Its cached pitch
+      // remains valid. Pack only visible scanlines for display and export.
+      const {width,height}=this.visibleLcd;
+      const source=this.cpu.read(this.framebuffer,this.width*height*2);
+      const bytes=new Uint8Array(width*height*2);
+      for(let y=0;y<height;y++){
+        const start=y*this.width*2;
+        bytes.set(source.subarray(start,start+width*2),y*width*2);
+      }
+      // Edge-crossing patches are already rasterized. Replaying them with
+      // their original background dimensions would overwrite the next row.
+      const drawings=this.displayList.snapshot().filter(({rect:[x,y,w,h]})=>x+w<=width && y+h<=height);
+      const rgba=rgb565Rgba(bytes,this.cpu.littleEndian);
+      this.host.frame?.({width,height,rgba,drawings,texts:drawings.filter(r=>r.kind==='text')});
+      return;
+    }
     const rgba=system?new Uint8ClampedArray(this.width*this.height*4):
       rgb565Rgba(this.cpu.read(this.framebuffer,this.width*this.height*2),this.cpu.littleEndian);
     if(system)rasterSystemPage(this,rgba,system);
@@ -532,6 +626,13 @@ export class MrpVM {
     this.host.frame?.({width:this.width,height:this.height,rgba,drawings,texts:drawings.filter((r)=>r.kind==='text'),system});
   }
   nextRandom(){this.random=((this.random||12345)*1664525+1013904223)>>>0;return this.random>>>1;}
+  presentScript(x:number,y:number,w:number,h:number){
+    if(this.screenProbe && !this.windows.top && !this.wap && !this.editors.active){
+      const size=this.screenProbe.scriptFrame(x,y,w,h);
+      if(size)this.visibleLcd=size.width===this.width && size.height===this.height?undefined:size;
+    }
+    this.redraw();
+  }
   private observeScreen(pointer: number, x: number, y: number, w: number, h: number) {
     const probe = this.screenProbe, cells = this.screenCells;
     if (!probe || !cells) return;
@@ -542,17 +643,38 @@ export class MrpVM {
         cells.some((p,i) => cpu.u32(this.table + 0x16c + i*4) !== p) ||
         cpu.u32(cells[0]) !== pointer || cpu.u32(cells[1]) !== this.width ||
         cpu.u32(cells[2]) !== this.height || cpu.u32(cells[3]) !== 16) {
-      probe.present(0,0,0,0);
+      probe.present(-1,-1,0,0);
       return;
     }
-    const next = probe.present(x,y,w,h);
+    const next = probe.present(x,y,w,h,this.displayList.records);
     if (!next) return;
+    if(next.keepStride){
+      this.visibleLcd={width:next.width,height:next.height};
+      this.log('MRP 自动适配 '+next.width+'x'+next.height+'（保留原画布行宽）');
+      return;
+    }
+    if(this.visibleLcd){
+      this.visibleLcd=undefined;
+      return;
+    }
+    // SDK rectangles use the previous LCD stride until this presentation.
+    // Compact the transition frame once. Raw RGB565 uploads are already packed.
+    if(next.sdkFill && next.width<this.width){
+      for(let row=1;row<next.height;row++){
+        const pixels=cpu.read(pointer+row*this.width*2,next.width*2);
+        cpu.write(pointer+row*next.width*2,pixels.slice());
+      }
+    }
+    const lcd=this.screenBitmap;
+    if(lcd && cpu.u32(lcd+12)===pointer && cpu.u16(lcd)===this.width && cpu.u16(lcd+2)===this.height){
+      cpu.u16(lcd,next.width);cpu.u16(lcd+2,next.height);
+    }
     this.width = next.width;
     this.height = next.height;
     cpu.u32(cells[1], this.width);
     cpu.u32(cells[2], this.height);
     this.displayList = new MrpDisplayList(cpu, pointer, this.width, this.height);
-    this.log('MRP 自动适配 '+this.width+'x'+this.height+'（连续整屏清除与刷新）');
+    this.log('MRP 自动适配 '+this.width+'x'+this.height+'（连续整屏填充与刷新）');
   }
   // SDK drawing primitives use *mr_screenBuf and the current dimensions.
   // mr_drawBitmap still presents to the physical LCD. Games redirect these
@@ -580,12 +702,16 @@ export class MrpVM {
   }
   point(x: number,y: number,color: number,target: DrawTarget=this){if(x>=0&&x<target.width&&y>=0&&y<target.height)this.cpu.u16(target.framebuffer+(y*target.width+x)*2,color);}
   rectangle(x: number,y: number,w: number,h: number,color: number,target: DrawTarget=this){
+    if(target===this){
+      this.startup?.fill(x,y,w,h);
+      this.screenProbe?.fill(x,y,w,h);
+    }
     const record=target===this && this.displayList.prepare({kind:'rect',x,y,width:w,height:h,color:rgb565Css(color)},x,y,w,h);
     for(let yy=Math.max(0,y);yy<Math.min(target.height,y+h);yy++)for(let xx=Math.max(0,x);xx<Math.min(target.width,x+w);xx++)this.point(xx,yy,color,target);
     if(target===this)this.displayList.commit(record,true);
   }
   character(code: number,widthPointer: number,heightPointer: number){
-    const width=mrpGlyphWidth(code),height=code<128?mrpGlyphs.EnglishHigh:mrpGlyphs.ChineseHigh,c=this.cpu;
+    const width=mrpGlyphWidth(code,this.metrics),height=code<128?this.metrics.EnglishHigh:this.metrics.ChineseHigh,c=this.cpu;
     c.u32(widthPointer,width);c.u32(heightPointer,height);
     this.glyphs??=new Map();const cached=this.glyphs.get(code);
     if(cached){
@@ -617,6 +743,10 @@ export class MrpVM {
     if(stride<=0||sy<0||sx>=stride||sx+w<=0)throw new Error('MRP 位图源尺寸无效');
     if(sx<0){x-=sx;w+=sx;sx=0;}
     w=Math.min(w,stride-sx);
+    if(target===this && !orientation && this.screenProbe){
+      this.screenProbe.bitmap(x,y,w,h);
+      if(this.screenProbe.centeredOrigin){x+=this.width>>1;y+=this.height>>1;}
+    }
     const c=this.cpu;c.range(address,((sy+h-1)*stride+sx+w)*2);
     const left=Math.max(0,x),top=Math.max(0,y),width=Math.max(0,Math.min(target.width,x+w)-left),height=Math.max(0,Math.min(target.height,y+h)-top);
     if(!width||!height)return;
@@ -667,18 +797,19 @@ export class MrpVM {
   }
   drawTextEx(text:string,x:number,y:number,rect:Rect,color:number,flags:number,target:DrawTarget=this){
     return layoutText(text,x,y,rect,!!(flags&2),target,
-      (line,px,py,clip)=>this.drawText(line,px,py,color,target,clip));
+      (line,px,py,clip)=>this.drawText(line,px,py,color,target,clip),this.metrics);
   }
   drawText(text: string,x: number,y: number,color: number,target: DrawTarget=this,clip?:Rect){
     if(!this.host.text)throw new Error('MRP 中文/文字绘制服务不可用');
     // Extended text lays out fixed cells. Preserve those origins in both
     // the RGB565 raster and the high-resolution display replay.
     const advances=clip?new Uint8Array(text.length):undefined;
-    if(advances)for(let i=0;i<text.length;i++)advances[i]=mrpGlyphWidth(text.charCodeAt(i));
-    const glyph=this.host.text(text,mrpGlyphs.ChineseHigh,advances);
+    if(advances)for(let i=0;i<text.length;i++)advances[i]=mrpGlyphWidth(text.charCodeAt(i),this.metrics);
+    if(target===this && !clip && this.screenProbe?.centeredOrigin){x+=this.width>>1;y+=this.height>>1;}
+    const glyph=this.host.text(text,this.metrics.ChineseHigh,advances);
     const area=intersectRect(clip??lcdBounds(target),{x,y,width:glyph.width,height:glyph.height});
     if(!area.width||!area.height)return;
-    const record=target===this && this.displayList.prepare({kind:'text',text,x,y,advances,color:rgb565Css(color),font:mrpFont()},area.x,area.y,area.width,area.height);
+    const record=target===this && this.displayList.prepare({kind:'text',text,x,y,advances,color:rgb565Css(color),font:mrpFont(this.metrics.ChineseHigh)},area.x,area.y,area.width,area.height);
     for(let yy=area.y;yy<area.y+area.height;yy++)for(let xx=area.x;xx<area.x+area.width;xx++)
       if(glyph.rgba[((yy-y)*glyph.width+xx-x)*4+3]>=128)this.point(xx,yy,color,target);
     if(target===this)this.displayList.commit(record);
@@ -694,6 +825,13 @@ export class MrpVM {
       case 0x00:return this.allocate(p,true);
       case 0x04:
         if(this.borrowedRecord(p,q))this.readHeap();
+        // mrc_free subtracts a size word even for headerless mr_readFile
+        // results. Look up the live resource, never free the preceding word.
+        else if(this.heap.resourceSize(p+4)!==undefined && !this.heap.allocations.has(p) &&
+                ((c.u32(p)+4)>>>0)===q)this.free(p+4,this.heap.resourceSize(p+4));
+        else if(q>0 && this.heap.guestSize(p-8)===q+8 && c.u32(p-8)===q && c.u32(p-4)===0 &&
+                [...this.package.files.values()].some(bytes=>bytes.length===q && c.read(p,q).every((b,i)=>bytes[i]===b)))
+          this.free(p-8,q+8);
         else this.free(p,q);
         return 0;
       case 0x08:return this.realloc(p,r,true,q);
@@ -702,7 +840,15 @@ export class MrpVM {
       case 0x18:{const b=this.rawString(q,r).slice();c.fill(p,0,r);c.write(p,b);return p;}
       case 0x1c:case 0x20:{const start=this.rawString(p).length,source=this.rawString(q,offset===0x20?r:65536).slice();c.write(p+start,source);c.fill(p+start+source.length,0,1);return p;}
       case 0x24:{const left=c.read(p,r),right=c.read(q,r);for(let i=0;i<r;i++)if(left[i]!==right[i])return left[i]-right[i];return 0;}
-      case 0x28:case 0x2c:case 0x30:{const n=offset===0x2c?r:65536;for(let i=0;i<Math.min(n,65536);i++){const x=c.read(p+i,1)[0],y=c.read(q+i,1)[0];if(x!==y)return x-y;if(!x)return 0;}if(n>=65536)throw new Error('MRP 字符串超过长度限制');return 0;}
+      case 0x28:case 0x2c:case 0x30:{
+        const n=offset===0x2c?r:65536;
+        for(let i=0;i<Math.min(n,65536);i++){
+          const x=c.read(p+i,1)[0],y=c.read(q+i,1)[0];
+          if(x!==y||!x){if(offset===0x28)c.compared(i+1);return x-y;}
+        }
+        if(n>=65536)throw new Error('MRP 字符串超过长度限制');
+        return 0;
+      }
       case 0x34:{const i=c.read(p,r).indexOf(q&255);return i<0?0:p+i;}
       case 0x38:
         if(p===this.framebuffer){
@@ -732,6 +878,10 @@ export class MrpVM {
       case 0x70:return this.engineMemory.release(p,q);
       case 0x74:{
         const x=s16(q),y=s16(r),w=s&65535,h=a(4)&65535;
+        if(this.startup){
+          if(p===this.framebuffer)this.startupSize=this.startup.present(x,y,w,h);
+          throw new Error('MRP 首帧采样结束');
+        }
         // mr_drawBitmap receives a packed w*h RGB565 image. Only the
         // physical LCD pointer itself represents a refresh in place.
         if(p!==this.framebuffer&&w&&h){
@@ -745,9 +895,9 @@ export class MrpVM {
       case 0x7c:this.timerDue=this.elapsedClock()+Math.max(1,p&65535);return 0;
       case 0x80:this.timerDue=null;return 0;
       case 0x84:return this.elapsedClock()>>>0;
-      case 0x88:{const d=new Date();c.fill(p,0,8);c.u16(p,d.getFullYear());c.write(p+2,Uint8Array.of(d.getMonth()+1,d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds()));return 0;}
+      case 0x88:{const d=new Date(systemClock.wallMs());c.fill(p,0,8);c.u16(p,d.getFullYear());c.write(p+2,Uint8Array.of(d.getMonth()+1,d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds()));return 0;}
       case 0x8c:c.fill(p,0,64);c.write(p,new TextEncoder().encode('000000000000000'));c.write(p+16,new TextEncoder().encode(simProfile.imsi));c.write(p+32,new TextEncoder().encode('Retro'));c.write(p+40,new TextEncoder().encode('Browser'));c.u32(p+48,2000);return 0;
-      case 0x90:if(p>60000)throw new Error('MRP 休眠超过上限');await new Promise(resolve=>setTimeout(resolve,p));return 0;
+      case 0x90:if(this.startup)throw new Error('MRP 采样不等待');if(p>60000)throw new Error('MRP 休眠超过上限');await new Promise(resolve=>setTimeout(resolve,p));return 0;
       case 0x94:return this.platformStatus(p,q);
       case 0x98:{
         if(p===3001||p===3002||p===3010)
@@ -755,7 +905,7 @@ export class MrpVM {
             ()=>this.sdkTarget(),(ptr,size)=>this.checkScreenSpan(ptr,size));
         if(p===1001||p===1012||p===1014)return q ? -1 : this.platformMemory.allocate(this,p,r,s,a(4),a(5));
         if(p===1002||p===1013||p===1015)return this.platformMemory.release(this,p,q,r);
-        if(p===1201)return q||r||!s ? -1 : this.platformResult('font',mrpFontMetrics(c.littleEndian),s,a(4),a(5));
+        if(p===1201)return q||r||!s ? -1 : this.platformResult('font',mrpFontMetrics(c.littleEndian,this.metrics),s,a(4),a(5));
         if(p===1207){
           // MR_UCS2GB returns an SDK-owned string: mrc_free reads its length
           // from the preceding word. It must not share a platform query cache.
@@ -799,8 +949,13 @@ export class MrpVM {
         return this.fileResult(fd,!fd&&this.files.info(name)===8?2:5,0);
       }
       case 0xa4:return this.fileResult(this.files.close(p),9);
-      case 0xa8:return this.fileResult(this.files.info(this.string(p)),2,8);
-      case 0xac:return this.fileResult(await this.files.write(p,c.read(q,r).slice()),this.files.handles.get(p)?.write?5:9);
+      case 0xa8:
+      case 0xb8:{
+        const name=this.string(p);
+        await this.files.prepareResource(name);
+        return offset===0xa8?this.fileResult(this.files.info(name),2,8):this.fileResult(this.files.length(name),2);
+      }
+      case 0xac:return this.fileResult(await this.files.write(p,c.read(q,r).slice(),this.loading),this.files.handles.get(p)?.write?5:9);
       case 0xb0:{
         const handle=this.files.handles.get(p);
         if(!handle?.read)return this.fileResult(-1,9);
@@ -809,17 +964,17 @@ export class MrpVM {
         const offset=handle.position,bytes=this.files.read(p,r);
         if(!bytes)return this.fileResult(-1);
         c.write(q,bytes);
+        if(this.files.isSystemFont(handle.mounted))c.fontRead(offset,bytes.length);
         if(handle.mounted && handle.name===this.filename){
           const member=this.package.gzipMembers.get(offset);
           if(member && bytes.length===member.size){
-            c.compressedRead(member.expanded);
+            c.compressedRead(member.expanded,offset);
             if(this.heap)this.inflateBuffer=MrpInflateBuffer.identify(this.heap,q,member.size,member.data);
           }
         }
         return bytes.length;
       }
       case 0xb4:return this.fileResult(this.files.seek(p,q|0,r),this.files.handles.has(p)?22:9);
-      case 0xb8:return this.fileResult(this.files.length(this.string(p)),2);
       case 0xc0:return this.fileResult(await this.files.rename(this.string(p),this.string(q)));
       case 0xbc:return this.fileResult(await this.files.remove(this.string(p)));
       case 0xc4:return this.fileResult(await this.files.mkdir(this.string(p)));
@@ -902,7 +1057,16 @@ export class MrpVM {
       case 0x1cc:md5Finish(c,p,q);return 0;
       case 0x1d8:this.redraw();return 0;
       case 0x1dc:this.point(s16(p),s16(q),r&65535,this.sdkTarget());return 0;
-      case 0x1e0:this.bitmap(p,s16(q),s16(r),s&65535,a(4)&65535,a(5)&65535,a(6)&65535,s16(a(7)),s16(a(8)),s16(a(9)),this.sdkTarget());return 0;
+      case 0x1e0:{
+        // The ARM SDK also passes linear sprite offsets in the column
+        // argument. Normalize one carried row only for a complete source
+        // strip that fits the following row. bitmap still checks RAM bounds.
+        const width=s&65535,stride=s16(a(9));
+        let x=s16(a(7)),y=s16(a(8));
+        if(stride>0 && y>=0 && x>=stride && x-stride+width<=stride){x-=stride;y++;}
+        this.bitmap(p,s16(q),s16(r),width,a(4)&65535,a(5)&65535,a(6)&65535,x,y,stride,this.sdkTarget());
+        return 0;
+      }
       case 0x1e4:this.transformBitmap(p,q,r&65535,s&65535,a(4),a(5)&65535);return 0;
       case 0x1e8:this.rectangle(s16(p),s16(q),s16(r),s16(s),rgb565(a(4),a(5),a(6)),this.sdkTarget());return 0;
       case 0x1ec:this.drawText(this.string(p,!!a(6)),s16(q),s16(r),rgb565(s,a(4),a(5)),this.sdkTarget());return 0;
@@ -917,7 +1081,7 @@ export class MrpVM {
           const address=c.u32(c.u32(this.table+0x1a0)),length=c.u32(c.u32(this.table+0x1a4));
           if(address&&length){const bytes=c.read(address,length).slice();pkg=bytes.length>=8&&new DataView(bytes.buffer).getUint32(4,true)===4?await readMrpRamResources(bytes):await readMrp(bytes,{verifyCrc:false});}
         }
-        const bytes=pkg.files.get(mrpPath(this.string(p)));if(!bytes)return 0;if(r===1)return 1;if(r!==0)throw new Error('MRP 未支持的资源读取模式：'+r);const ptr=this.allocate(bytes.length,true);if(!ptr)return 0;c.write(ptr,bytes);if(q)c.u32(q,bytes.length);return ptr;}
+        const bytes=pkg.files.get(mrpPath(this.string(p)));if(!bytes)return 0;if(r===1)return 1;if(r!==0)throw new Error('MRP 未支持的资源读取模式：'+r);const ptr=this.allocate(bytes.length,true);if(!ptr)return 0;this.heap.markResource(ptr);c.write(ptr,bytes);if(q)c.u32(q,bytes.length);return ptr;}
       case 0x1f8:{let n=0;while(n<65536&&c.u16(p+n))n+=2;if(n===65536)throw new Error('MRP Unicode 字符串超过限制');return n;}
       case 0x1fc:return this.rom?.register(p,q,r)??-1;
       case 0x200:{
@@ -952,3 +1116,6 @@ export class MrpVM {
     }
   }
 }
+
+// Capture the original handlers once so prototype-level wrappers are observed too.
+const sdkApi=MrpVM.prototype.api,sdkPoint=MrpVM.prototype.point,sdkCall=ArmCpu.prototype.call;

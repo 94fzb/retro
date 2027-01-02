@@ -1,45 +1,26 @@
 // SPDX-License-Identifier: MIT
-import {useRef,type SyntheticEvent} from 'react';
-import {textCaret} from '../../core/handset/text-input.js';
+import {useLayoutEffect,useRef,type SyntheticEvent} from 'react';
+import {createTextBridge,type TextBridgeOptions} from './text-bridge';
 
 type Field=HTMLInputElement|HTMLTextAreaElement;
-type Edit={value:string;caret:number};
-type Options={
-  onDraft?:(node:Field)=>void;
-  onEdit:(value:string,caret:number)=>void;
-  onCompositionChange?:(composing:boolean)=>void;
-};
 
-// Browser composition events, change and select may report the same edit
-// in different orders. Keep drafts local and publish each settled state once.
-export function useHandsetText({onDraft,onEdit,onCompositionChange}:Options){
-  const composing=useRef(false);
-  const last=useRef<Edit>({value:'',caret:0});
-  function reset(value='',caret?:number){
-    last.current={value,caret:textCaret(value,caret)};
-    if(composing.current)onCompositionChange?.(false);
-    composing.current=false;
-  }
-  function publish(node:Field){
-    if(node.readOnly||node.disabled)return;
-    onDraft?.(node);
-    if(composing.current)return;
-    const value=node.value,caret=node.selectionEnd??value.length;
-    if(value===last.current.value&&caret===last.current.caret)return;
-    last.current={value,caret};
-    onEdit(value,caret);
-  }
-  const change=(event:SyntheticEvent<Field>)=>publish(event.currentTarget);
+// Adapt React events without giving a rerender a new IME composition session.
+export function useHandsetText(options:TextBridgeOptions<Field>){
+  const latest=useRef(options);
+  useLayoutEffect(()=>{latest.current=options;});
+  const instance=useRef<ReturnType<typeof createTextBridge<Field>>|null>(null);
+  if(!instance.current)instance.current=createTextBridge<Field>({
+    onDraft:node=>latest.current.onDraft?.(node),
+    onEdit:(value,caret)=>latest.current.onEdit(value,caret),
+    onCompositionChange:active=>latest.current.onCompositionChange?.(active),
+  });
+  const bridge=instance.current;
+  const change=(event:SyntheticEvent<Field>)=>bridge.publish(event.currentTarget);
   const handlers={
     autoComplete:'off',autoCapitalize:'none',spellCheck:false,
     onChange:change,onSelect:change,
-    onCompositionStart(){composing.current=true;onCompositionChange?.(true);},
-    onCompositionEnd(event:SyntheticEvent<Field>){
-      if(!composing.current)return;
-      composing.current=false;
-      onCompositionChange?.(false);
-      publish(event.currentTarget);
-    },
+    onCompositionStart:bridge.start,
+    onCompositionEnd:(event:SyntheticEvent<Field>)=>bridge.end(event.currentTarget),
   };
-  return {handlers,composing,reset,publish};
+  return {handlers,bridge,reset:bridge.reset,publish:bridge.publish};
 }

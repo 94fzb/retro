@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "wasmSha256": "11494ea2a169eddfc9cab4a766cba3445b23b49aea7831b9057c1016349f8211",
-  "bytes": 41472,
+  "wasmSha256": "16bacea457919931ad029325bec67bb7822f06921128be4bb3acb31973cfd558",
+  "bytes": 57594,
   "target": "wasm32-unknown-unknown",
   "cargo": "cargo 1.90.0 (840b83a10 2025-07-30)",
-  "rustflags": "-C link-arg=--max-memory=67108864",
+  "rustflags": "-C link-arg=--max-memory=83886080",
   "command": [
     "cargo",
     "build",
@@ -17,7 +17,13 @@
     "native/mrp-arm/Cargo.toml": "a07c409e0fb712f2121b307c03859a63bfde87c139c4499744f994bd5ee43c75",
     "native/mrp-arm/Cargo.lock": "75de022397dc84f04e2ec3b360ae1975c6026e3523ad436648c3fef4ec8ef574",
     "native/mrp-arm/rust-toolchain.toml": "ccffa35644e680f8f6db9451a12eb61ba5273d1deed2250ede13edaf37a6c98d",
-    "native/mrp-arm/src/lib.rs": "3160279e955b6122cf1342cd47d7a619159691bbaf6f7469cf8b8829da77274d",
-    "tools/build-mrp-core.ts": "90b43104c0ae23a5f3c295ef9ec3845697daec6672c748c265ecb7dfe8259632"
+    "native/mrp-arm/src/a32.rs": "7cdddd1878fa1f6f275e4d44818800e0f6365ba6a9608eee5cfd47798a32ee54",
+    "native/mrp-arm/src/arithmetic.rs": "49fbdad10f19ae40eedda54ed186a190e6545368bac44061880185f8bc9102aa",
+    "native/mrp-arm/src/lib.rs": "664d387987f5e91120a5977770fbc0410ecc9cd767ecc9b7b0e90551b13d9cdf",
+    "native/mrp-arm/src/services.rs": "814b5286a51d8352a1edf4f4da351fac23c186ad02c96253d19b98edac853b8d",
+    "native/mrp-arm/src/thumb.rs": "32499b4b9a97e50c666c4eaebcdd31948f13090480f97b92058c45496f4d71c4",
+    "native/mrp-arm/src/views.rs": "4acddab970aced79ca5007e6f9c69067b9466ad939494e840eabe76b86dd9e82",
+    "tools/build-arm-core.ts": "0bc013966dd3f2f91f83c1449874f6ccd303be4caeaa96b3e49aa2b4ba11618e",
+    "tools/build-mrp-core.ts": "f41af88575981c887e8031cde8073c2c15c3c315ae73e61ac8658810e61e00bd"
   }
 }

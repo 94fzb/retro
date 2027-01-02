@@ -47,6 +47,11 @@ export function installUtilities(vm: VM) {
   for(const c of [S,B])N(c,'getChars','(II[CI)V',(s,[start,end,a,off])=>{const v=str(s);vm.nonnull(a);if(start<0||end<start||end>v.length||off<0||off+end-start>a.data.length)vm.raise('java/lang/IndexOutOfBoundsException');for(let i=start;i<end;i++)a.data[off+i-start]=v.charCodeAt(i);});
   N('java/util/Vector','trimToSize','()V',()=>{}); // JS arrays have no observable capacity.
   N('java/util/Stack','empty','()Z',s=>s.data.length?0:1);
+  N('java/util/Date','toString','()Ljava/lang/String;',s=>{
+    const date=new Date(s.time);
+    const [day,month,dd,year,time,zone]=date.toString().split(' ');
+    return [day,month,dd,time,zone==='GMT+0000'?'GMT':zone,year].join(' ');
+  });
   N('java/util/Date','setTime','(J)V',(s,[v])=>{s.time=Number(v);});
   const T='java/util/TimeZone',K='java/util/Calendar';C(T);C(K);
   const zone=(name: string)=>{name=str(name);let offset=0;const match=/^GMT([+-])(\d{1,2})(?::?(\d{2}))?$/.exec(name);if(match&&+match[2]<24&&+(match[3]||0)<60)offset=(match[1]==='-'?-1:1)*(+match[2]*60+ +(match[3]||0));return {...O(T),name,offset};};

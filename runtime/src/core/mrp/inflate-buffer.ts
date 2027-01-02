@@ -11,14 +11,18 @@ export class MrpInflateBuffer {
 
   static identify(heap:Heap, destination:number, compressed:number, data:Uint8Array) {
     const size=data.length+workspace;
-    const base=destination+compressed-size;
+    // Some loaders round the input offset down to a word boundary.
+    const offset=size-compressed;
+    const exact=destination-offset;
+    const base=heap.guestSize(exact)===size?exact:destination-(offset-offset%4);
+    if(heap.guestSize(base)!==size)return;
     const keep=Math.ceil(data.length/8)*8;
     if(!keep||compressed>size-4||heap.allocations.get(base)!==keep+workspace||
        heap.hostAllocations.has(base)||heap.cpu.u32(base)!==size-4)return;
     return new MrpInflateBuffer(base,keep,data);
   }
 
-  split(heap:Heap,address:number,length:number|undefined) {
+  matchesTail(heap:Heap,address:number,length:number|undefined) {
     const {base,keep,data}=this;
     if(address!==base+keep||length!==data.length+workspace-keep||
        heap.allocations.get(base)!==keep+workspace||heap.hostAllocations.has(base)||
@@ -27,8 +31,6 @@ export class MrpInflateBuffer {
     // lengths, addresses or an unverified gzip trailer alone.
     const payload=heap.cpu.read(base,data.length);
     for(let i=0;i<data.length;i++)if(payload[i]!==data[i])return false;
-    heap.allocations.set(base,keep);
-    heap.allocations.set(address,workspace);
     return true;
   }
 }

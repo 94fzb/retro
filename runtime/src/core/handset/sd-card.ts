@@ -5,40 +5,49 @@ import type {HandsetSd} from './devices';
 export const legacyCardBytes = 16 * 1024 * 1024;
 export const rm303CardBytes = 256 * 1024 * 1024;
 const sectorSize = 512;
+/** Both the SD controller and FatFs operate on byte ranges. A sparse card
+ * can return a read-only snapshot instead of a view into a flat array. */
+export type CardStorage=Pick<Uint8Array,'length'|'byteLength'|'subarray'|'set'>;
 export function createCardImage(image = new Uint8Array(legacyCardBytes)) {
+  formatCard(image);
+  return image;
+}
+
+export function formatCard(image:CardStorage) {
   const large = image.length === rm303CardBytes;
   if (!large && image.length !== legacyCardBytes) throw new RangeError("不支持的存储卡容量");
   const sectors = image.length / sectorSize;
   const fatSectors = large ? 128 : 64;
-  const boot = new DataView(image.buffer), text = new TextEncoder();
-  image.set([0xeb, 0x3c, 0x90]);
-  image.set(text.encode('MSDOS5.0'), 3);
+  const sector=new Uint8Array(sectorSize);
+  const boot = new DataView(sector.buffer), text = new TextEncoder();
+  sector.set([0xeb, 0x3c, 0x90]);
+  sector.set(text.encode('MSDOS5.0'), 3);
   boot.setUint16(11, sectorSize, true);
-  image[13] = large ? 16 : 2;
+  sector[13] = large ? 16 : 2;
   boot.setUint16(14, 1, true);
-  image[16] = 2;
+  sector[16] = 2;
   boot.setUint16(17, 512, true);
   if (large) boot.setUint32(32, sectors, true);
   else boot.setUint16(19, sectors, true);
-  image[21] = 0xf8;
+  sector[21] = 0xf8;
   boot.setUint16(22, fatSectors, true);
   boot.setUint16(24, 32, true);
   boot.setUint16(26, 16, true);
-  image[36] = 0x80;
-  image[38] = 0x29;
+  sector[36] = 0x80;
+  sector[38] = 0x29;
   boot.setUint32(39, 0x52455452, true);
-  image.set(text.encode('NO NAME    FAT16   '), 43);
-  image.set([0x55, 0xaa], 510);
+  sector.set(text.encode('NO NAME    FAT16   '), 43);
+  sector.set([0x55, 0xaa], 510);
+  image.set(sector);
   for (const first of [1, 1 + fatSectors]) image.set([0xf8, 0xff, 0xff, 0xff], first * sectorSize);
-  return image;
 }
 
 // Controllers translate response words (most significant first) and FIFO
 // widths. Card state and sector semantics are shared by both chipsets.
-export function createSdCard(image = createCardImage(), changed: (offset: number, length: number) => void = () => {}): HandsetSd {
-  if (!(image instanceof Uint8Array) || ![legacyCardBytes, rm303CardBytes].includes(image.length)) throw new RangeError('虚拟 SD 卡需要 16 或 256 MiB 镜像');
+export function createSdCard(image:CardStorage = createCardImage(), changed: (offset: number, length: number) => void = () => {}): HandsetSd {
+  if (![legacyCardBytes, rm303CardBytes].includes(image.length)||image.byteLength!==image.length) throw new RangeError('虚拟 SD 卡需要 16 或 256 MiB 镜像');
   let state = 0, app = false, cursor = 0, remaining = 0, writing = false;
-  let source: Uint8Array = image;
+  let source: CardStorage = image,sector:Uint8Array|undefined;
   const writeBlock = new Uint8Array(sectorSize);
   const rca = 1 << 16;
   const status = () => (state << 9) | (state === 7 ? 0 : 0x100);
@@ -48,7 +57,8 @@ export function createSdCard(image = createCardImage(), changed: (offset: number
   const csd=[0x00260032,0x5b590000|(sizeField>>>2),
     (((sizeField&3)<<30)|(multiplier<<15))>>>0,0x0a4000ff];
   const cid = [0x03525453, 0x44303136, 0x10000000, 0x0101a1ff];
-  function begin(bytes: Uint8Array, start: number, count: number, write: boolean) {
+  function begin(bytes: CardStorage, start: number, count: number, write: boolean) {
+    sector=undefined;
     source = bytes; cursor = start; remaining = count; writing = write;
     state = write ? 6 : 5;
   }
@@ -96,7 +106,10 @@ export function createSdCard(image = createCardImage(), changed: (offset: number
           image.set(writeBlock, cursor + 1 - sectorSize);
           changed(cursor + 1 - sectorSize, sectorSize);
         }
-      } else data |= source[cursor] << (8 * i);
+      } else {
+        if(!sector||cursor%sectorSize===0)sector=source.subarray(cursor,Math.min(cursor+sectorSize,source.length));
+        data |= sector[cursor%sectorSize] << (8 * i);
+      }
     }
     remaining -= width;
     if (!remaining) state = 4;

@@ -20,10 +20,10 @@ export function textArguments(cpu: ArmCpu) {
 // Layout uses handset cells, not browser font advances. Clip each run to
 // the requested rectangle before recording it for sharp text replay.
 export function layoutText(text:string,x:number,y:number,rect:Rect,wrap:boolean,target:DrawTarget,
-    draw:(line:string,x:number,y:number,clip:Rect)=>void) {
+    draw:(line:string,x:number,y:number,clip:Rect)=>void,metrics:Parameters<typeof mrpGlyphWidth>[1]=mrpGlyphs) {
   const clip=intersectRect(rect,lcdBounds(target));
   if (!clip.width||!clip.height) return 0;
-  const lineHeight=mrpGlyphs.ChineseHigh;
+  const lineHeight=metrics.ChineseHigh;
   const right=rect.x+rect.width,bottom=rect.y+rect.height;
   let px=x,py=y,start=0,advance=0,first=text.length;
   const flush=(end:number)=>{
@@ -42,7 +42,7 @@ export function layoutText(text:string,x:number,y:number,rect:Rect,wrap:boolean,
       px=rect.x;py+=lineHeight;start=i+1;
       continue;
     }
-    const width=mrpGlyphWidth(code);
+    const width=mrpGlyphWidth(code,metrics);
     if(wrap&&px+advance+width>right){
       flush(i);
       if(width>rect.width)return Math.min(first,i);

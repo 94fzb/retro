@@ -1,4 +1,7 @@
 export type HttpBridgeOption = string | {url: string; protocol: 'zrlog-json'} | null;
+/** A status is an upstream response, even for a 403. A rejected bridge
+ * request has no upstream status. Never include guest URLs or credentials. */
+export type HttpResult={status:number;bytes:number}|{error:'blocked'|'unreachable'|'failed'};
 
 /** Resolve on the page before passing the descriptor to a Worker. */
 export function resolveHttpBridge(bridge: HttpBridgeOption): HttpBridgeOption {

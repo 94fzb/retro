@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Independently implemented, bounded MR bytecode bridge. The deployed format
 // uses Lua 5.0 instruction semantics with a short MRP header and int32 numbers.
+import {mrScriptHeader} from './entry.js';
 export const binaryString=(bytes: Uint8Array)=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return s;};
 export const binaryBytes=(s: string)=>Uint8Array.from(s,c=>c.charCodeAt(0));
 const fail=(message: string): never=>{throw new Error('MRP 脚本：'+message);};
@@ -14,9 +15,9 @@ export interface ScriptContext {
   call(fn: any, args: any[]): Promise<any[]>;
 }
 export function readMrScript(bytes: Uint8Array<ArrayBuffer>){
-  const legacy=[27,77,82,80,80,1,4,4,4,6,8,9,9,4,118,94,223,1].every((b,i)=>bytes[i]===b);
-  if(bytes.length>2*1024*1024||!legacy&&binaryString(bytes.subarray(0,6))!=='\x1bMRP\x80\x01')fail('尚未支持此 Lua/MR 格式');
-  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);let p=legacy?18:6,total=0;
+  let p=mrScriptHeader(bytes),total=0;
+  if(!p)fail('尚未支持此 Lua/MR 格式');
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   const take=(n: number)=>{if(n<0||p>bytes.length-n)fail('字节码截断');const start=p;p+=n;return start;};
   const byte=()=>bytes[take(1)],word=()=>view.getUint32(take(4),true);
   const count=()=>{const n=word();total+=n;if(total>200000)fail('字节码项目超过上限');return n;};
@@ -38,11 +39,12 @@ const nil=(v: any)=>v===undefined?null:v;
 export class MrScript {
   declare globals: Map<any, any>;
   declare tableEntries: number;
+  inputLimit=100000;
 
   constructor(globals={}){this.globals=new Map(Object.entries(globals));this.tableEntries=0;}
   put(t: any,k: any,v: any){if(!(t instanceof Map)||k==null)fail('表或表键无效');if(!t.has(k)&&++this.tableEntries>200000)fail('表项目超过上限');t.set(k,v);}
   async run(proto: unknown,args: any[]=[]){return this.call({proto,up:[]},args,{left:100000,depth:0});}
-  async event(name: string,args: any[]=[]){const fn=this.globals.get(name);if(fn===undefined)return [];return this.call(fn,args,{left:100000,depth:0});}
+  async event(name: string,args: any[]=[]){const fn=this.globals.get(name);if(fn===undefined)return [];return this.call(fn,args,{left:name==='dealevent'?this.inputLimit:100000,depth:0});}
   async call(fn: any,args: any[],work: {left:number;depth:number}): Promise<any[]> {
     if(--work.left<0||work.depth>=64)fail('执行预算耗尽');
     if(typeof fn==='function'){const result=await fn.call({put:(t: any,k: any,v: any)=>this.put(t,k,v),call:(value: any,params: any)=>this.call(value,params,work),spend:(n: number)=>{work.left-=n;if(work.left<0)fail('执行预算耗尽');}},...args);return Array.isArray(result)?result:[nil(result)];}
@@ -76,7 +78,7 @@ export class MrScript {
         case 12:case 13:case 14:case 15:case 16:{const x=rk(b),y=rk(c);if(typeof x!=='number'||typeof y!=='number')fail('算术操作数无效');if(op===15&&!y)fail('除零');set(a,(op===12?x+y:op===13?x-y:op===14?Math.imul(x,y):op===15?Math.trunc(x/y):x**y)|0);break;}
         case 17:set(a,-get(b)|0);break;
         case 18:set(a,!truth(get(b)));break;
-        case 19:{let value='';for(let i=b;i<=c;i++){const v=get(i);if(typeof v!=='number'&&typeof v!=='string')fail('无法连接此值');value+=v;if(value.length>4*1024*1024)fail('字符串超过上限');}set(a,value);break;}
+        case 19:{let value='';for(let i=b;i<=c;i++){const item=get(i),v=item instanceof Uint8Array?binaryString(item):item;if(typeof v!=='number'&&typeof v!=='string')fail('无法连接此值');value+=v;if(value.length>4*1024*1024)fail('字符串超过上限');}set(a,value);break;}
         case 20:pc+=sbx;break;
         case 21:case 22:case 23:if((op===21?rk(b)===rk(c):op===22?rk(b)<rk(c):rk(b)<=rk(c))!==!!a)pc++;break;
         case 24:if(truth(get(b))===!!c)set(a,get(b));else pc++;break;
@@ -93,6 +95,11 @@ export class MrScript {
         case 31:case 32:{const t=table(get(a)),n=op===31?bx%32+1:top-a-1,start=bx-bx%32;for(let i=1;i<=n;i++)put(t,start+i,get(a+i));break;}
         case 33:for(let i=a;i<f.stack;i++)R[i]={value:R[i].value};break;
         case 34:{const child=f.children[bx];if(!child)fail('函数索引越界');const refs=[];for(let i=0;i<child.nups;i++){const ins=f.code[pc++],kind=ins&63,index=ins>>>15&511;if(kind===0)refs.push(cell(index));else if(kind===4&&up[index])refs.push(up[index]);else fail('闭包绑定无效');}set(a,{proto:child,up:refs});break;}
+        case 35:case 36:case 37:case 38:{
+          const x=rk(b),y=op===35?0:rk(c);
+          if(typeof x!=="number"||typeof y!=="number")fail("位运算操作数无效");
+          set(a,op===35?~x:op===36?x&y:op===37?x|y:x^y);break;
+        }
         default:fail('尚未实现字节码指令 '+op);
       }
       if(pc<0||pc>f.code.length)fail('跳转越界');

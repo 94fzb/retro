@@ -1,4 +1,6 @@
 import {JavaThrow} from './vm.js';
+import type {HandsetBattery} from '../handset/devices.js';
+import {handsetMemory} from '../handset/memory.js';
 import type {NativeMethod} from './vm.js';
 import type {VM} from './vm.js';
 import simProfile from '../handset/sim-profile.json' with {type: 'json'};
@@ -43,7 +45,12 @@ export function installLibrary(vm: VM) {
   N('java/lang/Class','getName','()Ljava/lang/String;',s=>s.name.replaceAll('/','.'));
   C('java/lang/ClassNotFoundException','java/lang/Exception');
   N('java/lang/Class','forName','(Ljava/lang/String;)Ljava/lang/Class;',(_,[v])=>{
-    const name=str(v).replaceAll('.','/');if(!name.startsWith('[')&&!vm.classes.has(name)&&!vm.jar.files.has(name+'.class'))vm.raise('java/lang/ClassNotFoundException',str(v));
+    const name=str(v).replaceAll('.','/');
+    // Reflection probes select handset-specific key maps (e.g. UC Browser).
+    // Direct Samsung calls can use the shims without advertising a Samsung phone.
+    if(name.startsWith('com/samsung/util/') && !vm.jar.files.has(name+'.class'))
+      vm.raise('java/lang/ClassNotFoundException',str(v));
+    if(!name.startsWith('[')&&!vm.classes.has(name)&&!vm.jar.files.has(name+'.class'))vm.raise('java/lang/ClassNotFoundException',str(v));
     const cls=vm.getClass(name);if(!cls.initialized)return(function*(){yield {initialize:name};return vm.classObject(name);})();
     return vm.classObject(name);
   },true);
@@ -56,7 +63,7 @@ export function installLibrary(vm: VM) {
   })());
   N('java/lang/Class','getResourceAsStream','(Ljava/lang/String;)Ljava/io/InputStream;',(s,[v])=>{
     const path=str(v),prefix=s.name.slice(0,s.name.lastIndexOf('/')+1);
-    const name=path.startsWith('/')?path.slice(1):prefix+path;
+    const name=(path.startsWith('/')?path:prefix+path).replace(/^\/+/, '');
     // Some localized suites use different case for a locale key and its resource.
     const data=vm.jar.files.get(name)??(/^[a-z]{2}-[A-Z]{2}$/.test(name)?vm.jar.files.get(name.toLowerCase()):undefined);
     return data?{...O('java/io/ByteArrayInputStream'),data:Array.from(data),pos:0}:null;
@@ -71,9 +78,18 @@ export function installLibrary(vm: VM) {
     vm.host.exited?.({status,reason,location});
   };
   N('java/lang/System','exit','(I)V',(_,[status],thread)=>vm.exit(status,'System.exit',thread),true);
-  N('java/lang/System','getProperty','(Ljava/lang/String;)Ljava/lang/String;',(_,[v])=>(({'microedition.platform':vm.platform||'RetroSoftware','microedition.encoding':'UTF-8','microedition.configuration':'CLDC-1.1','microedition.profiles':'MIDP-2.0','microedition.locale':'zh-CN','microedition.io.file.FileConnection.version':vm.openFile?'1.0':null,'fileconn.dir.memorycard':vm.openFile?'file:///MemoryCard/':null,...vm.fileProperties,
-    'com.nokia.mid.imsi':simProfile.imsi,'phone.imsi':simProfile.imsi,'retro.sim.operatorName':simProfile.operatorName,
-    'file.separator':'/','supports.mixing':'false','supports.audio.capture':'false','supports.video.capture':'false','supports.recording':'false'} as Record<string,string|null>)[str(v)]??null),true);
+  N('java/lang/System','getProperty','(Ljava/lang/String;)Ljava/lang/String;',(_,[v])=>{
+    const key=str(v);
+    // Java ME on Symbian OS, §3.2.6 (p. 122): Nokia exposes a percentage.
+    if(key==='com.nokia.mid.batterylevel'){
+      const battery: HandsetBattery | undefined=vm.host.battery;
+      const level=battery?.read().level;
+      return level!==undefined && level>=0 && level<=1 ? String(Math.round(level*100)) : null;
+    }
+    return ({'microedition.platform':vm.platform||'RetroSoftware','microedition.encoding':'UTF-8','microedition.configuration':'CLDC-1.1','microedition.profiles':'MIDP-2.0','microedition.locale':'zh-CN','microedition.io.file.FileConnection.version':vm.openFile?'1.0':null,'fileconn.dir.memorycard':vm.openFile?'file:///MemoryCard/':null,...vm.fileProperties,
+      'com.nokia.mid.imsi':simProfile.imsi,'phone.imsi':simProfile.imsi,'retro.sim.operatorName':simProfile.operatorName,
+      'file.separator':'/','supports.mixing':'false','supports.audio.capture':'false','supports.video.capture':'false','supports.recording':'false'} as Record<string,string|null>)[key]??null;
+  },true);
   N('java/lang/System','arraycopy','(Ljava/lang/Object;ILjava/lang/Object;II)V',(_,[a,from,b,to,len])=>{
     vm.nonnull(a);vm.nonnull(b);
     if(!a.data||!b.data)vm.raise('java/lang/ArrayStoreException');
@@ -157,7 +173,9 @@ export function installLibrary(vm: VM) {
     N(cls,'byteValue','()B',s=>(s.value<<24)>>24);N(cls,'shortValue','()S',s=>(s.value<<16)>>16);N(cls,'intValue','()I',s=>s.value);N(cls,'toString','()Ljava/lang/String;',s=>String(s.value));N(cls,'hashCode','()I',s=>s.value);N(cls,'equals','(Ljava/lang/Object;)Z',(s,[v])=>v?.className===cls&&v.value===s.value?1:0);
   }
   N('java/lang/Runtime','getRuntime','()Ljava/lang/Runtime;',()=>O('java/lang/Runtime'),true);
-  N('java/lang/Runtime','totalMemory','()J',()=>256n*1024n*1024n);N('java/lang/Runtime','freeMemory','()J',()=>BigInt(Math.max(0,256*1024*1024-vm.allocated)));N('java/lang/Runtime','gc','()V',()=>{});
+  N('java/lang/Runtime','totalMemory','()J',()=>BigInt(handsetMemory.javaAllocationBudget));
+  N('java/lang/Runtime','freeMemory','()J',()=>BigInt(Math.max(0,handsetMemory.javaAllocationBudget-vm.allocated)));
+  N('java/lang/Runtime','gc','()V',()=>{});
   C('java/util/Date');N('java/util/Date','<init>','()V',s=>{s.time=vm.clock;});N('java/util/Date','<init>','(J)V',(s,[time])=>{s.time=Number(time);});N('java/util/Date','getTime','()J',s=>BigInt(Math.trunc(s.time)));
   for(const [name,fn] of Object.entries<(a:number,b:number)=>number>({abs:Math.abs,min:Math.min,max:Math.max}))for(const type of ['I','F','D'])N('java/lang/Math',name,`(${type}${name==='abs'?'':type})${type}`,(_,a)=>{const v=fn(number(a[0]),number(a[1]));return type==='D'?D(v):type==='I'?v|0:Math.fround(v);},true);
   for(const name of ['sin','cos','tan','sqrt','floor','ceil'] as const)N('java/lang/Math',name,'(D)D',(_,[v])=>D(Math[name](number(v))),true);

@@ -1,7 +1,7 @@
 // Generic CJK fallback can select Japanese glyphs, especially in workers.
 const scFonts = '"Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "Source Han Sans SC"';
 export const browserFontFamily = scFonts + ', sans-serif';
-const monoFontFamily = '"Noto Sans Mono CJK SC", Menlo, Consolas, ' + scFonts + ', monospace';
+export const monoFontFamily = '"Noto Sans Mono CJK SC", Menlo, Consolas, ' + scFonts + ', monospace';
 
 export function canvasFont(size:number,family:string,style=0){
   return (style&2?'italic ':'')+(style&1?'bold ':'')+size+'px '+family;
@@ -35,9 +35,9 @@ export function drawHandsetText(
 }
 
 // Workers lack the document language that selects system fallback glyphs on the page.
-export function createTextCanvas(width:number,height:number,language:string) {
+export function createTextCanvas(width:number,height:number,language:string,options?:CanvasRenderingContext2DSettings) {
   const canvas=new OffscreenCanvas(width,height);
-  const context=canvas.getContext('2d');
+  const context=canvas.getContext('2d',options);
   if(context && 'lang' in context)context.lang=language;
   return canvas;
 }

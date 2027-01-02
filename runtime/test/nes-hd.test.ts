@@ -4,10 +4,68 @@ import {createHash} from 'node:crypto';
 import {NesMachine} from '../src/core/nes/machine';
 import {NesTileTrace, nesTileRgba} from '../src/core/nes/tiles';
 import {HdImagePack} from '../src/platform/hd-image-pack';
+import {NesRenderer} from '../src/platform/nes-renderer';
 import Tile from '../src/vendor/jsnes/tile';
 import {makeNesFixture} from './nes-fixture';
 
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+test('4x NES compositing keeps mirrored pixels, alpha, native changes and only the latest late frame',async t=>{
+  const atlas=new Uint8ClampedArray(32*32*4);
+  for(let y=0;y<4;y++)for(let x=0;x<4;x++){
+    atlas.set([x+1,y+1,42,255],4*(y*32+x));
+  }
+  atlas.set([210,80,100,128],4*8);
+  let image:ImageData,draws=0,serial=0;
+  const callbacks=new Map<number,FrameRequestCallback>();
+  const original={document:globalThis.document,requestAnimationFrame:globalThis.requestAnimationFrame,cancelAnimationFrame:globalThis.cancelAnimationFrame};
+  Object.assign(globalThis,{
+    document:{createElement:()=>({getContext:()=>({drawImage(){},getImageData:()=>({data:atlas})})})},
+    requestAnimationFrame:(cb:FrameRequestCallback)=>{callbacks.set(++serial,cb);return serial;},
+    cancelAnimationFrame:(id:number)=>callbacks.delete(id),
+  });
+  t.after(()=>Object.assign(globalThis,original));
+  const canvas={getContext:()=>({
+    createImageData:(width:number,height:number)=>({width,height,data:new Uint8ClampedArray(width*height*4)}),
+    putImageData:(data:ImageData)=>{image=data;draws++;},
+  })} as unknown as HTMLCanvasElement;
+  const renderer=new NesRenderer({canvas,imageMode:'hd',imagePack:{
+    async nesAtlases(){return [{source:{width:32,height:32} as ImageBitmap,keys:['tile'],factor:4}];},
+    dispose(){},
+  }},()=>{});
+  await Promise.resolve();
+  function paint(red:number,flip:number,late=false){
+    const rgba=new Uint8ClampedArray(256*240*4),tiles=new Uint32Array(256*240);
+    for(let i=0;i<4;i++)rgba.set([red,20,40,255],4*i);
+    tiles.set([256|flip,257,258,0]);
+    renderer.frame(rgba,tiles,late?performance.timeOrigin+performance.now()-100:undefined);
+  }
+  const pixel=(x:number)=>[...image.data.slice(x*4,x*4+4)];
+  for(const flip of [0,64,128,192]){
+    paint(10,flip);
+    assert.deepEqual(pixel(0),[flip&64?4:1,flip&128?4:1,42,255]);
+    assert.deepEqual(pixel(4),[10,20,40,255]);
+    assert.deepEqual(pixel(8),[110,50,70,255]);
+    assert.deepEqual(pixel(12),[10,20,40,255]);
+  }
+  paint(30,192,true);paint(50,192,true);
+  assert.equal(draws,4);
+  assert.equal(callbacks.size,1);
+  callbacks.values().next().value!(0);
+  assert.equal(draws,5);
+  assert.deepEqual(pixel(4),[50,20,40,255]);
+  assert.deepEqual(pixel(8),[130,50,70,255]);
+  paint(60,0,true);renderer.flush();
+  assert.equal(pixel(4)[0],60);
+  paint(70,0,true);paint(80,0);
+  assert.equal(callbacks.size,0);
+  assert.equal(pixel(4)[0],80);
+  paint(90,0,true);renderer.frame(new Uint8ClampedArray(256*240*4));
+  assert.equal(callbacks.size,0);
+  assert.equal(image.width,256);
+  paint(100,0,true);renderer.dispose();
+  assert.equal(callbacks.size,0);
+});
 
 test('native video, PCM, battery and legacy snapshots stay independent of HD', () => {
   const rom=makeNesFixture(), a=new NesMachine(rom), b=new NesMachine(rom);

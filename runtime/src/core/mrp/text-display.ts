@@ -1,32 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Retain drawing calls and confirmed native glyphs without changing guest RGB565 memory.
 import {mrpFont} from '../handset/font.js';
-import {argbFrom565} from '../handset/raster.js';
-// Build packed values through an RGBA byte view so the host byte order
-// never changes the displayed colour. Small patches use the scalar path.
-let palette:Uint32Array<ArrayBuffer>|undefined;
-export function rgb565Rgba(pixels: Uint8Array<ArrayBuffer>,littleEndian=true){
-  const rgba=new Uint8ClampedArray(pixels.length*2);
-  if(pixels.length>=2048 && pixels.length%2===0){
-    if(!palette){
-      palette=new Uint32Array(65536);
-      const bytes=new Uint8ClampedArray(palette.buffer);
-      for(let i=0;i<65536;i++)writeRgb565(bytes,i*4,i);
-    }
-    const out=new Uint32Array(rgba.buffer);
-    for(let i=0,j=0;i<pixels.length;i+=2,j++){
-      out[j]=palette[littleEndian?pixels[i]|pixels[i+1]<<8:pixels[i]<<8|pixels[i+1]];
-    }
-    return rgba;
-  }
-  for(let i=0,j=0;i<pixels.length;i+=2,j+=4)
-    writeRgb565(rgba,j,littleEndian?pixels[i]|pixels[i+1]<<8:pixels[i]<<8|pixels[i+1]);
-  return rgba;
-}
-export function writeRgb565(rgba: Uint8ClampedArray<ArrayBuffer>,p: number,color: number){
-  const pixel=argbFrom565(color);
-  rgba[p]=(pixel>>>16)&255;rgba[p+1]=(pixel>>>8)&255;rgba[p+2]=pixel&255;rgba[p+3]=255;
-}
+import {rgb565Rgba} from '../handset/raster.js';
+export {rgb565Rgba,writeRgb565} from '../handset/raster.js';
 export const rgb565Css=(color: number)=>'#'+Array.from(rgb565Rgba(Uint8Array.of(color&255,color>>8)).subarray(0,3),v=>v.toString(16).padStart(2,'0')).join('');
 const recordBytes=(r: any)=>r.background.byteLength+r.rect[2]*r.rect[3]+(r.rgba?.byteLength||0)+(r.text?.length||0)*2+(r.advances?.byteLength||0);
 const intersects=(a: any,b: number[])=>a[0]<b[0]+b[2]&&b[0]<a[0]+a[2]&&a[1]<b[1]+b[3]&&b[1]<a[1]+a[3];
@@ -73,7 +49,7 @@ export class MrpDisplayList {
     // Preserve unrelated writes and their invalidation, including identical
     // stores. Only this proven glyph is treated as a known transparent draw.
     for(let yy=0;yy<height;yy++)dirty.fill(0,(y+yy)*this.width+x,(y+yy)*this.width+x+width);
-    const record=this.prepare({kind:'text',source:'glyph',text,x,y,color:rgb565Css(color),font:mrpFont(),ascent},x,y,width,height,before);
+    const record=this.prepare({kind:'text',source:'glyph',text,x,y,color:rgb565Css(color),font:mrpFont(height),ascent},x,y,width,height,before);
     this.commit(record);
   }
   sync(){

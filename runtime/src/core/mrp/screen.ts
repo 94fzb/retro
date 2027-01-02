@@ -1,3 +1,4 @@
+import {FrameSizeProbe} from '../handset/frame-size';
 import {phoneResolutions} from '../../platform/handset/settings';
 import type {readMrp} from './package';
 import {readSplitPak, type SplitPak} from './split-pak';
@@ -12,7 +13,7 @@ export function mrpScreen(pkg: ScreenMetadata, archive?: SplitPak | null) {
   if (archive === undefined && pkg.packageFilename && pkg.duplicates)
     archive = readSplitPak(pkg.packageFilename, pkg.files, pkg.duplicates);
   const size = archive?.formSize;
-  if (size && supported(size.width, size.height)) return {...size, source: '包内界面布局'};
+  if (size && (supported(size.width, size.height) || (size.width===220 && size.height===176))) return {...size, source: '包内界面布局'};
   const cover = pkg.files.get('cover.png');
   if (!cover || cover.length < 24) return;
   const view = new DataView(cover.buffer, cover.byteOffset, cover.byteLength);
@@ -32,37 +33,134 @@ export function mrpScreen(pkg: ScreenMetadata, archive?: SplitPak | null) {
 // original allocation, and permit one return to the original device size.
 export class MrpScreenProbe {
   private cleared = 0;
-  private matches = 0;
-  private candidate = '';
-  private reduced = false;
-  private done = false;
+  private emptyUpdates = 0;
+  centeredOrigin = false;
+  private centered = 0;
+  private bottomRight = 0;
+  private innerFill = 0;
+  private repeatedFill = false;
+  private fillWidth = 0;
+  private fillHeight = 0;
 
-  constructor(readonly width: number, readonly height: number) {}
+  // Only origin-aligned LCD fills can describe the whole submitted surface.
+  fill(x:number,y:number,w:number,h:number){
+    if(x || y || w<=0 || h<=0)return;
+    if(w<this.width && h<this.height){
+      this.repeatedFill=this.innerFill===w*65536+h;
+      this.innerFill=w*65536+h;
+    }
+    if(w*h>this.fillWidth*this.fillHeight){
+      this.fillWidth=w;
+      this.fillHeight=h;
+    }
+  }
+  // A device-sized clear alone is ambiguous. Require a second layout
+  // signal in the submitted rectangle on each of three presentations.
+  bitmap(x:number,y:number,w:number,h:number){
+    // A zero-sized LCD descriptor can leave the origin at the center
+    // of the screen. Only translate a full, exactly centered background
+    // after repeated empty updates and a physical clear in this frame.
+    if(this.emptyUpdates>=3 && this.fillWidth===this.width && this.fillHeight===this.height &&
+        w===this.width && h>=this.height && supported(w,h) && 2*x===-w && 2*y===-h)
+      this.centeredOrigin=true;
+    if(x<0 || y<0 || w<=0 || h<=0)return;
+    if(w>=64 && h>=64)this.centered=(2*x+w)*65536+2*y+h;
+    if(x>0 && y>0 && x+w<this.width && y+h<this.height)
+      this.bottomRight=Math.max(this.bottomRight,(x+w)*65536+y+h);
+  }
+  private readonly frames:FrameSizeProbe;
 
-  clear(bytes: number) { this.cleared = bytes; }
+  constructor(readonly width:number,readonly height:number){
+    this.frames=new FrameSizeProbe(width,height,(w,h)=>w<width && h<height && supported(w,h));
+  }
 
-  present(x: number, y: number, width: number, height: number) {
-    const cleared = this.cleared;
-    this.cleared = 0;
-    const key = width + 'x' + height;
-    if (this.done || x !== 0 || y !== 0 || !supported(width, height) ||
-        (this.reduced ? width !== this.width || height !== this.height :
-          width >= this.width || height >= this.height)) {
-      this.matches = 0;
+  clear(bytes:number){this.cleared=bytes;}
+
+  // A script may paint only once. Require its origin fill AND update
+  // rectangle to agree. Script drawing continues to use the device pitch.
+  scriptFrame(x:number,y:number,w:number,h:number){
+    const matches=!x && !y && w===this.fillWidth && h===this.fillHeight && !this.cleared;
+    this.fillWidth=this.fillHeight=this.innerFill=this.centered=this.bottomRight=this.cleared=0;
+    this.repeatedFill=false;
+    if(matches && this.frames.accepts(w,h))return this.frames.present(w,h,true);
+  }
+
+  present(x:number,y:number,width:number,height:number,records?:readonly {kind:string;rect:number[]}[]){
+    this.centeredOrigin=false;
+    this.emptyUpdates=!x && !y && !width && !height?Math.min(3,this.emptyUpdates+1):0;
+    const cleared=this.cleared;
+    // Some ports submit the device height but center the same square
+    // surface inside the narrower game canvas on every frame.
+    if(!cleared && width<this.width && height===this.height &&
+        Math.floor(this.centered/65536)===width)height=this.centered%65536;
+    const key=width*65536+height;
+    const deviceClear=this.fillWidth===this.width && this.fillHeight===this.height;
+    const layout=this.centered===key || this.bottomRight===key || (this.repeatedFill && this.innerFill===key) ||
+      (deviceClear && !x && !y && width<this.width && height<this.height && this.frames.accepts(width,height) &&
+        records && centeredTextPage(records,width,height,this.width,this.height));
+    this.repeatedFill=false;
+    const sdkFill=!cleared && ((this.fillWidth===width && this.fillHeight===height) ||
+      (deviceClear && layout && width<this.width && height<this.height));
+    this.centered=this.bottomRight=this.innerFill=0;
+    this.fillWidth=this.fillHeight=this.cleared=0;
+    if(x!==0 || y!==0 || !supported(width,height) || !this.frames.accepts(width,height) ||
+        (cleared && cleared!==width*height*2)){
+      this.frames.reset();
       return;
     }
-    if (this.candidate !== key) {
-      this.candidate = key;
-      this.matches = 0;
+    if(!cleared && !sdkFill)return this.frames.reset();
+    const size=this.frames.present(width,height);
+    if(size)return {...size,sdkFill,keepStride:sdkFill && deviceClear && width<this.width};
+  }
+}
+
+// Some SDK prompts clear the physical display, then present a smaller
+// LCD. Check the complete text row, including individually drawn glyphs.
+// Reject other artwork, outlying labels and unrelated dirty updates.
+function centeredTextPage(records:readonly {kind:string;rect:number[]}[],w:number,h:number,lcdW:number,lcdH:number){
+  if(records.length<2 || records.length>64)return false;
+  let left=w,right=0,background=false;
+  for(const {kind,rect:[x,y,width,height]} of records){
+    if(kind==='rect' && x===0 && y===0 && width===lcdW && height===lcdH){background=true;continue;}
+    if(kind!=='text' || x+width>w+2 || y+height>h+6)return false;
+    if(Math.abs(2*y+height-h)<=12){
+      left=Math.min(left,x);
+      right=Math.max(right,x+width);
     }
-    if (!cleared) return;
-    if (cleared !== width * height * 2) {
-      this.matches = 0;
-      return;
+  }
+  return background && right-left>=w/3 && Math.abs(left+right-w)<=4;
+}
+
+// Raw RGB565 UI strips can suggest a width, never a height. Only use
+// independent strips to decide whether a first-presentation probe is worth it.
+export function mrpStripWidths(files:Map<string,Uint8Array>,width:number){
+  const widths=new Set<number>();
+  for(const candidate of new Set(phoneResolutions.mrp.map(s=>Number(s.split('x')[0])))){
+    if(candidate>=width)continue;
+    const heights=new Set<number>();
+    for(const [name,bytes] of files){
+      if(!/\.bmp$/i.test(name))continue;
+      const rows=bytes.length/(candidate*2);
+      if(Number.isInteger(rows) && rows>=12 && rows<=48)heights.add(rows);
     }
-    if (!this.reduced && ++this.matches < 3) return;
-    this.done = this.reduced;
-    this.reduced = true;
-    return {width, height};
+    if(heights.size>=2)widths.add(candidate);
+  }
+  return widths;
+}
+
+export class MrpStartupScreen {
+  private clears=0;
+  private width=0;
+  private height=0;
+  constructor(private readonly widths:Set<number>,private readonly limit:number){}
+  fill(x:number,y:number,w:number,h:number){
+    if(x || y || w<=0 || h<=0)return;
+    if(w!==this.width || h!==this.height)this.clears=0;
+    this.width=w;this.height=h;
+    this.clears++;
+  }
+  present(x:number,y:number,w:number,h:number){
+    if(this.clears>=2 && !x && !y && this.width===w && this.height===h &&
+        h<this.limit && this.widths.has(w) && supported(w,h))return {width:w,height:h};
   }
 }

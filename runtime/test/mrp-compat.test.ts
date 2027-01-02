@@ -161,7 +161,7 @@ test('guest SDK can release a 24-byte prefix without freeing the 32-byte payload
   const heap = new Heap(vm.cpu, RAM_BASE, RAM_BASE + 256);
   const p = heap.alloc(56, true);
   vm.cpu.u32(p + 24, 1234);
-  assert.throws(() => heap.free(p + 24, 32), /未知内存/);
+  assert.throws(() => heap.free(p + 24, 24), /未知内存/);
   heap.free(p, 24);
   heap.writeNative();
   assert.equal(heap.left, 224);
@@ -214,4 +214,24 @@ test('oversize native clears cannot overwrite the next allocation', async () => 
   [RAM_BASE, 0, 240 * 400 * 2].forEach((v, i) => vm.cpu.reg(i, v));
   await assert.rejects(vm.api(0x38), /清屏/);
   assert.equal(vm.cpu.u32(end), 123);
+});
+
+test('resource tail trim must match the unrounded end of a live guest allocation', async () => {
+  const vm = await MrpVM.create(await wasm);
+  const heap = new Heap(vm.cpu, RAM_BASE, RAM_BASE + 16384);
+  const base = heap.alloc(11421, true);
+  const tail = base + 9376;
+  assert.throws(() => heap.free(tail, 2044), /未知内存/);
+  assert.throws(() => heap.free(tail, 2048), /未知内存/);
+  assert.throws(() => heap.free(tail + 1, 2044), /未知内存/);
+  heap.free(tail, 2045);
+  assert.equal(heap.left, 16384 - 9376);
+  assert.throws(() => heap.free(tail, 2045), /未知内存/);
+  heap.free(base, 9376);
+  const aligned = heap.alloc(2912, true);
+  heap.free(aligned + 864, 2048);
+  assert.equal(heap.left, 16384 - 864);
+  heap.free(aligned, 864);
+  const host = heap.alloc(11421);
+  assert.throws(() => heap.free(host + 9376, 2045), /未知内存/);
 });

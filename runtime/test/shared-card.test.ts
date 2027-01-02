@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createCardImage,createSdCard,rm303CardBytes} from '../src/core/handset/sd-card';
-import {entries,expandLegacyCard,mountVolume,readCardFile,writeCardFile} from '../src/platform/handset/card-volume';
+import {CardImage} from '../src/platform/handset/shared-card';
+import {entries,expandLegacyCard,freeCardBytes,mountVolume,readCardFile,writeCardFile} from '../src/platform/handset/card-volume';
 
 test('256 MiB FAT16 capacity matches SDSC CSD and its last addressable sector',()=>{
   const image=createCardImage(new Uint8Array(rm303CardBytes)), card=createSdCard(image);
@@ -34,4 +35,48 @@ test('expansion preserves a nested long name, full bytes, hidden flag and volume
     assert.equal(entries(next,'/旧照片')[0].isHidden,true);
     assert.equal(next.getLabel()[0],'RETRO');
   }finally{next.unmount();}
+});
+
+test('sparse card keeps FAT16 geometry, allocates only populated 32 KiB blocks and snapshots queued writes',async()=>{
+  const image=new CardImage();
+  assert.equal(image.length,rm303CardBytes);
+  assert.equal(image.allocatedBytes,65536);
+  assert.equal(image.changed,false);
+  const offset=32768*16-2;
+  assert.deepEqual(image.subarray(offset,offset+6),new Uint8Array(6));
+  image.set([12,34,56,78],offset);
+  const queued=image.takeChanges();
+  image.set([90,23],offset+1);
+  assert.deepEqual(image.subarray(offset,offset+4),Uint8Array.of(12,90,23,78));
+  assert.deepEqual([...queued.values()].map(block=>[block[0],block[32767]]),[[0,34],[56,0]]);
+  assert.equal(image.allocatedBytes,131072);
+  assert.throws(()=>image.set([1,2],image.length-1),RangeError);
+  assert.throws(()=>image.restore(1,new Uint8Array(32768)));
+  assert.throws(()=>image.restore(0,new Uint8Array(12)));
+  const controller=createSdCard(image);
+  controller.command(7,65536);
+  controller.command(25,image.length-1024,2);
+  for(let i=0;i<256;i++)controller.transfer(4,12345+i);
+  controller.command(18,image.length-1024,2);
+  for(let i=0;i<256;i++)assert.equal(controller.transfer(4),12345+i);
+  assert.equal(image.allocatedBytes,163840);
+});
+
+test('FatFs writes across sparse blocks and reopens the same card with old IndexedDB block keys',async()=>{
+  const image=new CardImage(),copy=new CardImage();
+  const disk=await mountVolume(image);
+  const file=Uint8Array.from({length:300001},(_,i)=>i%241);
+  const free=freeCardBytes(disk,image);
+  try{
+    disk.mkdir('/软件');
+    writeCardFile(disk,'/软件/长文件名.bin',file);
+    assert.ok(freeCardBytes(disk,image)<free);
+  }finally{disk.unmount();}
+  for(const [at,data] of image.takeChanges())copy.restore(at,structuredClone(data));
+  const loaded=await mountVolume(copy);
+  try{
+    assert.deepEqual(readCardFile(loaded,'/软件/长文件名.bin'),file);
+    assert.ok(copy.allocatedBytes<512*1024);
+    assert.equal(copy.changed,false);
+  }finally{loaded.unmount();}
 });

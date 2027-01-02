@@ -1,4 +1,3 @@
-import {BG_SIZE, HEADER, ROW_WORDS, LINE_WORDS} from '../core/nes/layers';
 import {NES_WIDTH, NES_HEIGHT} from '../core/nes/rom';
 import type {DisplayPreferences} from './handset/settings';
 import type {RemoteHdImagePack} from './remote-hd-image-pack';
@@ -8,6 +7,7 @@ export interface NesDisplay {
   imageMode?: DisplayPreferences['imageMode'];
   imagePack?: Pick<RemoteHdImagePack, 'nesAtlases' | 'dispose'>;
   onStatus?: (message: string) => void;
+  onPaint?: () => void;
 }
 
 interface Cell {
@@ -15,31 +15,69 @@ interface Cell {
   bytes: Uint8ClampedArray;
   stride: number;
   origin: number;
-  left?: Map<number,Cell>;
+  coverage: Uint8Array;
+}
+
+const TRANSPARENT=1, OPAQUE=2, MIXED=TRANSPARENT|OPAQUE;
+
+// A native pixel may map to an entirely opaque, transparent or mixed
+// square. Inspect alpha once at load time, including fractional edges.
+function coverage(bytes:Uint8ClampedArray,origin:number,stride:number,scale:number) {
+  const result=new Uint8Array(64);
+  for(let pos=0;pos<64;pos++){
+    const base=origin+((pos>>3)*stride+(pos&7))*scale;
+    let flags=0;
+    for(let y=0;y<scale;y++)for(let x=0;x<scale;x++){
+      const alpha=bytes[4*(base+y*stride+x)+3];
+      flags |= alpha===0 ? TRANSPARENT : alpha===255 ? OPAQUE : MIXED;
+    }
+    result[pos]=flags;
+  }
+  return result;
 }
 
 // Textures never enter the emulator. Native pixels determine the silhouette,
 // priority and clipping. Transparent HD samples keep the exact native colour.
-function composite(frame: Uint8ClampedArray, map: Uint32Array, cells: Cell[], scale: number, output: ImageData) {
+function composite(frame: Uint8ClampedArray, map: Uint32Array, cells: Cell[], scale: number, output: ImageData,
+                   previous?:Uint8ClampedArray, previousMap?:Uint32Array) {
   const native = new Uint32Array(frame.buffer, frame.byteOffset, map.length);
-  const out = new Uint32Array(output.data.buffer);
+  const prior = previous && previous!==frame && previousMap!==map && new Uint32Array(previous.buffer,previous.byteOffset,map.length);
+  const out = new Uint32Array(output.data.buffer), width=output.width;
   let matched = false;
   for (let y = 0, pos = 0; y < NES_HEIGHT; y++) {
     for (let x = 0; x < NES_WIDTH; x++, pos++) {
-      const code = map[pos], cell = code ? cells[(code >>> 8) - 1] : undefined;
-      const start = (y * output.width + x) * scale;
-      if (!cell) {
-        for (let j = 0, dest = start; j < scale; j++, dest += output.width) {
+      const code = map[pos];
+      if (prior && previousMap && previousMap[pos]===code && prior[pos]===native[pos]) continue;
+      const cell = code ? cells[(code >>> 8) - 1] : undefined;
+      const start = (y * width + x) * scale;
+      const flags = cell?.coverage[code & 63];
+      if (!cell || flags===TRANSPARENT) {
+        if(scale===4){
+          const color=native[pos];
+          for(let j=0,d=start;j<4;j++,d+=width)out[d]=out[d+1]=out[d+2]=out[d+3]=color;
+          continue;
+        }
+        for (let j = 0, dest = start; j < scale; j++, dest += width) {
           for (let i = 0; i < scale; i++) out[dest+i] = native[pos];
         }
         continue;
       }
       const sx = (code & 7) * scale, sy = ((code >> 3) & 7) * scale;
+      if(scale===4 && flags===OPAQUE){
+        matched=true;
+        const pixels=cell.pixels, dx=code & 64 ? -1 : 1, dy=code & 128 ? -cell.stride : cell.stride;
+        let src=cell.origin+(sy+(dy<0?3:0))*cell.stride+sx+(dx<0?3:0);
+        for(let j=0,d=start;j<4;j++,src+=dy,d+=width){
+          out[d]=pixels[src];out[d+1]=pixels[src+dx];
+          out[d+2]=pixels[src+2*dx];out[d+3]=pixels[src+3*dx];
+        }
+        continue;
+      }
       for (let j = 0; j < scale; j++) {
         const row = cell.origin + (sy + (code & 128 ? scale-1-j : j)) * cell.stride + sx;
         for (let i = 0; i < scale; i++) {
           const src = row + (code & 64 ? scale-1-i : i);
-          const dest = start + j * output.width + i;
+          const dest = start + j * width + i;
           const alpha = cell.bytes[4*src+3];
           if (alpha) matched = true;
           if (alpha === 255) out[dest] = cell.pixels[src];
@@ -64,10 +102,10 @@ export class NesRenderer {
   private readonly keys: string[] = [];
   private readonly cells: Cell[] = [];
   private scale = 1;
-  private layered = false;
-  private savedRendering?: string;
   private image?: ImageData;
   private last?: Uint8ClampedArray;
+  private lastMap?: Uint32Array;
+  private pending?: {rgba:Uint8ClampedArray; tiles:Uint32Array; handle:number};
   private hd = false;
   private disposed = false;
   private loadState: 'idle' | 'loading' | 'done' = 'idle';
@@ -75,8 +113,10 @@ export class NesRenderer {
   readonly prepared?: Promise<void>;
   private bootMap?: Uint32Array;
 
-  constructor(private display: NesDisplay, private select: (keys:string[], layered?:boolean) => void) {
-    this.context = display.canvas.getContext('2d')!;
+  constructor(private display: NesDisplay, private select: (keys:string[]) => void) {
+    // Each update replaces the entire opaque screen. Allow browsers with
+    // low-latency canvas support to present it without an extra queued frame.
+    this.context = display.canvas.getContext('2d',{alpha:false,desynchronized:true})!;
     this.prepared = this.setImageMode(display.imageMode ?? 'original');
   }
 
@@ -87,7 +127,8 @@ export class NesRenderer {
     if (!hd) {
       this.select([]);
       this.report('');
-      if (this.last) this.frame(this.last);
+      const latest=this.pending?.rgba ?? this.last;
+      if (latest) this.frame(latest);
     } else if (this.keys.length) {
       this.enable();
     } else if (this.loadState === 'done') {
@@ -105,7 +146,7 @@ export class NesRenderer {
   }
 
   private enable() {
-    this.select(this.keys, this.layered);
+    this.select(this.keys);
     this.report('高清素材已加载，等待匹配图块。');
   }
 
@@ -114,8 +155,7 @@ export class NesRenderer {
     try {
       const sheets = await this.display.imagePack!.nesAtlases();
       if (this.disposed) return;
-      for (const {source, keys, factor, layered, left} of sheets) {
-        this.layered = layered === true;
+      for (const {source, keys, factor} of sheets) {
         const canvas = document.createElement('canvas');
         canvas.width = source.width;
         canvas.height = source.height;
@@ -125,20 +165,12 @@ export class NesRenderer {
         const pixels = new Uint32Array(bytes.buffer);
         const size = factor * 8, columns = source.width / size;
         this.scale = factor;
-        const cell = (i:number):Cell => ({pixels, bytes, stride:source.width,
-          origin:(Math.floor(i / columns) * source.width + i % columns) * size});
         keys.forEach((key, i) => {
           if (!key) return;
           this.keys.push(key);
-          this.cells.push(cell(i));
+          const origin=(Math.floor(i / columns) * source.width + i % columns) * size;
+          this.cells.push({pixels,bytes,stride:source.width,origin,coverage:coverage(bytes,origin,source.width,factor)});
         });
-        if (layered && left) for (const [slot, id, neighbor] of left) {
-          if (!this.keys[id-1]?.startsWith('b:') || !this.keys[neighbor-1]?.startsWith('b:'))
-            throw new Error('NES 邻接规则需要背景图块');
-          const variants = this.cells[id-1].left ??= new Map();
-          if (variants.has(neighbor)) throw new Error('重复的 NES 邻接规则');
-          variants.set(neighbor, cell(slot));
-        }
       }
     } catch {
       this.keys.length = this.cells.length = 0;
@@ -156,8 +188,26 @@ export class NesRenderer {
     else this.report('没有可用的 NES 高清素材，使用原始像素。');
   }
 
-  frame(rgba: Uint8ClampedArray, tiles?: Uint32Array, layers?: Uint32Array) {
-    this.last = rgba;
+  flush() {
+    if (this.pending) this.frame(this.pending.rgba,this.pending.tiles);
+  }
+
+  private cancelPending() {
+    if (!this.pending) return;
+    cancelAnimationFrame(this.pending.handle);
+    this.pending=undefined;
+  }
+
+  frame(rgba: Uint8ClampedArray, tiles?: Uint32Array, producedAt?:number) {
+    // If input or rendering stalled the main thread, collapse the backlog
+    // to one picture. Live frames bypass this queue, as do save restores.
+    if (this.hd && tiles && producedAt!==undefined && typeof requestAnimationFrame==='function' &&
+        performance.timeOrigin+performance.now()-producedAt>1000/60) {
+      const handle=this.pending?.handle ?? requestAnimationFrame(()=>this.flush());
+      this.pending={rgba,tiles,handle};
+      return;
+    }
+    this.cancelPending();
     const {canvas} = this.display;
     if (tiles || !this.hd) this.bootMap = undefined;
     else tiles = this.bootMap;
@@ -167,110 +217,22 @@ export class NesRenderer {
       canvas.width = w;
       canvas.height = h;
     }
-    if (canvas.style && this.layered) {
-      if (scale > 1 && layers) {
-        this.savedRendering ??= canvas.style.imageRendering;
-        if (canvas.style.imageRendering !== 'auto') canvas.style.imageRendering = 'auto';
-      } else this.restoreRendering();
-    }
     if (this.image?.width !== w) this.image = this.context.createImageData(w, h);
     if (scale === 1 || !tiles) this.image.data.set(rgba);
-    else if (layers && this.layered) {
-      if (paintLayers(layers, this.cells, scale, this.image)) this.report('已启用 NES 高清素材。');
-    } else if (composite(rgba, tiles, this.cells, scale, this.image)) this.report('已启用 NES 高清素材。');
+    else if (composite(rgba, tiles, this.cells, scale, this.image, this.last, this.lastMap)) this.report('已启用 NES 高清素材。');
+    this.last = rgba;
+    this.lastMap = scale===1 ? undefined : tiles;
     this.context.putImageData(this.image, 0, 0);
-  }
-
-  private restoreRendering() {
-    if (this.savedRendering === undefined) return;
-    this.display.canvas.style.imageRendering = this.savedRendering;
-    this.savedRendering = undefined;
+    this.display.onPaint?.();
   }
 
   dispose() {
-    this.restoreRendering();
     if (this.disposed) return;
     this.disposed = true;
+    this.cancelPending();
     if (this.loadState !== 'done') this.display.imagePack?.dispose();
-    this.last = this.image = undefined;
+    this.last = this.lastMap = this.image = undefined;
     this.bootMap = undefined;
     this.cells.length = this.keys.length = 0;
   }
-}
-
-// Straight RGBA over an opaque destination. A transparent HD texel reveals
-// the layer below it, never the low resolution version of the same sprite.
-function over(src:number, dst:number) {
-  const a = src >>> 24;
-  if (a === 255) return src;
-  if (!a) return dst;
-  const b = 255-a;
-  const r = ((src&255)*a + (dst&255)*b + 127)/255;
-  const g = (((src>>>8)&255)*a + ((dst>>>8)&255)*b + 127)/255;
-  const blue = (((src>>>16)&255)*a + ((dst>>>16)&255)*b + 127)/255;
-  return 0xff000000 | (blue<<16) | (g<<8) | r;
-}
-
-function texel(code:number, cell:Cell|undefined, i:number, j:number, scale:number) {
-  if (!cell) return code;
-  const y = ((code >> 3) & 7) * scale + (code & 128 ? scale-1-j : j);
-  const x = (code & 7) * scale + (code & 64 ? scale-1-i : i);
-  return cell.pixels[cell.origin + y*cell.stride + x];
-}
-
-function backgroundCell(data:Uint32Array,cells:Cell[],code:number,x:number,y:number) {
-  if (!code || code >= 0xff000000) return;
-  const cell = cells[(code>>>8)-1];
-  if (!cell?.left) return cell;
-  const previous = x - (code&7) - 1;
-  if (previous < 0) return cell;
-  return cell.left.get(data[y*NES_WIDTH+previous]>>>8) ?? cell;
-}
-
-export function paintLayers(data:Uint32Array, cells:Cell[], scale:number, image:ImageData) {
-  const out = new Uint32Array(image.data.buffer, image.data.byteOffset, image.data.length/4);
-  const base = data[BG_SIZE], clip = data[BG_SIZE+1];
-  const left = clip ? 8 : 0, top = clip === 2 ? 8 : 0, right = NES_WIDTH-top;
-  const stride = image.width;
-  let matched = false;
-  if (clip) out.fill(0xff000000);
-  for (let y=top; y<NES_HEIGHT-top; y++) {
-    for (let x=left; x<right; x++) {
-      const code = data[y*NES_WIDTH+x];
-      const cell = backgroundCell(data,cells,code,x,y);
-      if (cell) matched = true;
-      let dest = (y*stride+x)*scale;
-      for (let j=0; j<scale; j++, dest+=stride) {
-        for (let i=0; i<scale; i++) {
-          out[dest+i] = cell ? over(texel(code,cell,i,j,scale),base) : code || base;
-        }
-      }
-    }
-    // Paint low priorities first. A higher priority behind-BG sprite
-    // suppresses lower OAM entries even where the background wins.
-    const start = HEADER+y*LINE_WORDS;
-    for (let row=start+7*ROW_WORDS; row>=start; row-=ROW_WORDS) {
-      const flags = data[row];
-      if (!flags) continue;
-      const origin = flags & 255;
-      for (let x=Math.max(origin,left); x<Math.min(right,origin+8); x++) {
-        const code = data[row+1+x-origin];
-        if (!code) continue;
-        const cell = code < 0xff000000 ? cells[(code>>>8)-1] : undefined;
-        if (cell) matched = true;
-        const bg = flags & 256 ? data[y*NES_WIDTH+x] : 0;
-        const back = backgroundCell(data,cells,bg,x,y);
-        let dest = (y*stride+x)*scale;
-        for (let j=0; j<scale; j++, dest+=stride) {
-          for (let i=0; i<scale; i++) {
-            const src = texel(code,cell,i,j,scale);
-            if (!(src>>>24)) continue;
-            const color = bg ? over(texel(bg,back,i,j,scale),src | 0xff000000) : src;
-            out[dest+i] = over((src&0xff000000)|(color&0xffffff),out[dest+i]);
-          }
-        }
-      }
-    }
-  }
-  return matched;
 }

@@ -1,3 +1,4 @@
+import {repairSpritePalette} from './palette.js';
 import {keyedLayer} from './rgb-layer.js';
 import {installMicro3D} from './micro3d.js';
 import { installM3G } from './m3g.js';
@@ -19,11 +20,12 @@ import { installFileSystem } from './filesystem.js';
 export { validateStores } from './rms.js';
 
 export const gameAction = (key: any) => (({'-1':1,'-2':6,'-3':2,'-4':5,'-5':8,50:1,56:6,52:2,54:5,53:8,49:9,51:10,55:11,57:12} as Record<number,number>)[key] || 0);
-export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},profile='auto',ringtones=[] as import("./nokia-folders.js").Ringtone[]}={}) {
+export function installMIDP(vm: VM, {width=240,height=320,autoResolution=false,stores={},files={},profile='auto',ringtones=[] as import("./nokia-folders.js").Ringtone[]}={}) {
   const C=(n: string, p?: string | null, i?: string[])=>vm.nativeClass(n,p,i), N=(c: string, n: string, d: string, f: NativeMethod, s=false)=>vm.native(c,n,d,f,s), O=(c: string)=>vm.object(c);
   const U='javax/microedition/lcdui/', M='javax/microedition/midlet/MIDlet', R='javax/microedition/rms/';
   const string=(x: any)=>typeof x==='string'?x:x?.value??'';
   const nokia=profile==='nokia'||(profile==='auto'&&/^"?Nokia/i.test(vm.jar.properties['nokia-platform']||''));
+  const softkeys=vm.jar.properties['retro-softkeys'];
   const motoE2=profile==='auto'&&!nokia&&(/^E2$/i.test(vm.jar.properties.term??'')||/MOTO(?:ROLA)?[ -]?E2\b/i.test(vm.jar.properties['midlet-description']??''));
   vm.platform=nokia?'Nokia5310XpressMusic/10.10':'RetroSoftware';
   if(nokia)vm.host.log?.('设备兼容配置：Nokia'+(profile==='auto'?'（依据 JAR 的 Nokia-Platform 声明）':''));
@@ -48,7 +50,13 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
     }
   }
   N(M,'getAppProperty','(Ljava/lang/String;)Ljava/lang/String;',(_,[v])=>vm.jar.properties[string(v).toLowerCase()]??null);
-  N(M,'notifyPaused','()V',()=>{vm.paused=true;});
+  N(M,'notifyPaused','()V',()=>{void vibrate(0);vm.paused=true;});
+  N(M,'resumeRequest','()V',s=>{
+    if(vm.paused && !vm.stopped && s===vm.midlet){
+      vm.paused=false;
+      vm.event(s,'startApp');
+    }
+  });
   N(M,'checkPermission','(Ljava/lang/String;)I',(_,[permission])=>{
     vm.nonnull(permission);
     if(['javax.microedition.io.Connector.file.read','javax.microedition.io.Connector.file.write'].includes(string(permission)))return 1;
@@ -78,10 +86,25 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   }
   // Track the application's own repaint cadence separately from key redraws.
   let lastRequest=-Infinity, fastUntil=-Infinity, selfPresented=false, screenEpoch=0;
+  // Some Canvas subclasses override both accessors with constants.
+  // Read only a literal return from the active class, never invoke app code.
+  let fixedCanvas:{width:number;height:number}|undefined,homeWidget=false;
+  function literalSize(screen:any,name:string){
+    const code=vm.findMethod(vm.nameOf(screen),name,'()I')?.code;
+    if(code?.length===4 && code[0]===0x11 && code[3]===0xac)return (code[1]<<8)|code[2];
+    return 0;
+  }
   vm.setScreen=(screen: any,next)=>{
     const old=vm.screen;if(old===screen&&next===undefined)return;vm.screen=screen;
     screenEpoch++;lastRequest=fastUntil=-Infinity;selfPresented=false;
     if(screen&&vm.instance(screen,U+'Alert'))vm.alertShown(screen,old,next);
+    fixedCanvas=undefined;
+    homeWidget=false;
+    if(autoResolution && screen && vm.instance(screen,U+'Canvas')){
+      const w=literalSize(screen,'getWidth'),h=literalSize(screen,'getHeight');
+      if(w && h)fixedCanvas={width:w,height:h};
+      homeWidget=vm.instance(vm.midlet,'com/sonyericsson/homescreen/HomescreenMIDlet');
+    }
     if(screen)sizeScreen(screen);
     publishWindow(screen);
     vm.customScreenChanged?.(old);
@@ -93,7 +116,26 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   N(U+'Display','setCurrent',`(L${U}Displayable;)V`,(_,[screen])=>vm.setScreen(screen));
   N(U+'Display','callSerially','(Ljava/lang/Runnable;)V',(_,[r])=>vm.event(vm.nonnull(r),'run'));
   N(U+'Display','numColors','()I',()=>16777216);N(U+'Display','isColor','()Z',()=>1);
-  for(const method of ['vibrate','flashBacklight'])N(U+'Display',method,'(I)Z',(_,[duration])=>{if(duration<0)vm.raise('java/lang/IllegalArgumentException');return 0;});
+  // Keep a disabled handset synchronous. Enabled calls suspend only the
+  // calling Java thread until the browser reports acceptance or refusal.
+  const samsungVibration="com/samsung/util/Vibration";
+  if(!vm.jar.files.has(samsungVibration+".class")){
+    C(samsungVibration);
+    N(samsungVibration,"isSupported","()Z",()=>+(typeof vm.host.vibrate==="function"),true);
+    N(samsungVibration,"start","(II)V",(_,[ms])=>{if(ms>0)return vibrate(ms);},true);
+  }
+  function vibrate(ms:number){
+    if(vm.stopped||vm.paused||typeof vm.host.vibrate!=='function'||ms>2000)return;
+    return requestPulse(ms);
+  }
+  async function requestPulse(ms:number){
+    try{return (await vm.host.vibrate(ms))===true&&!vm.paused&&!vm.stopped?1:0;}
+    catch{return 0;}
+  }
+  for(const method of ['vibrate','flashBacklight'])N(U+'Display',method,'(I)Z',(_,[duration])=>{
+    if(duration<0)vm.raise('java/lang/IllegalArgumentException');
+    return method==='vibrate'?vibrate(duration)??0:0;
+  });
   N(U+'Display','getColor','(I)I',(_,[role])=>{const colors=[0xffffff,0x000000,0x000080,0xffffff,0xaaaaaa,0x000080];if(role<0||role>=colors.length)vm.raise('java/lang/IllegalArgumentException');return colors[role];});
   N(U+'Display','getBorderStyle','(Z)I',(_,[highlighted])=>highlighted?0:1);
   for(const [name,limit]of [['getBestImageWidth',width],['getBestImageHeight',height]] as const)N(U+'Display',name,'(I)I',(_,[type])=>{if(![1,2,3].includes(type))vm.raise('java/lang/IllegalArgumentException');return type===3?Math.min(64,limit):16;});
@@ -135,22 +177,29 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   for(const name of ['keyPressed','keyReleased','keyRepeated'])N(canvas,name,'(I)V',()=>{});
   for(const name of ['pointerPressed','pointerReleased','pointerDragged','sizeChanged'])N(canvas,name,'(II)V',()=>{});
   N(canvas,'getKeyName','(I)Ljava/lang/String;',(_,[key])=>{const name=({'-1':'UP','-2':'DOWN','-3':'LEFT','-4':'RIGHT','-5':'FIRE','-6':'SOFT1','-7':'SOFT2','-21':'SOFT1','-22':'SOFT2'} as Record<number,string>)[key];if(name)return name;if(key>=32&&key<=126)return String.fromCharCode(key);vm.raise('java/lang/IllegalArgumentException');});
-  N(canvas,'getGameAction','(I)I',(_,[key])=>gameAction(key));
+  const mappedAction=(key:number)=>((key===-20 && softkeys==='-21,-22')||(key===20 && softkeys==='21,22'))?8:gameAction(key);
+  N(canvas,'getGameAction','(I)I',(_,[key])=>mappedAction(key));
   N(canvas,'getKeyCode','(I)I',(_,[action])=>(({1:-1,2:-3,5:-4,6:-2,8:-5,9:49,10:51,11:55,12:57} as Record<number,number>)[action]||0));
   N(canvas,'isDoubleBuffered','()Z',()=>1);
   N(canvas,'hasPointerEvents','()Z',()=>1);N(canvas,'hasPointerMotionEvents','()Z',()=>1);N(canvas,'hasRepeatEvents','()Z',()=>1);
   const gc=U+'game/GameCanvas';
   N(gc,'<init>','(Z)V',(s,[suppress])=>{s.suppress=suppress;});
   N(gc,'getGraphics',`()L${U}Graphics;`,()=>vm.graphics());
-  N(gc,'getKeyStates','()I',()=>{let state=vm.keyLatch;for(const k of vm.keys)state|=1<<gameAction(k);vm.keyLatch=0;return state;});
+  N(gc,'getKeyStates','()I',()=>{let state=vm.keyLatch;for(const k of vm.keys)state|=1<<mappedAction(k);vm.keyLatch=0;return state;});
   // Present frames on a scheduler boundary so frame timing includes the display update.
   for(const desc of ['()V','(IIII)V'])N(gc,'flushGraphics',desc,(screen,args,t)=>{if(screen===vm.screen)selfPresented=true;vm.flush();t.frameYield=true;t.wakeAt=vm.clock+1;});
   N(gc,'paint',`(L${U}Graphics;)V`,()=>{});
   vm.input=(key,pressed: boolean)=>{
     if(vm.stopped||vm.paused||!vm.screen)return;
-    if(motoE2&&(key===-6||key===-7))key-=15;
+    const actionKey=key;
+    if(key===-5 && (softkeys==='-21,-22'||softkeys==='21,22'))key=softkeys==='21,22'?20:-20;
+    if(key===-6||key===-7){
+      if(softkeys==='-6,-11'&&key===-7)key=-11;
+      else if(softkeys==='21,22')key=15-key;
+      else if(softkeys==='-21,-22'||motoE2)key-=15;
+    }
     const repeated=pressed&&vm.keys.has(key);
-    if(pressed){vm.keys.add(key);const action=gameAction(key);if(action)vm.keyLatch|=1<<action;}else vm.keys.delete(key);
+    if(pressed){vm.keys.add(key);const action=gameAction(actionKey);if(action)vm.keyLatch|=1<<action;}else vm.keys.delete(key);
     if(vm.instance(vm.screen,canvas)&&!vm.screen.suppress){
       const screen=vm.screen,epoch=screenEpoch;
       // The same Canvas can alternate between menus and animation. Only
@@ -189,12 +238,42 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
     if(vm.draws.length>=20000)throw new Error('单帧绘图指令超过限制');
     let spec=fonts.get(g.font);
     if(!spec){spec=fontSpec(g.font);fonts.set(g.font,spec);}
-    const command={op,args,color:g.color,alpha:g.alpha??255,font:spec,style:g.font.style,tx:g.tx,ty:g.ty,stroke:g.stroke,target:g.target,clip:[...g.clip]};
+    const command={op,args,color:g.color,alpha:g.alpha??255,font:spec,style:g.font.style,tx:g.tx,ty:g.ty,stroke:g.stroke,target:g.target,clip:[...g.clip],deviceClip:!g.target&&!g.bounds&&!g.explicitClip};
     if(g.target){const image=vm.images.get(g.target);paintCommand(image.surface.getContext('2d'),command,vm.images.get(args[0])?.surface,vm.host.createCanvas);}
     if(!g.localOnly)vm.draws.push(command);
   };
   let readback: {array:any; target:number; last:any; bytes:Uint8ClampedArray; width:number; height:number}|undefined;
-  vm.flush=()=>{readback=undefined;if(vm.draws.length){vm.host.frame?.(vm.draws);vm.draws=[];}};
+  // Landscape games may draw both the game bounds and a transposed
+  // orientation prompt while polling Displayable.getWidth/getHeight.
+  let rotations=0,rotationBudget=autoResolution && !windowed && !stockScreens ? 30 : 0;
+  const clears=(c:any,w:number,h:number)=>c && !c.target && c.op==='fillRect' &&
+    c.args[0]+c.tx===0 && c.args[1]+c.ty===0 && c.args[2]===w && c.args[3]===h &&
+    c.clip[0]===0 && c.clip[1]===0 && c.clip[2]===w && c.clip[3]===h;
+  vm.flush=()=>{
+    readback=undefined;
+    if(!vm.draws.length)return;
+    const commands=vm.draws;
+    vm.draws=[];
+    if(fixedCanvas || homeWidget){
+      const first=commands.find(c=>!c.target);
+      if(first){
+        if(fixedCanvas)first.fixedCanvas=fixedCanvas;
+        if(homeWidget)first.homeWidget=true;
+      }
+    }
+    vm.host.frame?.(commands);
+    if(rotationBudget>0 && !commands[0].target){
+      rotationBudget--;
+      rotations=clears(commands[0],640,360) && clears(commands[1],360,640)?rotations+1:0;
+      if(rotations===3 && vm.screen){
+        rotationBudget=0;
+        vm.width=width=640;
+        vm.height=height=360;
+        sizeScreen(vm.screen);
+        vm.repaintRequested=true;
+      }
+    }
+  };
   N(G,'setColor','(I)V',(s,[v])=>{s.color=v&0xffffff;s.alpha=255;});
   N(G,'setColor','(III)V',(s,[r,g,b])=>{s.color=((r&255)<<16)|((g&255)<<8)|(b&255);s.alpha=255;});
   N(G,'getColor','()I',s=>s.color);
@@ -205,8 +284,8 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   N(G,'setGrayScale','(I)V',(s,[v])=>{s.color=(v&255)*0x10101;s.alpha=255;});
   N(G,'setFont',`(L${font};)V`,(s,[f])=>{s.font=f||vm.defaultFont;});N(G,'getFont',`()L${font};`,s=>s.font);
   N(G,'translate','(II)V',(s,[x,y])=>{s.tx+=x;s.ty+=y;});N(G,'getTranslateX','()I',s=>s.tx);N(G,'getTranslateY','()I',s=>s.ty);
-  N(G,'setClip','(IIII)V',(s,[x,y,w,h])=>{let left=x+s.tx,top=y+s.ty,right=left+Math.max(0,w),bottom=top+Math.max(0,h);if(s.bounds){left=Math.max(0,left);top=Math.max(0,top);right=Math.min(s.bounds[2],right);bottom=Math.min(s.bounds[3],bottom);}s.clip=[left,top,Math.max(0,right-left),Math.max(0,bottom-top)];});
-  N(G,'clipRect','(IIII)V',(s,[x,y,w,h])=>{x+=s.tx;y+=s.ty;const [a,b,c,d]=s.clip,nx=Math.max(x,a),ny=Math.max(y,b);s.clip=[nx,ny,Math.max(0,Math.min(x+w,a+c)-nx),Math.max(0,Math.min(y+h,b+d)-ny)];});
+  N(G,'setClip','(IIII)V',(s,[x,y,w,h])=>{let left=x+s.tx,top=y+s.ty,right=left+Math.max(0,w),bottom=top+Math.max(0,h);if(s.bounds){left=Math.max(0,left);top=Math.max(0,top);right=Math.min(s.bounds[2],right);bottom=Math.min(s.bounds[3],bottom);}s.explicitClip=true;s.clip=[left,top,Math.max(0,right-left),Math.max(0,bottom-top)];});
+  N(G,'clipRect','(IIII)V',(s,[x,y,w,h])=>{x+=s.tx;y+=s.ty;const [a,b,c,d]=s.clip,nx=Math.max(x,a),ny=Math.max(y,b);s.explicitClip=true;s.clip=[nx,ny,Math.max(0,Math.min(x+w,a+c)-nx),Math.max(0,Math.min(y+h,b+d)-ny)];});
   for(const [name,i]of [['X',0],['Y',1],['Width',2],['Height',3]] as const)N(G,'getClip'+name,'()I',s=>s.clip[i]-(i===0?s.tx:i===1?s.ty:0));
   for(const op of ['fillRect','drawRect','drawLine'])N(G,op,'(IIII)V',(s,a)=>draw(s,op,a));
   for(const op of ['fillRoundRect','drawRoundRect','fillArc','drawArc','fillTriangle'])N(G,op,'(IIIIII)V',(s,a)=>draw(s,op,a));
@@ -215,9 +294,12 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
   C(DG);C(DU);C(DC);
   N(DU,'getDirectGraphics',`(L${G};)L${DG};`,(_,[g])=>({...O(DG),graphics:vm.nonnull(g)}),true);
   N(DC,'setLights','(II)V',(_,[target,level])=>{if(target!==0||level<0||level>100)vm.raise('java/lang/IllegalArgumentException');vm.backlight=level;},true);
-  // Virtual handset has no vibration motor. Validate requests without accessing host hardware.
-  N(DC,'startVibra','(IJ)V',(_,[strength,duration])=>{if(strength<0||strength>100||duration<0n)vm.raise('java/lang/IllegalArgumentException');},true);
-  N(DC,'stopVibra','()V',()=>{},true);
+  // The browser has no intensity control. Zero strength cancels the motor.
+  N(DC,'startVibra','(IJ)V',(_,[strength,duration])=>{
+    if(strength<0||strength>100||duration<0n)vm.raise('java/lang/IllegalArgumentException');
+    return vibrate(strength?Number(duration):0);
+  },true);
+  N(DC,'stopVibra','()V',()=>vibrate(0),true);
   N(G,'drawString','(Ljava/lang/String;III)V',(s,[v,x,y,anchor])=>draw(s,'drawString',[string(vm.nonnull(v)),x,y,anchor]));
   N(G,'drawChar','(CIII)V',(s,[v,x,y,anchor])=>draw(s,'drawString',[String.fromCharCode(v),x,y,anchor]));
   N(G,'drawChars','([CIIIII)V',(s,[v,off,len,x,y,anchor])=>draw(s,'drawString',[v.data.slice(off,off+len).map((x: number)=>String.fromCharCode(x)).join(''),x,y,anchor]));
@@ -235,7 +317,14 @@ export function installMIDP(vm: VM, {width=240,height=320,stores={},files={},pro
     if(!vm.host.decodeImage)throw new Unsupported('图片解码需要 Canvas 绘图后端');
     // Bound PNG dimensions before asking the browser to decode the payload.
     if(bytes.length>=24&&bytes[0]===137&&bytes[1]===80){const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);if(v.getUint32(16)*v.getUint32(20)>4*1024*1024)throw new Error('图片尺寸超过限制');}
-    let bitmap;try{bitmap=await vm.host.decodeImage(bytes);}catch{vm.raise(exception,'Invalid image data');}
+    let bitmap;
+    try{bitmap=await vm.host.decodeImage(bytes);}
+    catch{
+      const repaired=exception==='java/lang/IllegalArgumentException' && repairSpritePalette(bytes);
+      if(!repaired)vm.raise(exception,'Invalid image data');
+      bytes=repaired;
+      try{bitmap=await vm.host.decodeImage(bytes);}catch{vm.raise(exception,'Invalid image data');}
+    }
     try{const im=createImage(bitmap.width,bitmap.height);im.surface.getContext('2d').drawImage(bitmap,0,0);vm.host.image?.(im.id,{width:im.width,height:im.height,bytes});return im;}finally{bitmap.close?.();}
   };
   N(I,'createImage',`(II)L${I};`,(_,[w,h])=>{

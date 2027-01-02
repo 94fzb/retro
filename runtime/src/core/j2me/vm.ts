@@ -1,4 +1,5 @@
 import { parseClass, descriptor, zero, D, number, wide } from './classfile.js';
+import {handsetMemory} from '../handset/memory.js';
 
 // Slots passed to a native are decoded by the JVM descriptor at the call site.
 export type NativeMethod = (self: any, args: any[], thread: VmThread) => any;
@@ -139,7 +140,7 @@ export class VM {
   }
   allocate(n: number) {
     this.allocated += n;
-    if (this.allocated > 256 * 1024 * 1024) throw new Error('运行分配预算已用完，请重新启动游戏');
+    if (this.allocated > handsetMemory.javaAllocationBudget) throw new Error('运行分配预算已用完，请重新启动游戏');
   }
   object(name: string): {className: string; id: number; fields: Map<string, any>; [key: string]: any} {
     this.allocate(64);
@@ -151,9 +152,17 @@ export class VM {
     }
     return o;
   }
+  // Large resource packs are allocated repeatedly by CLDC loaders. Store
+  // bytecode-created byte[] as signed octets and charge their actual size.
+  newPrimitiveArray(type:string,length:number){
+    if(type!=='B'||length<4096)return this.array(type,length);
+    if(length>4*1024*1024)this.raise('java/lang/OutOfMemoryError','Java 数组超过内存限制');
+    this.allocate(length+32);
+    return {className:'[B',data:new Int8Array(length),id:this.nextId++};
+  }
   array(type: string, length: number): {className: string; data: any[]; id: number} {
     if (length < 0) this.raise('java/lang/NegativeArraySizeException');
-    if (length > 4 * 1024 * 1024) throw new Error('Java 数组超过内存限制');
+    if (length > 4 * 1024 * 1024) this.raise('java/lang/OutOfMemoryError','Java 数组超过内存限制');
     this.allocate(length * 8 + 32);
     return { className: '[' + type, data: Array.from({ length }, () => zero(type)), id: this.nextId++ };
   }
@@ -187,10 +196,9 @@ export class VM {
   findMethod(owner: string, name: string, desc: string) {
     // Cache by receiver class as well as signature: virtual calls must still
     // select an override, and constructors must never inherit a parent entry.
-    const originalOwner=owner;
     const key = owner + '.' + name + desc, cached = this.methodCache.get(key);
     if (cached) return cached;
-    const seen = new Set();
+    const seen = new Set<string>();
     while (owner) {
       if (seen.has(owner)) throw new Error('Cyclic method hierarchy'); seen.add(owner);
       const cls = this.getClass(owner), m = cls.methods.find((m: any) => m.name === name && m.desc === desc) || this.natives.get(owner + '.' + name + desc);
@@ -198,9 +206,10 @@ export class VM {
       if (name === '<init>') break;
       owner = cls.superName;
     }
-    // invokeinterface can name a subinterface that inherits the declaration.
-    if(name!=='<init>' && (this.getClass(originalOwner).access & 0x200)){
-      const queue=[...this.getClass(originalOwner).interfaces];
+    // Abstract classes can inherit an interface method without redeclaring
+    // it. Resolve the descriptor here, then dispatch on the concrete receiver.
+    if(name!=='<init>' && name!=='<clinit>'){
+      const queue=[...seen].flatMap(owner=>this.getClass(owner).interfaces);
       for(const iface of queue){
         if(seen.has(iface))continue;
         seen.add(iface);
@@ -307,7 +316,10 @@ export class VM {
       // A command may switch screens after repaint was queued. Complete the
       // barrier without painting a hidden canvas whose resources were released.
       if (e.name === 'paint' && e.self !== this.screen) e.onDone?.();
-      else this.eventThread = this.spawn(this.nameOf(e.self), e.name, e.desc, e.self, e.args, () => { this.eventThread = null; e.onDone?.(); });
+      else {
+        this.eventThread = this.spawn(this.nameOf(e.self), e.name, e.desc, e.self, e.args, () => { this.eventThread = null; e.onDone?.(); });
+        this.eventThread.canvasPaint = e.name==='paint' && e.self===this.screen ? e.self : null;
+      }
     }
     // A yielding thread gives newly started runnable peers the next turn as well.
     const threads = [...this.threads].sort((a,b)=>Number(!!a.yielded)-Number(!!b.yielded)), slice = Math.max(1, Math.floor(budget / Math.max(1, threads.length)));
@@ -334,6 +346,18 @@ export class VM {
         if (this.run(t, slice)) sliceExhausted = true;
         if (!t.frames.length && !t.pending && !t.nativeWait) { this.threads = this.threads.filter(x => x !== t); t.onDone?.(); }
       } catch (e) {
+        // Canvas.paint can race a loading thread or an image discarded during
+        // a screen switch. Release the paint barrier and let the next repaint
+        // run. Keep the trace visible and never swallow VM or linkage errors.
+        if (e instanceof JavaThrow && t === this.eventThread && this.painting &&
+            t.canvasPaint && e.object.className==='java/lang/NullPointerException' &&
+            (t.canvasPaint.paintFailures??0)<3) {
+          t.canvasPaint.paintFailures=(t.canvasPaint.paintFailures??0)+1;
+          this.host.log?.('Canvas.paint 异常：'+e.object.className+' '+e.trace?.join(' '));
+          this.threads = this.threads.filter(x => x !== t);
+          t.onDone?.();
+          continue;
+        }
         if (e instanceof JavaThrow && t.onUncaught) {
           this.threads = this.threads.filter(x => x !== t);
           t.onUncaught(e);
@@ -556,7 +580,7 @@ export class VM {
             this.push(t,method,self,args); break;
           }
           case 187: {const name=m.owner.className(u2());if(!this.initClass(name,t)){f.pc=pc;refresh=true;break;}s.push(this.object(name));break;}
-          case 188: {const type={4:'Z',5:'C',6:'F',7:'D',8:'B',9:'S',10:'I',11:'J'}[u1()];if(!type)throw new Error('Invalid array type');s.push(this.array(type,pop()));break;}
+          case 188: {const type={4:'Z',5:'C',6:'F',7:'D',8:'B',9:'S',10:'I',11:'J'}[u1()];if(!type)throw new Error('Invalid array type');s.push(this.newPrimitiveArray(type,pop()));break;}
           case 189: {const type=m.owner.className(u2());s.push(this.array(type.startsWith('[')?type:'L'+type+';',pop()));break;}
           case 190: s.push(this.nonnull(pop()).data.length); break;
           case 191: throw new JavaThrow(this.nonnull(pop()));

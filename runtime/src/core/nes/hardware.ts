@@ -8,9 +8,47 @@ import Controller from '../../vendor/jsnes/controller.js';
 import type {NesTileTrace} from './tiles';
 import {NES_RATE} from './rom';
 
+// The host can deliver both edges between frames. Keep one bit per tap
+// until the cartridge polls that button, with a two-frame expiry for games
+// that stop polling during loading. These host events aren't saved in ROM state.
+class NesPad extends Controller {
+  private pressed = 0;
+  private unread = 0;
+  private latched = 0;
+
+  override buttonDown(button:number) {
+    super.buttonDown(button);
+    if (button >= 4) {
+      // An immediate reversal supersedes a tap on the opposite direction.
+      const opposite = 1 << (button ^ 1);
+      this.pressed &= ~opposite;
+      this.unread &= ~opposite;
+    }
+    this.pressed |= 1 << button;
+  }
+
+  override clock() {
+    super.clock();
+    this.latched = this.pressed | this.unread;
+    this.unread = this.pressed;
+    this.pressed = 0;
+  }
+
+  read(button:number) {
+    const bit = 1 << button;
+    this.unread &= ~bit;
+    return this.latched & bit ? 0x41 : this.state[button];
+  }
+
+  release() {
+    this.pressed = this.unread = this.latched = 0;
+    for (let button=0;button<8;button++) this.buttonUp(button);
+  }
+}
+
 export class NesHardware {
   readonly opts: {sampleRate: number; onAudioSample: (l: number,r: number) => void; onBatteryRamWrite: () => void};
-  readonly controllers = {1:new Controller(), 2:new Controller()};
+  readonly controllers = {1:new NesPad(), 2:new NesPad()};
   readonly rom = new ROM(this);
   cpu!: CPU;
   ppu!: PPU;

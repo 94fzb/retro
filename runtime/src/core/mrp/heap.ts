@@ -1,16 +1,29 @@
 // SPDX-License-Identifier: MIT
-export class Heap {
-  declare cpu: any;
-  declare start: number;
-  declare end: number;
-  declare freeBlocks: { start: number; end: number; }[] | { start: any; end: any; }[];
-  declare allocations: Map<any, any>;
-  declare hostAllocations: Set<any>;
-  declare nativeRegions: any[];
-  declare nativeBias: number;
+import {Heap as ArmHeap} from '../handset/heap';
 
-  constructor(cpu: import('./cpu').ArmCpu,start: number,end: number){this.cpu=cpu;this.start=start;this.end=end;this.freeBlocks=[{start,end}];this.allocations=new Map();this.hostAllocations=new Set();this.nativeRegions=[];this.nativeBias=0;}
-  get left(){return this.freeBlocks.reduce((n,b)=>n+b.end-b.start,0);}
+export class Heap extends ArmHeap {
+  // Exact requested ends, excluding allocator padding, for guest blocks only.
+  private readonly guestEnds = new Map<number, number>();
+  private readonly guestSizes = new Map<number, number>();
+  private readonly resources=new Set<number>();
+  guestSize(address:number){return this.guestSizes.get(address);}
+  markResource(address:number){if(this.guestSizes.has(address))this.resources.add(address);}
+  resourceSize(address:number){return this.resources.has(address)?this.guestSize(address):undefined;}
+  private trackGuest(address: number, size: number) {
+    if (size > 0) {
+      this.guestEnds.set(address + size, address);
+      this.guestSizes.set(address, size);
+    }
+  }
+  private forgetGuest(address: number) {
+    const size=this.guestSizes.get(address);
+    if(size!==undefined)this.guestEnds.delete(address+size);
+    this.resources.delete(address);
+    this.guestSizes.delete(address);
+  }
+  readonly nativeRegions:{start:number;end:number}[]=[];
+  nativeBias=0;
+
   // The SDK discovers a list node by allocating two small blocks and freeing
   // the first. Nodes contain a base-relative next offset and a byte length;
   // end-start is the terminator. There is no public pointer to the list head.
@@ -21,8 +34,9 @@ export class Heap {
       this.cpu.u32(block.start+4,block.end-block.start);
     }
   }
-  readNative(reportedLeft: number){
-    const blocks=[],seen=new Set();let address=this.freeBlocks[0]?.start??this.end;
+  private borrowed?:{start:number;end:number};
+  readNative(reportedLeft: number,canBorrow?:(base:number,start:number,end:number)=>boolean){
+    const blocks:typeof this.freeBlocks=[],seen=new Set<number>();let address=this.freeBlocks[0]?.start??this.end;
     const invalid=(reason: string)=>{throw new Error('MRP 原生堆空闲链表损坏：'+reason);};
     while(address!==this.end){
       if(address<this.start||address>this.end-8||address%4)invalid('节点越界或未对齐');
@@ -47,58 +61,94 @@ export class Heap {
       bias+=left-oldLeft;
     }
     if(!changed){this.nativeBias=bias;return;}
+    if(this.borrowed)invalid('临时借用期间链表被改写');
+    // Some SDKs inject one double-counted workspace immediately after a
+    // sentinel. Only accept that exact splice. The owner remains allocated.
+    const inserted=blocks[1];
+    const splice=inserted && !this.nativeBias && bias===inserted.end-inserted.start &&
+      blocks.length===this.freeBlocks.length+1 && blocks[0].end-blocks[0].start===8 &&
+      this.freeBlocks.every((b,j)=>{
+        const next=blocks[j===0?0:j+1];
+        return b.start===next.start && b.end===next.end;
+      });
+    let borrowed;
     const relinquished=[];let i=0;
     for(const [p,length] of [...this.allocations].sort((a,b)=>a[0]-b[0])){
       while(i<sorted.length&&sorted[i].end<=p)i++;
       if(i<sorted.length&&sorted[i].start<p+length){
-        if(this.hostAllocations.has(p))invalid('覆盖宿主保留内存');
+        if(this.hostAllocations.has(p)){
+          if(!splice || sorted[i]!==inserted || inserted.start<p || inserted.end>p+length ||
+             !canBorrow?.(p,inserted.start,inserted.end))invalid('覆盖宿主保留内存');
+          borrowed=inserted;
+          continue;
+        }
         relinquished.push(p);
       }
     }
     // The SDK takes over an arena and may later pass locally allocated pieces
     // to mr_free(p,len). Retain its bounds, not a stale whole-arena handle.
-    for(const p of relinquished){this.nativeRegions.push({start:p,end:p+this.allocations.get(p)});this.allocations.delete(p);}
+    for(const p of relinquished){this.nativeRegions.push({start:p,end:p+this.allocations.get(p)!});this.allocations.delete(p);this.forgetGuest(p);}
     this.nativeRegions.sort((a,b)=>a.start-b.start);
     for(let i=1;i<this.nativeRegions.length;i++)if(this.nativeRegions[i].start<=this.nativeRegions[i-1].end){this.nativeRegions[i-1].end=Math.max(this.nativeRegions[i-1].end,this.nativeRegions[i].end);this.nativeRegions.splice(i--,1);}
     // Preserve link order: the loader's next malloc(1) must reclaim its small
     // sentinel, even when the newly inserted arena has a lower address.
+    this.borrowed=borrowed;
+    this.account(oldLeft-left);
     this.freeBlocks=blocks;this.nativeBias=bias;
   }
-  alloc(length: number,guest=false){
-    if(!Number.isInteger(length)||length<0||length>this.cpu.size)return 0;
-    const requested=length;
-    length=Math.max(8,Math.ceil(length/8)*8);
-    const i=this.freeBlocks.findIndex((b)=>b.end-b.start>=length);if(i<0)return 0;
-    const block=this.freeBlocks[i],address=block.start;
-    if(block.end-block.start-length<8)length=block.end-block.start;
-    block.start+=length;if(block.start===block.end)this.freeBlocks.splice(i,1);
-    // SDKs can graft a rounded block around a tightly sized native buffer.
-    // Its padding may still contain their adjacent allocator metadata.
-    this.allocations.set(address,length);if(!guest)this.hostAllocations.add(address);this.cpu.fill(address,0,guest?requested:length);return address;
+  override alloc(length:number,guest=false){
+    const b=this.borrowed;
+    if(b){
+      const first=this.freeBlocks[0];
+      if(!guest || !Number.isInteger(length) || length<1 ||
+         (first===b ? Math.ceil(length/8)*8!==b.end-b.start : length>8))
+        throw Error('MRP 原生堆临时借用尺寸无效');
+      if(first===b){
+        this.freeBlocks.shift();
+        this.borrowed=undefined;
+        this.account(b.end-b.start);
+        this.cpu.fill(b.start,0,length);
+        return b.start;
+      }
+    }
+    const address=super.alloc(length,guest);
+    if(address&&guest)this.trackGuest(address,length);
+    return address;
   }
-  allocationLength(address: number,supplied: number){
+  override allocationLength(address:number,supplied=0){
+    if(this.borrowed)throw Error("MRP 原生堆临时借用期间不能释放或调整内存");
     const known=this.allocations.get(address);if(known!==undefined)return known;
     const length=Math.ceil(supplied/8)*8,end=address+length;
     if(!Number.isInteger(supplied)||supplied<=0||address%4||!this.nativeRegions.some((b)=>address>=b.start&&end<=b.end))throw new Error('MRP 释放或 realloc 使用未知内存：0x'+address.toString(16));
     if(this.freeBlocks.some((b)=>address<b.end&&end>b.start)||[...this.allocations].some(([p,n])=>address<p+n&&end>p))throw new Error('MRP 原生堆释放范围重叠：0x'+address.toString(16));
     return length;
   }
-  free(address: number,supplied: any){
+  override free(address:number,supplied=0){
     if(!address)return;
+    // SDKs may trim the unused tail after decoding a resource. Only split at
+    // an aligned offset when the byte count identifies the exact requested
+    // end before padding, never an arbitrary subrange.
+    const base=this.guestEnds.get(address+supplied);
+    if(base!==undefined&&address>base&&(address-base)%8===0&&Number.isInteger(supplied)&&supplied>0){
+      const prefix=address-base,tail=this.allocations.get(base)!-prefix;
+      if(tail>=8){
+        this.forgetGuest(base);
+        this.allocations.set(base,prefix);
+        this.trackGuest(base,prefix);
+        this.allocations.set(address,tail);
+      }
+    }
     let length=this.allocationLength(address,supplied);
+    const requested=this.guestSizes.get(address);
+    this.forgetGuest(address);
     // Some SDKs return an aligned prefix of a guest allocation and later
     // free the remaining payload separately. Keep that payload live.
     if(this.allocations.has(address)&&!this.hostAllocations.has(address)&&
        Number.isInteger(supplied)&&supplied>=8&&supplied%8===0&&length-supplied>=8){
       this.allocations.set(address+supplied,length-supplied);
+      if(requested!==undefined)this.trackGuest(address+supplied,requested-supplied);
       length=supplied;
     }
-    this.allocations.delete(address);this.hostAllocations.delete(address);this.freeBlocks.push({start:address,end:address+length});this.freeBlocks.sort((a,b)=>a.start-b.start);
-    for(let i=1;i<this.freeBlocks.length;i++)if(this.freeBlocks[i-1].end===this.freeBlocks[i].start){this.freeBlocks[i-1].end=this.freeBlocks[i].end;this.freeBlocks.splice(i--,1);}
-  }
-  realloc(address: number,length: number,guest=false,oldLength: any){
-    if(!address)return this.alloc(length,guest);if(!length){this.free(address,oldLength);return 0;}
-    const old=this.allocationLength(address,oldLength);
-    const next=this.alloc(length,!this.hostAllocations.has(address));if(next){this.cpu.write(next,this.cpu.read(address,Math.min(old,length)));this.free(address,oldLength);}return next;
+    this.releaseBlock(address,length);
   }
 }

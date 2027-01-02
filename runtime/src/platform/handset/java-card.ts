@@ -61,7 +61,7 @@ export async function openJavaCard(id:string){
   try{
     await migrateJava(id,card);
     const files=indexFiles(card.disk);
-    return {files,revision:card.storage.revision,close:card.close,
+    return {files,revision:card.storage.revision,close:card.close,allocatedBytes:card.storage.image.allocatedBytes,
       free(){return freeCardBytes(card.disk,card.storage.image);}};
   }catch(error){card.close();throw error;}
 }

@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 1050">
+<!-- Nokia 6120 classic. Tenths of a millimetre, 2-inch LCD. -->
+<defs>
+  <linearGradient id="silver" >
+    <stop offset="0" stop-color="#5b5d62"/>
+    <stop offset="0.009" stop-color="#f5f6fa"/>
+    <stop offset="0.035" stop-color="#87868b"/>
+    <stop offset="0.062" stop-color="#d8d9de"/>
+    <stop offset="0.12" stop-color="#fdfcfa"/>
+    <stop offset="0.37" stop-color="#c3c6ca"/>
+    <stop offset="0.67" stop-color="#e9ebec"/>
+    <stop offset="0.86" stop-color="#c3c5cb"/>
+    <stop offset="0.927" stop-color="#f3f5f6"/>
+    <stop offset="0.956" stop-color="#ffffff"/>
+    <stop offset="0.986" stop-color="#93969c"/>
+    <stop offset="1" stop-color="#353638"/>
+  </linearGradient>
+  <linearGradient id="glass" x2=".6" y2="1">
+    <stop offset="0" stop-color="#404045"/>
+    <stop offset="0.15" stop-color="#16161a"/>
+    <stop offset="0.33" stop-color="#1c1d21"/>
+    <stop offset="0.61" stop-color="#0a0a0e"/>
+    <stop offset="1" stop-color="#202023"/>
+  </linearGradient>
+  <linearGradient id="rim" x2=".24" y2="1">
+    <stop offset="0" stop-color="#fdfdff"/>
+    <stop offset="0.21" stop-color="#a2a3a8"/>
+    <stop offset="0.4" stop-color="#fcfcff"/>
+    <stop offset="0.58" stop-color="#838486"/>
+    <stop offset="0.82" stop-color="#eeeef1"/>
+    <stop offset="1" stop-color="#636465"/>
+  </linearGradient>
+  <linearGradient id="rocker" x2=".24" y2="1">
+    <stop offset="0" stop-color="#818387"/>
+    <stop offset="0.08" stop-color="#eeeef2"/>
+    <stop offset="0.34" stop-color="#aaadb0"/>
+    <stop offset="0.47" stop-color="#fcfdfd"/>
+    <stop offset="0.88" stop-color="#d8d9de"/>
+    <stop offset="1" stop-color="#848589"/>
+  </linearGradient>
+  <linearGradient id="key" x2="0" y2="1">
+    <stop offset="0" stop-color="#505053"/>
+    <stop offset="0.09" stop-color="#2b2b2e"/>
+    <stop offset="0.46" stop-color="#232326"/>
+    <stop offset="0.91" stop-color="#151518"/>
+    <stop offset="1" stop-color="#060607"/>
+  </linearGradient>
+  <linearGradient id="curve" x2="0" y2="1">
+    <stop stop-color="#222332" stop-opacity=".34"/><stop offset=".012" stop-color="#fff" stop-opacity=".8"/>
+    <stop offset=".053" stop-color="#fff" stop-opacity="0"/><stop offset=".9" stop-color="#fff" stop-opacity="0"/>
+    <stop offset=".973" stop-color="#373838" stop-opacity=".05"/><stop offset=".995" stop-color="#25252a" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#fff"/>
+  </linearGradient>
+  <radialGradient id="lens" cx=".4" cy=".36">
+    <stop stop-color="#7687a9"/><stop offset=".17" stop-color="#3a2d42"/>
+    <stop offset=".52" stop-color="#1d1b28"/><stop offset=".86" stop-color="#04050a"/><stop offset="1" stop-color="#333941"/>
+  </radialGradient>
+  <pattern id="mesh" width="5" height="5" patternUnits="userSpaceOnUse">
+    <circle cx="2" cy="2" r="1.45" fill="#43454a"/>
+  </pattern>
+  <rect id="body" x="4" y="4" width="452" height="1042" rx="67"/>
+  <clipPath id="buttons"><rect x="40" y="750" width="380" height="224" rx="50"/></clipPath>
+  <g id="row" fill="url(#key)" stroke="#0b0b0e" stroke-width="2">
+    <rect x="40" width="125" height="55" rx="5"/><rect x="167.5" width="125" height="55" rx="5"/>
+    <rect x="295" width="125" height="55" rx="5"/>
+    <path d="M44 2h116m12 0h116m12 0h116" stroke="#626365" stroke-opacity=".65" stroke-width="1.3"/>
+  </g>
+</defs>
+<!-- Silver surround and black front glass. -->
+<rect x="1" y="1" width="458" height="1048" rx="71" fill="url(#rim)" stroke="#343439" stroke-width="2"/>
+<use href="#body" fill="url(#silver)" stroke="#55565a" stroke-width="2"/>
+<use href="#body" fill="url(#curve)"/>
+<path d="M455 225v76m0 16v78m0 366v87" stroke="#33373e" stroke-width="8" stroke-linecap="round"/>
+<path d="M454 226v74m0 18v76m0 368v84" stroke="#b3b5bb" stroke-width="3"/>
+<rect x="35" y="19" width="390" height="959" rx="54" fill="#09090b" stroke="url(#rim)" stroke-width="5"/>
+<path d="M39 600V75Q39 23 91 23H369Q421 23 421 75V600Z" fill="url(#glass)" stroke="#1b1b20" stroke-width="3"/>
+<path d="M42 406V76Q42 25 91 25H368Q416 25 418 73V175Q260 226 42 406" fill="#fff" opacity=".055"/>
+<!-- Front camera and earpiece. -->
+<rect x="78" y="33" width="61" height="60" rx="17" stroke="#0d0e10" stroke-width="3" fill="url(#rim)"/>
+<rect x="86" y="40" width="46" height="46" rx="11" fill="#121217" stroke="#474748" stroke-width="2"/>
+<circle cx="109" cy="63" r="17" fill="url(#lens)"/>
+<circle cx="106" cy="59" r="3" fill="#dfdbff" opacity=".64"/>
+<rect x="180" y="44" width="100" height="23" rx="10" fill="url(#rim)" stroke="#111116" stroke-width="3"/>
+<rect x="188" y="51" width="84" height="10" rx="4" fill="#060607"/>
+<rect x="188" y="51" width="84" height="10" rx="4" fill="url(#mesh)"/>
+<g aria-label="NOKIA" transform="translate(175 79) scale(.53 .51)" fill="#eeeef0" fill-rule="evenodd">
+  <path d="M0 32V0h14l22 24V0h9v32H31L9 8v24Z"/>
+  <path d="M51 7q0-7 8-7h28q8 0 8 7v18q0 7-8 7H59q-8 0-8-7Zm10 3v12q0 2 3 2h18q3 0 3-2V10q0-2-3-2H64q-3 0-3 2Z"/>
+  <path d="M100 0h10v14l17-14h14l-20 15 22 17h-16l-17-15v15h-10Z"/>
+  <path d="M145 0h10v32h-10Z"/>
+  <path d="M159 32l17-32h15l17 32h-12l-3-6h-20l-3 6Zm17-13h14l-7-13Z"/>
+</g>
+<rect x="64" y="109" width="332" height="436" rx="8" fill="#131316" stroke="#29292c" stroke-width="2"/>
+<rect x="74" y="120" width="312" height="414" rx="4" fill="#040406" stroke="#363539" stroke-width="2"/>
+<path d="M43 595H417" stroke="#545459" stroke-width="2"/>
+<!-- S60 application key and C flank the soft keys. -->
+<rect x="40" y="601" width="380" height="147" rx="7" fill="url(#key)"/>
+<path d="M48 613V736M411 613V736" stroke="#393a3c" stroke-width="2"/>
+<g fill="none" stroke="#f7f7fa" stroke-width="3.6" transform="translate(64 675) rotate(-24)">
+  <rect x="-10" y="-14" width="7" height="16" rx="3.5"/>
+  <rect x="3" y="-2" width="7" height="16" rx="3.5"/>
+  <circle cx="6" cy="-10" r="3"/><circle cx="-6" cy="10" r="3"/>
+</g>
+<path d="M404 665c-22-10-24 31 0 20" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>
+<rect x="90" y="601" width="280" height="148" rx="42" fill="url(#rocker)" stroke="#060709" stroke-width="4"/>
+<rect x="96" y="606" width="268" height="136" rx="36" fill="url(#silver)" stroke="#f2f4f5" stroke-width="2"/>
+<path d="M91 675h278" stroke="#17171a" stroke-width="5"/>
+<g fill="none" stroke-width="5.5" stroke-linecap="round">
+  <path d="M119 648q0-16 15-16h12M341 648q0-16-15-16h-12" stroke="#278bc1"/>
+  <path d="M118 701q0 17 16 17h12" stroke="#068451"/>
+  <path d="M342 701q0 17-16 17h-12m22-15q0 9-11 9h-11" stroke="#cb2436"/>
+</g>
+<rect x="164" y="613" width="132" height="124" rx="34" fill="url(#rim)" stroke="#161619" stroke-width="4"/>
+<rect x="170" y="618" width="120" height="113" rx="29" fill="url(#rocker)" stroke="#f6f7f9" stroke-width="3"/>
+<rect x="184" y="636" width="92" height="78" rx="11" fill="#0c0d10" stroke="#abb0b6" stroke-width="2"/>
+<rect x="190" y="642" width="80" height="66" rx="8" fill="url(#rim)" stroke="#fff" stroke-width="2"/>
+<rect x="194" y="645" width="72" height="59" rx="6" fill="#dedfe2"/>
+<!-- Numeric key caps. -->
+<use href="#row" y="751"/><use href="#row" y="807"/><use href="#row" y="863"/>
+<g clip-path="url(#buttons)"><use href="#row" y="919"/></g>
+<g fill="#fafaff" font-family="Arial, sans-serif" font-weight="600" font-size="28" text-anchor="middle">
+  <text x="79" y="790">1</text><text x="205" y="790">2</text><text x="387" y="790">3</text>
+  <text x="79" y="846">4</text><text x="205" y="846">5</text><text x="387" y="846">6</text>
+  <text x="76" y="902">7</text><text x="205" y="902">8</text><text x="387" y="902">9</text>
+  <text x="209" y="957">0</text><text x="381" y="957">#</text>
+  <g font-size="22" font-weight="500">
+    <text x="249" y="791">abc</text><text x="341" y="791">def</text>
+    <text x="121" y="846">ghi</text><text x="249" y="846">jkl</text><text x="341" y="846">mno</text>
+    <text x="120" y="902">pqrs</text><text x="249" y="902">tuv</text><text x="339" y="902">wxyz</text>
+  </g>
+</g>
+<g fill="none" stroke="#f6f7f9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M105 766h23m121-6v10m95-10-8 11M114 816l9 8m116-5h17l-5 6"/>
+  <path d="M110 792a6 6 0 1 1 .1 0h13a6 6 0 1 0-.1 0"/>
+  <path d="M91 936v21m-9-16 18 11m0-11-18 11m38-6h15m-7.5-7v14"/>
+  <path d="M238 960h18m59-15 5-5 5 5v8h-10Zm20-3 11 11m-11 0 11-11m9 8v-12l7 3"/>
+  <ellipse cx="352" cy="952" rx="3" ry="2"/>
+</g>
+<g fill="none" stroke="#59d3fc" stroke-width="3">
+  <ellipse cx="247" cy="944" rx="13" ry="9"/>
+  <ellipse cx="247" cy="944" rx="5" ry="9"/>
+  <path d="M234 944h26"/>
+</g>
+</svg>

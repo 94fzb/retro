@@ -168,7 +168,7 @@ export function useKeyContacts(root:RefObject<HTMLDivElement|null>,profile:KeyPr
 export function PlayerKeys({profile,bind,gameLayout,pad,gameActions,nesPlayer}:{profile:KeyProfile;bind:Bind;gameLayout:boolean;pad:HTMLAttributes<HTMLDivElement>;gameActions?:GameActions;nesPlayer?:number}) {
   const nes=profile==='nes';
   const keyProps=(key:string,label:string)=>{
-    const code=profile==='firmware'?undefined:playerKeyCode(profile,key);
+    const code=profile==='firmware'||profile==='s60'?undefined:playerKeyCode(profile,key);
     return {'data-contact':key,'data-phone-key':nes&&nesPlayer===2&&code!==undefined?code+8:code,
       'aria-label':nes&&nesPlayer?`${nesPlayer}P ${label}`:label};
   };
@@ -214,6 +214,7 @@ export function PlayerKeys({profile,bind,gameLayout,pad,gameActions,nesPlayer}:{
       {button('SoftLeft','左软键')}{button('ArrowUp','上','▲')}{button('SoftRight','右软键')}
       {button('ArrowLeft','左','◀')}{button('Enter','中键','OK')}{button('ArrowRight','右','▶')}
       {button('Call','接听')}{button('ArrowDown','下','▼')}{profile==='firmware'&&button('EndCall','挂断')}
+      {profile==='s60'&&button('Clear','清除')}
     </div>
     <div className="number-keys">{Array.from('123456789*0#',key=>button(key))}</div>
     {profile==='firmware'&&<div className="side-keys">

@@ -5,13 +5,23 @@ export const mrpGlyphs = {
   ChineseWidth: 16, ChineseHigh: 16, EnglishWidth: 8, EnglishHigh: 16
 } as const;
 
-export function mrpGlyphWidth(code: number) {
-  return code < 128 ? mrpGlyphs.EnglishWidth : mrpGlyphs.ChineseWidth;
+const compactGlyphs = {
+  ChineseWidth: 12, ChineseHigh: 12, EnglishWidth: 6, EnglishHigh: 12
+} as const;
+type Metrics=typeof mrpGlyphs | typeof compactGlyphs;
+
+// Keep the startup font stable across later framebuffer pitch changes.
+export function mrpDisplayMetrics(width:number,height:number):Metrics{
+  return width===220 && height===176 ? compactGlyphs : mrpGlyphs;
+}
+
+export function mrpGlyphWidth(code: number, metrics:Metrics=mrpGlyphs) {
+  return code < 128 ? metrics.EnglishWidth : metrics.ChineseWidth;
 }
 
 // mr_platEx(1201) returns a single int32, not a byte string in fixed order.
-export function mrpFontMetrics(littleEndian: boolean) {
-  const {ChineseWidth, ChineseHigh, EnglishWidth, EnglishHigh} = mrpGlyphs;
+export function mrpFontMetrics(littleEndian: boolean, metrics:Metrics=mrpGlyphs) {
+  const {ChineseWidth, ChineseHigh, EnglishWidth, EnglishHigh} = metrics;
   const word = ChineseWidth | (ChineseHigh << 8) | (EnglishWidth << 16) | (EnglishHigh << 24);
   const bytes = new Uint8Array(4);
   new DataView(bytes.buffer).setUint32(0, word, littleEndian);

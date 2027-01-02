@@ -1,15 +1,20 @@
 import {FatFsDisk, FatFsMode} from 'fatfs-wasm';
+import type {CardStorage} from '../../core/handset/sd-card';
 
-export async function mountVolume(image:Uint8Array) {
-  const disk=await FatFsDisk.create(image);
+export async function mountVolume(image:CardStorage) {
+  // fatfs-wasm 4.0.0 declares a flat array, but disk_ioctl, ffw_disk_read
+  // and ffw_disk_write only use byteLength, subarray and set respectively.
+  // Exercise actual FAT operations on sparse images when upgrading it.
+  const disk=await FatFsDisk.create(image as Uint8Array);
   disk.mount('',1);
   return disk;
 }
 
-export function freeCardBytes(disk:FatFsDisk,image:Uint8Array) {
+export function freeCardBytes(disk:FatFsDisk,image:CardStorage) {
   const [clusters]=disk.getFree();
   // fatfs-wasm 4.0 reads cSize at the wrong struct offset. Use the mounted FAT boot sector.
-  const boot=new DataView(image.buffer,image.byteOffset,512);
+  const first=image.subarray(0,512);
+  const boot=new DataView(first.buffer,first.byteOffset,512);
   return clusters*boot.getUint16(11,true)*boot.getUint8(13);
 }
 
@@ -39,7 +44,7 @@ export function writeCardFile(disk:FatFsDisk,path:string,bytes:Uint8Array,replac
   } finally {file.close();}
 }
 
-export async function expandLegacyCard(oldImage:Uint8Array,newImage:Uint8Array) {
+export async function expandLegacyCard(oldImage:Uint8Array,newImage:CardStorage) {
   const source=await mountVolume(oldImage);
   try {
     const target=await mountVolume(newImage);

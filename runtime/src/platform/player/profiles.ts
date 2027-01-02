@@ -2,9 +2,9 @@ export interface GameActions {
   primaryLabel:string;
   secondary?:{key:string;label:string};
 }
-export type KeyProfile = 'java' | 'mrp' | 'nes' | 'firmware';
+export type KeyProfile = 'java' | 'mrp' | 'nes' | 'firmware' | 's60';
 
-type SoftwareProfile = Exclude<KeyProfile,'firmware'>;
+type SoftwareProfile = Exclude<KeyProfile,'firmware'|'s60'>;
 const codes: Record<SoftwareProfile,Record<string,number>> = {
   java:{ArrowUp:-1,ArrowDown:-2,ArrowLeft:-3,ArrowRight:-4,Enter:-5,SoftLeft:-6,SoftRight:-7,Call:-10,'*':42,'#':35},
   mrp:{ArrowUp:12,ArrowDown:13,ArrowLeft:14,ArrowRight:15,Enter:20,SoftLeft:17,SoftRight:18,Call:19,'*':10,'#':11},

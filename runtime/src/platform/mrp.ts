@@ -1,3 +1,5 @@
+import type {PackageInfo} from '../core/package-info';
+import type {SessionProgress} from './player/session-metrics';
 import type {HttpBridgeOption} from './http-bridge';
 import type {TextInputRequest} from './ui';
 import type {LcdPage} from '../core/handset/lcd-ui.js';
@@ -8,7 +10,7 @@ export type MrpDrawing={kind:'text'|'rect'|'bitmap';x:number;y:number;rect:numbe
 export type MrpFrame={width:number;height:number;drawings?:MrpDrawing[];texts?:MrpDrawing[]} & (
   {rgba:Uint8ClampedArray;system?:LcdPage} | {system:LcdPage;rgba?:undefined}
 );
-export type MrpMessage={type:string;editor?:TextInputRequest|null;title?:string;version?:string;message?:string;requestId?:number;ms?:number;expires?:number;stores?:Record<string,unknown>;payload?:MrpFrame;audio?:unknown};
+export type MrpMessage = { progress?:SessionProgress;packageInfo?:PackageInfo;type:string;editor?:TextInputRequest|null;title?:string;version?:string;message?:string;requestId?:number;ms?:number;expires?:number;stores?:Record<string,unknown>;payload?:MrpFrame;audio?:unknown};
 export class MrpCore implements RuntimeCore {
   readonly id='mrp';
   readonly capabilities={persistentData:true,snapshots:false,pointer:true};
@@ -18,7 +20,7 @@ export class MrpCore implements RuntimeCore {
   constructor(private receive:(message:MrpMessage)=>void,private audio:AudioEngine){}
   // Only opt into model-only system frames with a DOM-backed MrpRenderer.
   // Other hosts keep the original RGBA frame contract.
-  load(bytes:Uint8Array,options:{language?:string;width:number;height:number;autoResolution?:boolean;vibration?:boolean;lcdPages?:boolean;stores?:Record<string,unknown>;entry?:string;httpBridge?:HttpBridgeOption}):Promise<void>{
+  load(bytes:Uint8Array,options:{reportProgress?:boolean;includePackageInfo?:boolean;language?:string;width:number;height:number;autoResolution?:boolean;vibration?:boolean;lcdPages?:boolean;stores?:Record<string,unknown>;entry?:string;httpBridge?:HttpBridgeOption}):Promise<void>{
     this.dispose();
     const worker=new Worker(new URL('../core/mrp/mrp-worker.ts',import.meta.url),{type:'module'});this.worker=worker;
     const vibration=this.vibration=new HandsetVibration();

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
+import {handsetMemory} from '../handset/memory.js';
 // RM-303 schematic 2dda_30a page 4: K5G1257ATM, 16M x 16 DDR.
 // NOLO tries SDR and DDR, then finds row/column lines by testing aliases.
 export function createDram(invalidateTranslations: () => void,
-  memory = new DataView(new ArrayBuffer(32 * 1024 * 1024)),
+  memory = new DataView(new ArrayBuffer(handsetMemory.rm303Dram)),
   tablePages = new Uint8Array(memory.byteLength >>> 12)) {
   let geometry: number|undefined;
   const registers = new Map();

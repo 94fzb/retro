@@ -1,5 +1,5 @@
 import {displayTexture} from './m3g-texture.js';
-import { loadScene, sceneClasses } from './m3g-loader.js';
+import { readScene, sceneClasses } from './m3g-loader.js';
 export function inverse(m: number[]) {
   const a = Array.from({ length: 4 }, (_, i) => [...m.slice(i * 4, i * 4 + 4), ...I().slice(i * 4, i * 4 + 4)]);
   for (let i = 0; i < 4; i++) {
@@ -89,10 +89,13 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
     'PolygonMode',
     'Appearance',
     'Background',
+    'Sprite3D',
   ])) {
     const parents: Record<string, string> = {
       Node: 'Transformable',
+      Texture2D: 'Transformable',
       Mesh: 'Node',
+      Sprite3D:'Node',
       Group: 'Node',
       World: 'Group',
       Camera: 'Node',
@@ -108,6 +111,7 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
   for (const c of [
     'Transform',
     'World',
+    'Group',
     'Camera',
     'Appearance',
     'PolygonMode',
@@ -118,7 +122,7 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
     N(c, '<init>', '()V', (s) => {
       s.m = I();
       s.pos = [0, 0, 0];
-      if (c === 'World') s.children = [];
+      if (c === 'World' || c === 'Group') s.children = [];
     });
   function copy(out: any, values: number[]) {
     if (vm.nonnull(out).data.length < values.length) bad();
@@ -168,7 +172,8 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
     s.camera = camera;
   });
   N('Group', 'addChild', '(' + ref('Node') + ')V', (s, [child]) => {
-    if (s === child || child?.parent) bad();
+    if (child?.parent) bad();
+    for(let ancestor=s;ancestor;ancestor=ancestor.parent)if(ancestor===child)bad();
     vm.nonnull(child).parent = s;
     s.children.push(child);
   });
@@ -232,8 +237,63 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
     N('Appearance', 'set' + name, '(' + ref(name) + ')V', (s, [v]) => {
       s[name] = v;
     });
-  N('PolygonMode', 'setCulling', '(I)V', (s, [v]) => {
-    s.cull = v;
+  for (const [name, field, first, last, initial] of [
+    ['Culling','cull',160,162,160], ['Shading','shading',164,165,165], ['Winding','winding',168,169,168]
+  ] as const) {
+    N('PolygonMode','set'+name,'(I)V',(s,[v])=>{
+      if(v<first || v>last)bad();
+      s[field]=v;
+    });
+    N('PolygonMode','get'+name,'()I',s=>s[field]??initial);
+  }
+  for(const flag of ['DepthWrite','DepthTest','AlphaWrite','ColorWrite']){
+    N('CompositingMode','set'+flag+'Enable','(Z)V',(s,[enabled])=>{s[flag]=!!enabled;});
+    N('CompositingMode','is'+flag+'Enabled','()Z',s=>+(s[flag]!==false));
+  }
+  N('Transform','postScale','(FFF)V',(s,scale)=>{
+    s.m=s.m.map((v:number,i:number)=>v*(scale[i%4]??1));
+  });
+  N('Transform','postMultiply','('+ref('Transform')+')V',(s,[t])=>{s.m=mul(s.m,vm.nonnull(t).m);});
+  N('Transform','transpose','()V',s=>{s.m=s.m.map((_:number,i:number)=>s.m[(i%4)*4+(i>>2)]);});
+  N('Transformable','setScale','(FFF)V',(s,scale)=>{s.scale=scale.slice();});
+  N('Group','removeChild','('+ref('Node')+')V',(s,[child])=>{
+    const i=s.children.indexOf(child);
+    if(i>=0){s.children.splice(i,1);child.parent=null;}
+  });
+  N('VertexBuffer','setTexCoords','(I'+ref('VertexArray')+'F[F)V',(s,[i,v,scale,bias])=>{
+    if(i<0||i>=8)vm.raise('java/lang/IndexOutOfBoundsException');
+    if(v && (v.n>3 || (bias && bias.data.length<v.n)))bad();
+    (s.uv??=[])[i]=v?{v,scale,bias:bias?.data.slice(0,v.n)??[0,0,0]}:null;
+  });
+  const vertexData=(data:any,out:any)=>{
+    if(!data?.v)return null;
+    if(out)copy(out,[data.scale,...data.bias.slice(0,data.v.n)]);
+    return data.v;
+  };
+  N('VertexBuffer','getPositions','([F)'+ref('VertexArray'),(s,[out])=>vertexData(s,out));
+  N('VertexBuffer','getTexCoords','(I[F)'+ref('VertexArray'),(s,[i,out])=>vertexData(s.uv?.[i],out));
+  N('Mesh','<init>','('+ref('VertexBuffer')+ref('IndexBuffer')+ref('Appearance')+')V',(s,[vb,idx,app])=>{
+    Object.assign(s,{vb:vm.nonnull(vb),strips:[vm.nonnull(idx)],apps:[app],m:I(),pos:[0,0,0],opacity:1});
+  });
+  N('Mesh','setAppearance','(I'+ref('Appearance')+')V',(s,[i,a])=>{
+    if(i<0||i>=s.strips.length)vm.raise('java/lang/IndexOutOfBoundsException');
+    s.apps[i]=a;
+  });
+  N('Appearance','setTexture','(I'+ref('Texture2D')+')V',(s,[i,t])=>{
+    if(i<0||i>=8)vm.raise('java/lang/IndexOutOfBoundsException');
+    (s.textures??=[])[i]=t;
+  });
+  N('Image2D','<init>','(ILjava/lang/Object;)V',(s,[format,image])=>{
+    if(!vm.nonnull(image).surface||![99,100].includes(format))bad();
+    const {width:w,height:h}=image,channels=format-96;
+    vm.allocate(w*h*channels);
+    const rgba=image.surface.getContext('2d').getImageData(0,0,w,h).data;
+    const pixels=new Uint8Array(w*h*channels);
+    for(let i=0;i<pixels.length;i++)pixels[i]=rgba[Math.floor(i/channels)*4+i%channels];
+    Object.assign(s,{w,h,channels,pixels,palette:[]});
+  });
+  N('Texture2D','<init>','('+ref('Image2D')+')V',(s,[image])=>{
+    Object.assign(s,{image:vm.nonnull(image),wrap:[241,241],m:I(),pos:[0,0,0]});
   });
   N('CompositingMode', 'setBlending', '(I)V', (s, [v]) => {
     s.blend = v;
@@ -255,23 +315,81 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
     'Loader',
     'load',
     '(Ljava/lang/String;)[L' + root + 'Object3D;',
-    (_, [name]) => {
+    async (_, [name]) => {
       const path = typeof name === 'string' ? name : vm.nonnull(name).value;
       const data = vm.jar.files.get(path.replace(/^\//, ''));
       if (!data) return vm.raise('java/io/IOException', path);
-      const nodes = loadScene(vm, data, rotation);
+      const nodes = await readScene(vm,path,rotation);
       const result = vm.array(ref('Object3D'), nodes.length);
       result.data = nodes;
       return result;
     },
     true
   );
-  N(
-    'World',
-    'find',
-    '(I)' + ref('Object3D'),
-    (s, [id]) => [s, ...s.children, s.camera].find((v) => v?.userID === id) ?? null
-  );
+  // Walk owned nodes, not parent links. Geometry and textures are shared
+  // resources in a duplicated hierarchy, while child transforms are private.
+  const walk=(root:any,visit:(node:any)=>void)=>{
+    const pending=[root],seen=new Set();
+    while(pending.length){
+      const node=pending.pop();
+      if(seen.has(node))continue;
+      if(seen.size>=4096)bad();
+      seen.add(node);visit(node);
+      if(node.children)pending.push(...node.children);
+    }
+  };
+  N('Object3D','find','(I)'+ref('Object3D'),(s,[id])=>{
+    let found=null;
+    walk(s,node=>{if(node.userID===id)found??=node;});
+    return found;
+  });
+  N('Object3D','duplicate','()'+ref('Object3D'),s=>{
+    const copies=new Map();
+    walk(s,node=>{
+      const clone={...node,...vm.object(node.className),parent:null};
+      for(const key of ['pos','m','apps','textures','children','scale','crop'])
+        if(Array.isArray(node[key]))clone[key]=node[key].slice();
+      copies.set(node,clone);
+    });
+    for(const [node,clone] of copies){
+      if(node.children)clone.children=node.children.map((c:any)=>{
+        const child=copies.get(c);child.parent=clone;return child;
+      });
+      if(node.camera)clone.camera=copies.get(node.camera)??node.camera;
+    }
+    return copies.get(s);
+  });
+  N('Object3D','animate','(I)I',(s,[time])=>{
+    let validity=0x7fffffff;
+    walk(s,node=>{
+      for(const track of node.tracks??[]){
+        const {sequence:q,controller:c}=track;
+        if(!c||!c.weight||(c.start!==c.end&&(time<c.start||time>=c.end)))continue;
+        let t=c.sequenceTime+(time-c.worldTime)*c.speed;
+        if(q.repeat===193&&q.duration)t=((t%q.duration)+q.duration)%q.duration;
+        let i=q.first;
+        while(i<q.last&&q.frames[i+1].time<=t)i++;
+        const a=q.frames[i],b=q.frames[Math.min(q.last,i+1)];
+        const u=a===b||q.interpolation===180?0:Math.max(0,(t-a.time)/(b.time-a.time));
+        const v=a.values.map((x:number,j:number)=>x+(b.values[j]-x)*u);
+        if(track.property===275)node.pos=v;
+        if(track.property===270)node.scale=v;
+        if(track.property===256)node.opacity=Math.max(0,Math.min(1,v[0]));
+        if(track.property===276)node.enabled=+(v[0]>=0.5);
+        if(track.property===268){
+          const norm=Math.hypot(...v)||1;
+          node.m=rotation([360*Math.acos(Math.max(-1,Math.min(1,v[3]/norm)))/Math.PI,...v.slice(0,3)]);
+        }
+        validity=1;
+      }
+    });
+    return validity;
+  });
+  N('Sprite3D','<init>','(Z'+ref('Image2D')+ref('Appearance')+')V',(s,[scaled,image,app])=>{
+    vm.nonnull(image);
+    Object.assign(s,{scaled,image,app,crop:[0,0,image.w,image.h],pos:[0,0,0],m:I(),opacity:1});
+  });
+  N('Sprite3D','setCrop','(IIII)V',(s,args)=>{s.crop=args.slice();});
   N('Mesh', 'getSubmeshCount', '()I', (s) => s.apps.length);
   N('Mesh', 'getAppearance', '(I)' + ref('Appearance'), (s, [i]) => s.apps[i] ?? null);
   N('Appearance', 'getTexture', '(I)' + ref('Texture2D'), (s, [i]) => s.textures?.[i] ?? null);
@@ -329,19 +447,44 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
     let buffer: Int32Array | undefined;
     let x0=w, y0=h, x1=0, y1=0;
     if (s.depth?.length !== w * h) s.depth = new Float32Array(w * h);
-    for (const mesh of world.children) {
+    const meshes:any[]=[];
+    const stack=world.children.map((node:any)=>({node,parent:I(),opacity:1}));
+    while(stack.length){
+      const {node,parent,opacity}=stack.pop();
+      if(--budget<0)throw Error('M3G scene budget exceeded');
+      if(node.enabled===0)continue;
+      const local=(node.m??I()).map((x:number,i:number)=>x*(node.scale?.[i%4]??1));
+      for(let axis=0;axis<3;axis++)local[axis*4+3]+=node.pos?.[axis]??0;
+      const m=mul(parent,local),alpha=opacity*(node.opacity??1);
+      if(node.children){
+        for(const child of node.children)stack.push({node:child,parent:m,opacity:alpha});
+      }else if(node.crop && node.image && node.app){
+        const [x,y,cw,ch]=node.crop,image=node.image;
+        if(!cw||!ch)continue;
+        const center=apply(view,apply(m,[0,0,0,1]));
+        const sx=node.scaled?Math.hypot(m[0],m[4],m[8]):Math.abs(cw*center[2]/(k*vm.width)*aspect);
+        const sy=node.scaled?Math.hypot(m[1],m[5],m[9]):Math.abs(ch*center[2]/(k*vm.height));
+        const u=x/image.w,v=y/image.h,r=(x+cw)/image.w,b=(y+ch)/image.h;
+        meshes.push({m:I(),cameraSpace:true,opacity:alpha,
+          vb:{v:{n:3,buf:[-sx,sy,0,-sx,-sy,0,sx,sy,0,sx,-sy,0]},scale:0.5,bias:center.slice(0,3),
+            uv:[{v:{n:2,buf:[u,v,u,b,r,v,r,b]},bias:[0,0],scale:1}]},
+          strips:[{first:0,lengths:[4]}],apps:[{...node.app,PolygonMode:{cull:162},textures:[{image,wrap:[240,240]}]}]});
+      }else if(node.vb)meshes.push({...node,m,opacity:alpha});
+    }
+    for (const mesh of meshes) {
+
       if (!mesh.vb || !mesh.opacity) continue;
       const { v, scale, bias, colors } = mesh.vb;
       const project = (i: number, strip: any) => {
         i = strip.indices?.[i] ?? i;
         if (--budget < 0) throw Error('M3G vertex budget exceeded');
         if (i * v.n + 2 >= v.buf.length) bad();
-        const p = apply(transform ? I() : mesh.m, [
+        const p = apply(mesh.m, [
           ...bias.map((b: number, j: number) => b + scale * v.buf[i * v.n + j]),
           1,
         ]);
-        if (!transform) for (let j = 0; j < 3; j++) p[j] += mesh.pos[j] - cam.pos[j];
-        const [x, y, z] = apply(view, p);
+        if (!transform && !mesh.cameraSpace) for (let j = 0; j < 3; j++) p[j] -= cam.pos[j];
+        const [x, y, z] = mesh.cameraSpace?p:apply(view, p);
         return [w * (0.5 - (k * x) / z / aspect), h * (0.5 + (k * y) / z), -z];
       };
       mesh.strips.forEach((strip: any, index: number) => {
@@ -356,11 +499,12 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
               z = (a[2] + b[2] + c[2]) / 3;
             const area = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) * (j % 2 ? -1 : 1);
             const mode = app.PolygonMode?.cull ?? 160;
+            const front = app.PolygonMode?.winding===169 ? area>0 : area<0;
             if (
               Math.min(a[2], b[2], c[2]) >= near &&
               z <= far &&
               area &&
-              (mode === 162 || (mode === 160 ? area < 0 : area > 0))
+              (mode === 162 || (mode === 160 ? front : !front))
             ) {
               let color = mesh.vb.color ?? -1;
               if (colors) {
@@ -388,9 +532,10 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
                 x1=Math.max(x1,right);y1=Math.max(y1,bottom);
                 const det = area * (j % 2 ? -1 : 1);
                 const coords = (axis: number) =>
-                  [i - 3, i - 2, i - 1].map(
-                    (k) => uv.bias[axis] + uv.scale * uv.v.buf[(strip.indices?.[k] ?? k) * uv.v.n + axis]
-                  );
+                  [i - 3, i - 2, i - 1].map((k)=>{
+                    const value=uv.bias[axis]+uv.scale*uv.v.buf[(strip.indices?.[k]??k)*uv.v.n+axis];
+                    return value*(texture.scale?.[axis]??1)+(texture.pos?.[axis]??0);
+                  });
                 const u = coords(0),
                   v = coords(1);
                 const sample = (f: number, size: number, wrap: number) =>
@@ -407,7 +552,7 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
                       n = gamma / c[2],
                       depth = l + m + n,
                       offset = y * w + x;
-                    if (depth < s.depth[offset]) continue;
+                    if (app.CompositingMode?.DepthTest!==false && depth < s.depth[offset]) continue;
                     const fu=(l * u[0] + m * u[1] + n * u[2]) / depth;
                     const fv=(l * v[0] + m * v[1] + n * v[2]) / depth;
                     const tx = sample(fu, image.w, texture.wrap[0]);
@@ -417,7 +562,8 @@ export function installM3G(vm: VM, draw: (s: any, op: string, args: any[]) => vo
                       o = (palette.length ? pixels[pixel] : pixel) * channels;
                     const alpha = Math.round((channels === 4 ? data[o + 3] : 255) * mesh.opacity);
                     if (!alpha || alpha < 255 * (app.CompositingMode?.threshold ?? 0)) continue;
-                    s.depth[offset] = depth;
+                    if(app.CompositingMode?.DepthWrite!==false)s.depth[offset] = depth;
+                    if(app.CompositingMode?.ColorWrite===false)continue;
                     buffer ??= new Int32Array(w * h);
                     if (density > 1 && channels === 3) {
                       // Filter opaque texels around their centers. Keep cutout alpha tests exact.

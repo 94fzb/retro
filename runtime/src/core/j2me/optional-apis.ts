@@ -5,6 +5,31 @@ import type { VM } from './vm.js';
 export function installOptionalApis(vm: VM) {
   const C = vm.nativeClass.bind(vm),
     N = vm.native.bind(vm);
+  const sensors = 'javax/microedition/sensor/';
+  C(sensors + 'SensorManager');
+  C(sensors + 'SensorInfo');
+  for (const args of ['Ljava/lang/String;', 'Ljava/lang/String;Ljava/lang/String;']) {
+    N(sensors + 'SensorManager', 'findSensors', '(' + args + ')[L' + sensors + 'SensorInfo;',
+      () => vm.array('L' + sensors + 'SensorInfo;', 0), true);
+  }
+
+  // This keypad profile cannot deliver Nokia touch gestures.
+  const gestures = 'com/nokia/mid/ui/gestures/';
+  const zone = gestures + 'GestureInteractiveZone';
+  const gestureManager = gestures + 'GestureRegistrationManager';
+  C(zone);
+  C(gestureManager);
+  C(gestures + 'GestureListener');
+  C(gestures + 'GestureEvent');
+  N(zone, '<init>', '(I)V', (s, [mask]) => { s.mask = mask; });
+  N(gestureManager, 'register', '(Ljava/lang/Object;L' + zone + ';)Z', (_, [target, area]) => {
+    vm.nonnull(target);
+    vm.nonnull(area);
+    return 0;
+  }, true);
+  N(gestureManager, 'setListener', '(Ljava/lang/Object;L' + gestures + 'GestureListener;)V',
+    (_, [target]) => { vm.nonnull(target); }, true);
+
   const keyboard = 'com/nokia/mid/ui/VirtualKeyboard',
     listener = 'com/nokia/mid/ui/KeyboardVisibilityListener';
   C(keyboard);
